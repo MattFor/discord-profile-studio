@@ -7,13 +7,13 @@ editor. Windows, Linux and macOS compatible.
 
 - [x] Lay out the package, CLI entry point, and packaging metadata.
 - [x] Define the presence, widget, account, and favourite data models.
-- [ ] Resolve per-platform config, data, cache, and runtime paths.
+- [x] Resolve per-platform config, data, cache, and runtime paths.
 - [x] Read and write favourites to a versioned JSON store.
-- [ ] Store tokens in the OS keyring with an encrypted local file as fallback.
-- [ ] Add the OAuth2 sign-in flow and token refresh.
+- [x] Store tokens in the OS keyring with an encrypted local file as fallback.
+- [x] Add the OAuth2 sign-in flow and token refresh.
 - [x] Import existing CustomRP presets and settings into favourites.
-- [ ] Connect to Discord over IPC and push a presence payload.
-- [ ] Wire up the CLI commands for presence, widgets, favourites, and auth.
+- [x] Connect to Discord over IPC and push a presence payload.
+- [x] Wire up the CLI commands for presence, widgets, favourites, and auth.
 - [ ] Build the Tkinter window with the editor on the left and the preview on the right.
 - [ ] Fill in the RPC section of the editor and its presence card in the preview.
 - [ ] Fill in the widget section of the editor and its widget cards in the preview.
@@ -29,7 +29,7 @@ editor. Windows, Linux and macOS compatible.
 
 MattFor
 
-- [ ] Cli
+- [x] Cli
 - [x] Auth
 - [x] Secrets
 - [x] Secrets storage

@@ -1,4 +1,12 @@
+import contextlib
+import json
+import shutil
+import socket
+import struct
 import sys
+import tempfile
+import threading
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -20,6 +28,7 @@ from discord_profile_studio.models import (
     Widget,
     WidgetField,
 )
+from discord_profile_studio.rpc import ipc
 from discord_profile_studio.widgets.api import API, IDENTITY_API, token_account
 
 WIDGET_APP = "1234567890"
@@ -154,3 +163,95 @@ def discord(monkeypatch: pytest.MonkeyPatch) -> FakeDiscord:
     fake = FakeDiscord()
     monkeypatch.setattr(httpx, "request", fake)
     return fake
+
+
+class DiscordIpc:
+    """Speaks just enough of Discord's IPC socket protocol for the RPC client."""
+
+    def __init__(self, path: Path) -> None:
+        self.handshakes: list[str] = []
+        self.activities: list[dict[str, object]] = []
+        self.connections: list[socket.socket] = []
+        self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.server.bind(str(path))
+        self.server.listen()
+        self.server.settimeout(0.05)
+        self.stopped = threading.Event()
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self) -> None:
+        while not self.stopped.is_set():
+            try:
+                connection, _ = self.server.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return  # Closed
+
+            self.connections.append(connection)
+            threading.Thread(target=self._talk, args=(connection,), daemon=True).start()
+
+    @staticmethod
+    def _send(connection: socket.socket, op: int, data: dict[str, object]) -> None:
+        body = json.dumps(data).encode()
+        connection.sendall(struct.pack("<II", op, len(body)) + body)
+
+    def _talk(self, connection: socket.socket) -> None:
+        with connection, connection.makefile("rb") as stream:
+            while header := stream.read(8):
+                op, length = struct.unpack("<II", header)
+                data = json.loads(stream.read(length))
+
+                if op == 0:
+                    self.handshakes.append(data["client_id"])
+
+                    if data["client_id"] == "bad":
+                        self._send(connection, 2, {"code": 4000, "message": "Invalid Client ID"})
+                        return
+
+                    self._send(connection, 1, {"cmd": "DISPATCH", "evt": "READY", "data": {}})
+                    continue
+
+                activity = data["args"]["activity"]
+
+                if activity.get("details") == "reject":
+                    error = {"code": 4000, "message": "child details fails"}
+                    self._send(
+                        connection, 1, {"evt": "ERROR", "data": error, "nonce": data["nonce"]}
+                    )
+                    continue
+
+                self.activities.append(activity)
+                self._send(connection, 1, {"evt": None, "data": activity, "nonce": data["nonce"]})
+
+    def drop(self) -> None:
+        for connection in self.connections:
+            with contextlib.suppress(OSError):
+                connection.shutdown(socket.SHUT_RDWR)
+
+    def close(self) -> None:
+        self.stopped.set()
+        self.drop()
+        self.server.close()
+
+
+@pytest.fixture
+def sock_dir() -> Iterator[Path]:
+    # macOS caps socket paths at 104 bytes, its pytest tmp_path is deeper than that
+    path = Path(tempfile.mkdtemp(prefix="dps-", dir="/tmp"))
+    yield path
+    shutil.rmtree(path, ignore_errors=True)
+
+
+@pytest.fixture
+def discord_ipc(sock_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[DiscordIpc]:
+    path = sock_dir / "discord-ipc-0"
+    monkeypatch.setattr(ipc, "candidate_sockets", lambda: [str(path)])
+    fake = DiscordIpc(path)
+    yield fake
+    fake.close()
+
+
+@pytest.fixture
+def no_discord(sock_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ipc, "candidate_sockets", lambda: [str(sock_dir / "discord-ipc-0")])

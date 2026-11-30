@@ -22,6 +22,10 @@ def error(message: str) -> None:
     console.print(f"[bold red]error[/bold red] {escape(message)}")
 
 
+def warning(message: str) -> None:
+    console.print(f"[bold yellow]warning[/bold yellow] {escape(message)}")
+
+
 def success(message: str) -> None:
     console.print(f"[bold green]ok[/bold green] {escape(message)}")
 
