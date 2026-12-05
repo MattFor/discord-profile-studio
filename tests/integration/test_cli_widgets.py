@@ -29,7 +29,7 @@ def repository(store: Path, monkeypatch: pytest.MonkeyPatch) -> FavouriteReposit
 @pytest.fixture(autouse=True)
 def tokens(monkeypatch: pytest.MonkeyPatch) -> MemoryStore:
     tokens = MemoryStore()
-    monkeypatch.setattr(widgets_cli, "unlocked_store", lambda _backend: tokens)  # pyright: ignore[reportUnknownLambdaType]
+    monkeypatch.setattr(widgets_cli, "unlocked_store", lambda _backend, **_: tokens)  # pyright: ignore[reportUnknownLambdaType]
     return tokens
 
 

@@ -3,10 +3,20 @@ from discord_profile_studio.widgets.api import (
     WidgetApi,
     WidgetConfig,
     authorize_url,
+    check_ready,
     push_all,
     token_account,
 )
-from discord_profile_studio.widgets.spec import Spec, fit, from_payload, problems, spec, to_payload
+from discord_profile_studio.widgets.spec import (
+    Spec,
+    fit,
+    from_payload,
+    image_url,
+    problem,
+    problems,
+    spec,
+    to_payload,
+)
 
 __all__ = [
     "Application",
@@ -14,8 +24,11 @@ __all__ = [
     "WidgetApi",
     "WidgetConfig",
     "authorize_url",
+    "check_ready",
     "fit",
     "from_payload",
+    "image_url",
+    "problem",
     "problems",
     "push_all",
     "spec",

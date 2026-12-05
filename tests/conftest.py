@@ -6,15 +6,19 @@ import struct
 import sys
 import tempfile
 import threading
-from collections.abc import Iterator
+import tkinter as tk
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from tkinter import TclError
 
 import httpx
 import pytest
 
 from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.core.exceptions import TokenNotFoundError
+from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.models import (
     ActivityType,
     Asset,
@@ -101,6 +105,24 @@ def favourite() -> Favourite:
         created_at=moment,
         updated_at=moment,
     )
+
+
+@pytest.fixture
+def root() -> Iterator[tk.Tk]:
+    try:
+        instance = tk.Tk()
+    except TclError:
+        pytest.skip("no display server available")
+    instance.withdraw()
+    yield instance
+    instance.destroy()
+
+
+@pytest.fixture
+def state(favourite: Favourite) -> AppState:
+    state = AppState()
+    state.set_current(favourite)
+    return state
 
 
 @pytest.fixture
@@ -255,3 +277,37 @@ def discord_ipc(sock_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Dis
 @pytest.fixture
 def no_discord(sock_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ipc, "candidate_sockets", lambda: [str(sock_dir / "discord-ipc-0")])
+
+
+class FakeWeb:
+    def __init__(self) -> None:
+        self.routes: dict[str, bytes | httpx.Response] = {}
+        self.calls: list[str] = []
+        self.threads: list[threading.Thread] = []
+
+    @contextmanager
+    def stream(self, method: str, url: str, **_: object) -> Generator[httpx.Response]:
+        self.calls.append(url)
+        self.threads.append(threading.current_thread())
+
+        if url not in self.routes:
+            msg = "offline"
+            raise httpx.ConnectError(msg)
+
+        found = self.routes[url]
+        # A stream, not content, so the body is still unread like a real download's
+        response = (
+            found
+            if isinstance(found, httpx.Response)
+            else httpx.Response(200, stream=httpx.ByteStream(found))
+        )
+        response.request = httpx.Request(method, url)
+        yield response
+
+
+# Offline web for httpx.stream, an unknown URL fails like a dropped connection
+@pytest.fixture
+def web(monkeypatch: pytest.MonkeyPatch) -> FakeWeb:
+    fake = FakeWeb()
+    monkeypatch.setattr(httpx, "stream", fake.stream)
+    return fake

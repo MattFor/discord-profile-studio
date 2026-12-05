@@ -1,7 +1,50 @@
+import re
+from collections.abc import Callable, Sequence
+from copy import deepcopy
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+
+from discord_profile_studio.core.exceptions import (
+    FavouriteNotFoundError,
+    RpcError,
+    StorageError,
+    ValidationError,
+)
 from discord_profile_studio.gui.state import AppState
+from discord_profile_studio.importers.customrp import load_all, load_preset, load_settings
 from discord_profile_studio.models.favourite import Favourite
-from discord_profile_studio.rpc.session import PresenceSession
+from discord_profile_studio.rpc.background import BackgroundPresence, Shown, Status
+from discord_profile_studio.storage.document import free_name, to_text
 from discord_profile_studio.storage.repository import FavouriteRepository
+
+_DIGITS = re.compile(r"(\d+)")
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+# Case-insensitive, with numbers in number order: "Fav 2" sorts before "Fav 10"
+def sort_key(name: str) -> tuple[tuple[str | int, ...], str]:
+    parts = _DIGITS.split(name.casefold())
+    return tuple(int(part) if i % 2 else part for i, part in enumerate(parts)), name
+
+
+# Every word of the query must appear in the name or in one of the tags
+def matches(favourite: Favourite, query: str) -> bool:
+    haystack = [favourite.name.casefold(), *(tag.casefold() for tag in favourite.tags)]
+    return all(any(word in text for text in haystack) for word in query.casefold().split())
+
+
+def read_customrp(path: Path) -> list[Favourite]:
+    if path.is_dir():
+        return load_all(path)
+
+    if path.suffix.lower() == ".crp":
+        return [load_preset(path)]
+
+    return [load_settings(path)]
 
 
 class StudioController:
@@ -9,23 +52,168 @@ class StudioController:
         self,
         state: AppState,
         repository: FavouriteRepository,
-        session: PresenceSession,
+        presence: BackgroundPresence | None = None,
+        clock: Callable[[], datetime] = _utc_now,
     ) -> None:
-        self.state = state
-        self.repository = repository
-        self.session = session
+        self.state: AppState = state
+        self.repository: FavouriteRepository = repository
+        # None where the window must not start or reach a presence, e.g. in tests
+        self.presence: BackgroundPresence | None = presence
+        self._clock: Callable[[], datetime] = clock
 
     def load_favourites(self) -> list[Favourite]:
-        raise NotImplementedError
+        return sorted(self.repository.all(), key=lambda favourite: sort_key(favourite.name))
 
-    def select(self, name: str) -> None:
-        raise NotImplementedError
+    # Read from the store again, so the list's copy never picks up unsaved edits
+    def select(self, name: str) -> Favourite:
+        favourite = self.repository.get(name)
+        self.state.set_current(favourite)
+        return favourite
 
-    def save_current(self) -> None:
-        raise NotImplementedError
+    def new(self) -> None:
+        self.state.set_current(Favourite())
 
-    def apply_current(self) -> None:
-        raise NotImplementedError
+    # A loaded favourite saves over itself, a new one needs a name nobody uses yet
+    def save_current(self, name: str | None = None) -> Favourite:
+        current = self.state.current
 
-    def stop(self) -> None:
-        raise NotImplementedError
+        if not current.name:
+            self._add_as(current, name or "")
+        else:
+            try:
+                self.repository.update(current)
+            except FavouriteNotFoundError:
+                # Deleted elsewhere since it was loaded, saving brings it back
+                self.repository.add(current)
+
+        self.state.saved()
+        return current
+
+    # The loaded favourite carries on under the new name, the stored original stays as it was
+    def save_as(self, name: str) -> Favourite:
+        current = self.state.current
+        self._add_as(current, name)
+        self.state.saved()
+        return current
+
+    def rename(self, name: str, new_name: str) -> str:
+        new_name = new_name.strip()
+
+        if not new_name:
+            msg = "a favourite needs a name"
+            raise ValidationError(msg)
+
+        if new_name == name:
+            self.repository.get(name)  # Still fails for a favourite that is gone
+            return new_name
+
+        self.repository.rename(name, new_name)
+
+        if self.state.current.name == name:
+            self.state.current.name = new_name
+            self.state.changed()
+
+        return new_name
+
+    def duplicate(self, name: str) -> Favourite:
+        original = self.repository.get(name)
+        taken = {favourite.name for favourite in self.repository.all()}
+        now = self._clock()
+        copy = replace(
+            deepcopy(original), name=free_name(name, taken), created_at=now, updated_at=now
+        )
+        self.repository.add(copy)
+        return copy
+
+    # True when it was the loaded favourite, which then makes way for a blank one
+    def delete(self, name: str) -> bool:
+        self.repository.delete(name)
+
+        if self.state.current.name != name:
+            return False
+
+        self.new()
+        return True
+
+    # Every file is read before any is added, so a broken one imports nothing
+    def import_customrp(self, paths: Sequence[Path]) -> list[str]:
+        found = [favourite for path in paths for favourite in read_customrp(path)]
+
+        if not found:
+            msg = f"no favourites found in {', '.join(path.name for path in paths)}"
+            raise StorageError(msg)
+
+        taken = {favourite.name for favourite in self.repository.all()}
+        names: list[str] = []
+
+        for favourite in found:
+            favourite.name = free_name(favourite.name, taken)
+            taken.add(favourite.name)
+            self.repository.add(favourite)
+            names.append(favourite.name)
+
+        return names
+
+    # The stored favourite, like dps fav export
+    def export(self, name: str, path: Path) -> None:
+        text = to_text([self.repository.get(name)])
+
+        try:
+            path.write_text(text, encoding="utf-8", newline="\n")
+        except OSError as e:
+            msg = f"cannot write {path}: {e}"
+            raise StorageError(msg) from e
+
+    # Showing and exporting read the store, so only a saved favourite without unsaved changes
+    def check_current(self, doing: str = "showing") -> str:
+        current = self.state.current
+
+        if not current.name:
+            msg = f"save the favourite before {doing} it"
+            raise ValidationError(msg)
+
+        if self.state.dirty:
+            msg = f"save the changes to {current.name!r} before {doing} it"
+            raise ValidationError(msg)
+
+        return current.name
+
+    # Blocks for up to a few seconds, the window calls it off the Tk thread
+    def show(self, name: str) -> Shown:
+        presence = self._presence()
+
+        # ponytail: point at the presence tab instead of the CLI once the RPC editor is built
+        if not self.repository.get(name).presence.client_id:
+            msg = f"{name!r} has no client ID, set one with: dps fav save {name!r} --client-id ID"
+            raise ValidationError(msg)
+
+        return presence.show(name)
+
+    def apply_current(self) -> Shown:
+        return self.show(self.check_current())
+
+    # The name that was shown, None when no presence was running
+    def stop(self) -> str | None:
+        return self._presence().stop()
+
+    def presence_status(self) -> Status | None:
+        return None if self.presence is None else self.presence.status()
+
+    def _presence(self) -> BackgroundPresence:
+        if self.presence is None:
+            msg = "showing a presence is not available here"
+            raise RpcError(msg)
+
+        return self.presence
+
+    def _add_as(self, favourite: Favourite, name: str) -> None:
+        name = name.strip()
+
+        if not name:
+            msg = "a favourite needs a name"
+            raise ValidationError(msg)
+
+        now = self._clock()
+        # Written as a copy first, so a refused name leaves the loaded favourite untouched
+        self.repository.add(replace(favourite, name=name, created_at=now, updated_at=now))
+        favourite.name, favourite.created_at, favourite.updated_at = name, now, now

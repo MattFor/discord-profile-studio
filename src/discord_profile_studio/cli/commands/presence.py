@@ -1,13 +1,12 @@
 import subprocess
-import sys
 import time
 from queue import Empty, Queue
-from typing import Any
 
 import typer
 from rich.markup import escape
 
 from discord_profile_studio.cli.console import console, fail, success, warning
+from discord_profile_studio.cli.options import NAME, Command
 from discord_profile_studio.core.exceptions import (
     DiscordUnavailableError,
     StudioError,
@@ -17,11 +16,15 @@ from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.paths import favourites_file
 from discord_profile_studio.models.favourite import Favourite
 from discord_profile_studio.rpc import PresenceClient, PresenceSession, control
+from discord_profile_studio.rpc.background import spawn as _spawn
 from discord_profile_studio.rpc.control import Message
 from discord_profile_studio.rpc.ipc import is_discord_running
 from discord_profile_studio.storage.repository import FavouriteRepository
 
-app = typer.Typer(no_args_is_help=True)
+app = typer.Typer(
+    no_args_is_help=True,
+    help="Show a favourite as your Rich Presence. The Discord desktop app must be running.",
+)
 
 log = get(__name__)
 
@@ -104,20 +107,11 @@ def _hold(session: PresenceSession, inbox: Inbox, name: str) -> None:
                 reply.put({"error": f"unknown command {other!r}"})
 
 
-def _spawn(name: str) -> subprocess.Popen[Any]:
-    command = [sys.executable, "-m", "discord_profile_studio", "presence", "run", name]
-    quiet = subprocess.DEVNULL
-    detach: dict[str, Any] = (
-        {"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
-        if sys.platform == "win32"
-        else {"start_new_session": True}
-    )
-
-    return subprocess.Popen(command, stdin=quiet, stdout=quiet, stderr=quiet, **detach)  # noqa: S603
-
-
-@app.command()
-def run(name: str) -> None:
+@app.command(
+    cls=Command,
+    help="Show a favourite as your presence in this terminal, until Ctrl+C or dps presence clear.",
+)
+def run(name: str = NAME) -> None:
     if control.ask({"cmd": "status"}) is not None:
         fail(f"a presence is already running, switch it with: dps presence apply {name}")
 
@@ -140,8 +134,12 @@ def run(name: str) -> None:
         session.stop()
 
 
-@app.command()
-def apply(name: str) -> None:
+@app.command(
+    cls=Command,
+    help="Show a favourite as your presence in the background. "
+    "A presence that already runs switches to it.",
+)
+def apply(name: str = NAME) -> None:
     reply = control.ask({"cmd": "apply", "name": name})
 
     if reply is not None:
@@ -162,7 +160,7 @@ def apply(name: str) -> None:
     fail(f"the presence stopped right away, see why with: dps presence run {name!r}")
 
 
-@app.command()
+@app.command(cls=Command, help="Stop the running presence and clear it from your profile.")
 def clear() -> None:
     reply = control.ask({"cmd": "clear"})
 
@@ -173,7 +171,7 @@ def clear() -> None:
     success(f"Cleared {reply['name']!r}")
 
 
-@app.command()
+@app.command(cls=Command, help="Show which favourite the presence shows and if Discord has it.")
 def status() -> None:
     reply = control.ask({"cmd": "status"})
 

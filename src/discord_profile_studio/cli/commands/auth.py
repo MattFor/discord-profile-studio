@@ -1,4 +1,5 @@
 import typer
+from rich.markup import escape
 
 from discord_profile_studio.auth.encrypted_store import EncryptedFileStore
 from discord_profile_studio.auth.oauth import (
@@ -16,29 +17,92 @@ from discord_profile_studio.auth.store import (
     open_store,
 )
 from discord_profile_studio.auth.token import Token
-from discord_profile_studio.cli.console import console, fail, success, table
-from discord_profile_studio.cli.options import BACKEND
+from discord_profile_studio.cli.console import (
+    ask,
+    console,
+    line,
+    note,
+    print_json,
+    success,
+    table,
+)
+from discord_profile_studio.cli.options import (
+    BACKEND,
+    JSON_OUTPUT,
+    Command,
+    checked_backend,
+    complete_backend,
+)
 from discord_profile_studio.core import config
-from discord_profile_studio.core.exceptions import StudioError
+from discord_profile_studio.core.exceptions import AuthError, TokenNotFoundError
 from discord_profile_studio.core.paths import token_file
 
-app = typer.Typer(no_args_is_help=True)
+app = typer.Typer(
+    no_args_is_help=True,
+    help="Sign in to Discord with OAuth2 and manage the stored tokens. "
+    "Tokens live in the OS keyring or in a file encrypted with a passphrase.",
+)
+
+ACCOUNT = typer.Argument(
+    ...,
+    metavar="ACCOUNT",
+    help="Name the token is stored under, any label you choose.",
+    show_default=False,
+)
+CLIENT_SECRET = typer.Option(
+    "",
+    "--client-secret",
+    metavar="SECRET",
+    help="Client secret of the app. Asked for when left out, which keeps it out of the "
+    "shell history.",
+    show_default=False,
+)
+REDIRECT_URI = typer.Option(
+    DEFAULT_REDIRECT_URI,
+    "--redirect-uri",
+    metavar="URL",
+    help="Redirect URL registered for the app in the Developer Portal.",
+)
 
 
-def _passphrase(store: EncryptedFileStore) -> str:
-    if store.initialized:
-        return typer.prompt("Store passphrase", hide_input=True)
+# The encrypted store before its first token: nothing to read, so nothing to unlock or create
+class _EmptyStore:
+    def __init__(self, name: str) -> None:
+        self.name: str = name
 
-    console.print(f"Creating a new encrypted token store at {store.path}")
+    def available(self) -> bool:
+        return True
 
-    return typer.prompt("New store passphrase", hide_input=True, confirmation_prompt=True)
+    def get(self, account: str) -> Token:
+        msg = f"No token is stored for account {account!r}"
+        raise TokenNotFoundError(msg)
+
+    def set(self, account: str, token: Token) -> None:
+        del token
+        msg = f"cannot store a token for {account!r}, the token store is not open for writing"
+        raise AuthError(msg)
+
+    def delete(self, account: str) -> None:
+        self.get(account)
+
+    def accounts(self) -> list[str]:
+        return []
 
 
-def unlocked_store(backend: str | None) -> TokenStore:
+# Only commands that store a token offer to create the encrypted store
+def unlocked_store(backend: str | None, *, create: bool = False) -> TokenStore:
     store = open_store(backend)
 
-    if isinstance(store, EncryptedFileStore) and store.locked:
-        store.unlock(_passphrase(store))
+    if not isinstance(store, EncryptedFileStore) or not store.locked:
+        return store
+
+    if store.initialized:
+        store.unlock(ask("Store passphrase", secret=True))
+    elif create:
+        note(f"Creating a new encrypted token store at {store.path}")
+        store.unlock(ask("New store passphrase", secret=True, confirm=True))
+    else:
+        return _EmptyStore(store.name)
 
     return store
 
@@ -52,140 +116,206 @@ def _expiry(token: Token) -> str:
     return f"{stamp} (expired)" if token.expired else stamp
 
 
-@app.command()
+def _tokens(store: TokenStore) -> list[tuple[str, Token]]:
+    found: list[tuple[str, Token]] = []
+
+    for account in store.accounts():
+        try:
+            found.append((account, store.get(account)))
+        except TokenNotFoundError:
+            continue  # Listed by a stale keyring index, the token itself is gone
+
+    return found
+
+
+@app.command(
+    cls=Command,
+    help="Sign in through the browser and store the token. "
+    "Discord redirects to the redirect URL; paste that URL or its code back.",
+)
 def login(
-    account: str,
-    client_id: str = typer.Option(..., "--client-id", "-c"),
-    client_secret: str = typer.Option("", "--client-secret"),
-    redirect_uri: str = typer.Option(DEFAULT_REDIRECT_URI, "--redirect-uri"),
-    scope: list[str] = typer.Option([], "--scope"),
+    account: str = ACCOUNT,
+    client_id: str = typer.Option(
+        ...,
+        "--client-id",
+        "-c",
+        metavar="ID",
+        help="Application ID of your OAuth2 app, the number from the Developer Portal.",
+        show_default=False,
+    ),
+    client_secret: str = CLIENT_SECRET,
+    redirect_uri: str = REDIRECT_URI,
+    scope: list[str] = typer.Option(
+        [],
+        "--scope",
+        metavar="SCOPE",
+        help=f"OAuth2 scope to ask for; repeat for more. Default: {' '.join(DEFAULT_SCOPES)}.",
+        show_default=False,
+    ),
     backend: str | None = BACKEND,
-    browser: bool = typer.Option(True, "--browser/--no-browser"),
+    browser: bool = typer.Option(
+        True,
+        "--browser/--no-browser",
+        help="Open the approval page in the default browser.",
+    ),
 ) -> None:
-    secret = client_secret or typer.prompt("Client secret", hide_input=True)
+    secret = client_secret or ask("Client secret", secret=True)
     scopes = tuple(scope) if scope else DEFAULT_SCOPES
     flow = OAuthFlow(client_id, secret, redirect_uri)
     state = new_state()
 
-    try:
-        url = flow.authorize_url(scopes, state=state)
-        store = unlocked_store(backend)
+    url = flow.authorize_url(scopes, state=state)
+    store = unlocked_store(backend, create=True)
 
-        console.print("Approve the request in a browser:")
-        console.print(url)
+    note("Approve the request in a browser:")
+    note(url)
 
-        if browser:
-            typer.launch(url)
+    if browser:
+        typer.launch(url)
 
-        console.print(f"Discord then redirects to {redirect_uri}")
+    note(f"Discord then redirects to {redirect_uri}")
 
-        answer = typer.prompt("Paste the redirect URL or the code")
-        token = flow.exchange(extract_code(answer, state))
+    # Hidden: the URL carries the one-time code
+    answer = ask("Paste the redirect URL or the code", secret=True)
+    token = flow.exchange(extract_code(answer, state))
 
-        store.set(account, token)
-        success(f"Stored a token for {account!r} in the {store.name} backend")
-    except StudioError as e:
-        fail(str(e))
+    store.set(account, token)
+    success(f"Stored a token for {account!r} in the {store.name} backend")
 
 
-@app.command()
+@app.command(
+    cls=Command,
+    help="Remove the stored token of an account, and with --revoke cancel it on Discord too.",
+)
 def logout(
-    account: str,
+    account: str = ACCOUNT,
     backend: str | None = BACKEND,
-    revoke: bool = typer.Option(False, "--revoke"),
-    client_id: str = typer.Option("", "--client-id", "-c"),
-    client_secret: str = typer.Option("", "--client-secret"),
-    redirect_uri: str = typer.Option(DEFAULT_REDIRECT_URI, "--redirect-uri"),
+    revoke: bool = typer.Option(
+        False,
+        "--revoke",
+        help="Also have Discord revoke the token, so it stops working everywhere.",
+    ),
+    client_id: str = typer.Option(
+        "",
+        "--client-id",
+        "-c",
+        metavar="ID",
+        help="Application ID of the app, for --revoke. Asked for when left out.",
+        show_default=False,
+    ),
+    client_secret: str = CLIENT_SECRET,
+    redirect_uri: str = REDIRECT_URI,
 ) -> None:
-    try:
-        store = unlocked_store(backend)
-        token = store.get(account)
+    store = unlocked_store(backend)
+    token = store.get(account)
 
-        if revoke:
-            identifier = client_id or typer.prompt("Client id")
-            secret = client_secret or typer.prompt("Client secret", hide_input=True)
+    if revoke:
+        identifier = client_id or ask("Client ID")
+        secret = client_secret or ask("Client secret", secret=True)
 
-            OAuthFlow(identifier, secret, redirect_uri).revoke(token)
+        OAuthFlow(identifier, secret, redirect_uri).revoke(token)
 
-        store.delete(account)
-        success(f"Removed the token for {account!r} from the {store.name} backend")
-    except StudioError as e:
-        fail(str(e))
+    store.delete(account)
+    success(f"Removed the token for {account!r} from the {store.name} backend")
 
 
-@app.command()
-def status(backend: str | None = BACKEND) -> None:
+@app.command(
+    cls=Command,
+    help="Show which token stores work here and the accounts in the one in use. "
+    "Tokens show masked.",
+)
+def status(backend: str | None = BACKEND, as_json: bool = JSON_OUTPUT) -> None:
+    backends = availability()
+    store = unlocked_store(backend)
+    tokens = _tokens(store)
+
+    if as_json:
+        accounts = [
+            {
+                "account": account,
+                "kind": token.kind.value,
+                "scopes": list(token.scopes or []),
+                "expires_at": token.expires_at.isoformat() if token.expires_at else None,
+                "expired": token.expired,
+                "access_token": mask(token.access_token),
+            }
+            for account, token in tokens
+        ]
+        print_json({"backends": backends, "backend": store.name, "accounts": accounts})
+        return
+
     health = table("Token backends", ["Backend", "Available"])
 
-    for name, ready in availability().items():
+    for name, ready in backends.items():
         health.add_row(name, "yes" if ready else "no")
 
     console.print(health)
 
-    try:
-        store = unlocked_store(backend)
-        accounts = store.accounts()
+    if not tokens:
+        line(f"No accounts are stored in the {store.name} backend")
+        return
 
-        if not accounts:
-            console.print(f"No accounts are stored in the {store.name} backend")
-            return
+    listing = table(
+        f"Accounts in {store.name}",
+        ["Account", "Kind", "Scopes", "Expires", "Access token"],
+    )
 
-        listing = table(
-            f"Accounts in {store.name}",
-            ["Account", "Kind", "Scopes", "Expires", "Access token"],
+    for account, token in tokens:
+        listing.add_row(
+            escape(account),
+            token.kind.value,
+            " ".join(token.scopes or []),
+            _expiry(token),
+            mask(token.access_token),
         )
 
-        for account in accounts:
-            token = store.get(account)
+    console.print(listing)
 
-            listing.add_row(
-                account,
-                token.kind.value,
-                " ".join(token.scopes or []),
-                _expiry(token),
-                mask(token.access_token),
-            )
+
+@app.command("list", cls=Command, help="List the stored account names, one per line.")
+def list_accounts(backend: str | None = BACKEND, as_json: bool = JSON_OUTPUT) -> None:
+    accounts = unlocked_store(backend).accounts()
+
+    if as_json:
+        print_json(accounts)
+        return
+
+    for account in accounts:
+        line(account)
+
+
+@app.command(
+    cls=Command,
+    help="Show the token stores, or choose the one every command uses from now on.",
+)
+def store(
+    backend: str | None = typer.Argument(
+        None,
+        metavar="[BACKEND]",
+        help="keyring (the OS keyring), encrypted-file (a file locked with a passphrase) "
+        "or auto (the keyring where it works).",
+        callback=checked_backend,
+        autocompletion=complete_backend,
+        show_default=False,
+    ),
+) -> None:
+    settings = config.load()
+
+    if backend is None:
+        listing = table("Token backends", ["Backend", "Available", "Selected"])
+
+        for name, ready in availability().items():
+            selected = "yes" if name == canonical(settings.token_backend) else ""
+
+            listing.add_row(name, "yes" if ready else "no", selected)
 
         console.print(listing)
-    except StudioError as e:
-        fail(str(e))
+        line(f"The encrypted store lives at {token_file()}")
+        return
 
+    open_store(backend)
 
-@app.command("list")
-def list_accounts(backend: str | None = BACKEND) -> None:
-    try:
-        store = unlocked_store(backend)
+    settings.token_backend = backend
+    config.save(settings)
 
-        for account in store.accounts():
-            console.print(account)
-    except StudioError as e:
-        fail(str(e))
-
-
-@app.command()
-def store(backend: str | None = typer.Argument(None)) -> None:
-    try:
-        settings = config.load()
-
-        if backend is None:
-            listing = table("Token backends", ["Backend", "Available", "Selected"])
-
-            for name, ready in availability().items():
-                selected = "yes" if name == canonical(settings.token_backend) else ""
-
-                listing.add_row(name, "yes" if ready else "no", selected)
-
-            console.print(listing)
-            console.print(f"The encrypted store lives at {token_file()}")
-            return
-
-        name = canonical(backend)
-
-        open_store(name)
-
-        settings.token_backend = name
-        config.save(settings)
-
-        success(f"The token backend is now {name}")
-    except StudioError as e:
-        fail(str(e))
+    success(f"The token backend is now {backend}")

@@ -3,51 +3,85 @@ from pathlib import Path
 import typer
 from rich.markup import escape
 
-from discord_profile_studio.cli.console import console, fail, success, table
+from discord_profile_studio.cli.console import console, fail, line, print_json, success, table
 from discord_profile_studio.cli.options import (
     CLIENT_ID,
     DETAILS,
+    JSON_OUTPUT,
     LARGE_IMAGE,
+    NAME,
     SMALL_IMAGE,
     STATE,
+    Command,
 )
-from discord_profile_studio.core.exceptions import FavouriteNotFoundError, StudioError
+from discord_profile_studio.core.exceptions import (
+    FavouriteNotFoundError,
+    StorageError,
+    ValidationError,
+)
 from discord_profile_studio.core.paths import favourites_file
-from discord_profile_studio.importers.customrp import load_all, load_preset, load_settings
+from discord_profile_studio.gui.controller import StudioController, matches
+from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.models.favourite import Favourite
 from discord_profile_studio.storage.document import free_name, from_text, to_text
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.storage.serializers import favourite_to_dict
 
-app = typer.Typer(no_args_is_help=True)
+app = typer.Typer(
+    no_args_is_help=True,
+    help="Save, list and change favourites. A favourite is a named presence with its widgets.",
+)
+
+SOURCES = ("customrp", "dps")
 
 
-def _customrp(path: Path) -> list[Favourite]:
-    if path.is_dir():
-        return load_all(path)
+def _repository() -> FavouriteRepository:
+    return FavouriteRepository(favourites_file())
 
-    if path.suffix.lower() == ".crp":
-        return [load_preset(path)]
 
-    return [load_settings(path)]
+# The window's own rules for names, copies and imports, without a window
+def _controller() -> StudioController:
+    return StudioController(AppState(), _repository())
 
 
 def _dps(path: Path) -> list[Favourite]:
-    return from_text(path.read_text(encoding="utf-8-sig"))
-
-
-IMPORTERS = {"customrp": _customrp, "dps": _dps}
-
-
-@app.command("list")
-def list_favourites() -> None:
     try:
-        favourites = FavouriteRepository(favourites_file()).all()
-    except StudioError as e:
-        fail(str(e))
+        return from_text(path.read_text(encoding="utf-8-sig"))
+    except UnicodeDecodeError as e:
+        msg = f"cannot read {path}: {e}"
+        raise StorageError(msg) from e
+    except StorageError as e:
+        msg = f"{path.name}: {e}"
+        raise StorageError(msg) from e
+
+
+def _complete_source(incomplete: str) -> list[str]:
+    return [source for source in SOURCES if source.startswith(incomplete)]
+
+
+@app.command("list", cls=Command, help="List the favourites, sorted like the window lists them.")
+def list_favourites(
+    query: str | None = typer.Argument(
+        None,
+        metavar="[QUERY]",
+        help="Only the favourites whose name or tags hold every word of QUERY, "
+        "like the search box of the window.",
+        show_default=False,
+    ),
+    as_json: bool = JSON_OUTPUT,
+) -> None:
+    favourites = [
+        favourite
+        for favourite in _controller().load_favourites()
+        if query is None or matches(favourite, query)
+    ]
+
+    if as_json:
+        print_json([favourite_to_dict(favourite) for favourite in favourites])
+        return
 
     if not favourites:
-        console.print("No favourites saved yet")
+        line("No favourites saved yet" if query is None else f"No favourites match {query!r}")
         return
 
     listing = table("Favourites", ["Name", "Details", "State", "Tags", "Updated"])
@@ -66,111 +100,186 @@ def list_favourites() -> None:
     console.print(listing)
 
 
-@app.command()
-def show(name: str) -> None:
-    try:
-        favourite = FavouriteRepository(favourites_file()).get(name)
-    except StudioError as e:
-        fail(str(e))
-
-    console.print_json(data=favourite_to_dict(favourite))
+@app.command(cls=Command, help="Print one favourite as JSON, every field included.")
+def show(name: str = NAME) -> None:
+    print_json(favourite_to_dict(_repository().get(name)))
 
 
-@app.command()
+@app.command(
+    cls=Command,
+    help="Save a favourite, or change a saved one. "
+    "Options left out keep the stored values; a new favourite starts blank.",
+)
 def save(
-    name: str,
+    name: str = NAME,
     client_id: str | None = CLIENT_ID,
     details: str | None = DETAILS,
     state: str | None = STATE,
     large_image: str | None = LARGE_IMAGE,
     small_image: str | None = SMALL_IMAGE,
+    tag: list[str] | None = typer.Option(
+        None,
+        "--tag",
+        "-t",
+        metavar="TAG",
+        help="Tag shown under the name in the window and found by its search. "
+        "Repeat for several; replaces the stored tags, --tag '' removes them all.",
+        show_default=False,
+    ),
 ) -> None:
-    repository = FavouriteRepository(favourites_file())
+    repository = _repository()
 
     try:
-        try:
-            favourite = repository.get(name)
-            store = repository.update
-        except FavouriteNotFoundError:
-            favourite = Favourite(name=name)
-            store = repository.add
+        favourite = repository.get(name)
+        store = repository.update
+    except FavouriteNotFoundError:
+        # Stripped like the window does for a new favourite
+        favourite = Favourite(name=name.strip())
+        store = repository.add
 
-        # Options left out keep the stored value
-        presence = favourite.presence
+        if not favourite.name:
+            msg = "a favourite needs a name"
+            raise ValidationError(msg) from None
 
-        if client_id is not None:
-            presence.client_id = client_id
+    # Options left out keep the stored value
+    presence = favourite.presence
 
-        if details is not None:
-            presence.details = details
+    if client_id is not None:
+        presence.client_id = client_id
 
-        if state is not None:
-            presence.state = state
+    if details is not None:
+        presence.details = details
 
-        if large_image is not None:
-            presence.large_image.key = large_image
+    if state is not None:
+        presence.state = state
 
-        if small_image is not None:
-            presence.small_image.key = small_image
+    if large_image is not None:
+        presence.large_image.key = large_image
 
-        store(favourite)
-    except StudioError as e:
-        fail(str(e))
+    if small_image is not None:
+        presence.small_image.key = small_image
 
-    success(f"Saved {name!r}")
+    if tag:
+        favourite.tags = list(dict.fromkeys(text.strip() for text in tag if text.strip()))
+
+    store(favourite)
+    success(f"Saved {favourite.name!r}")
 
 
-@app.command()
-def delete(name: str) -> None:
-    try:
-        FavouriteRepository(favourites_file()).delete(name)
-    except StudioError as e:
-        fail(str(e))
+@app.command(cls=Command, help="Rename a favourite.")
+def rename(
+    name: str = NAME,
+    new_name: str = typer.Argument(
+        ...,
+        metavar="NEW_NAME",
+        help="New name; no other favourite may have it.",
+        show_default=False,
+    ),
+) -> None:
+    controller = _controller()
+    controller.repository.get(name)  # Renaming to the same name must still find the favourite
+    renamed = controller.rename(name, new_name)
 
+    success(f"Renamed {name!r} to {renamed!r}")
+
+
+@app.command(cls=Command, help="Copy a favourite under a new name.")
+def duplicate(
+    name: str = NAME,
+    new_name: str | None = typer.Argument(
+        None,
+        metavar="[NEW_NAME]",
+        help="Name of the copy. Default: the name with a number, like 'Coding (1)'.",
+        show_default=False,
+    ),
+) -> None:
+    controller = _controller()
+
+    if new_name is None:
+        copy = controller.duplicate(name)
+    else:
+        controller.select(name)
+        copy = controller.save_as(new_name)
+
+    success(f"Duplicated {name!r} as {copy.name!r}")
+
+
+@app.command(cls=Command, help="Delete a favourite. There is no undo.")
+def delete(name: str = NAME) -> None:
+    _repository().delete(name)
     success(f"Deleted {name!r}")
 
 
-@app.command("import")
-def import_(path: Path, source: str = "customrp") -> None:
-    read = IMPORTERS.get(source)
-
-    if read is None:
-        fail(f"unknown source {source!r}, expected one of: {', '.join(IMPORTERS)}")
-
-    repository = FavouriteRepository(favourites_file())
-
-    try:
-        favourites = read(path)
-
-        if not favourites:
-            fail(f"no favourites found in {path}")
-
-        taken = {favourite.name for favourite in repository.all()}
-
-        for favourite in favourites:
-            favourite.name = free_name(favourite.name, taken)
-            taken.add(favourite.name)
-
-            repository.add(favourite)
-            success(f"Imported {favourite.name!r}")
-    except (StudioError, OSError) as e:
-        fail(str(e))
-
-
-@app.command("export")
-def export(
-    name: str,
-    path: Path,
-    force: bool = typer.Option(False, "--force", "-f"),
+@app.command(
+    "import",
+    cls=Command,
+    help="Import favourites from files. Every file is read before any favourite is added, "
+    "and a name that is taken gets a number.",
+)
+def import_(
+    paths: list[Path] = typer.Argument(
+        ...,
+        metavar="PATH...",
+        help="CustomRP preset (.crp), CustomRP user.config, or a folder of presets; "
+        "with --source dps, a file from dps fav export.",
+        show_default=False,
+    ),
+    source: str = typer.Option(
+        "customrp",
+        "--source",
+        metavar="FORMAT",
+        help="Format of the files: customrp or dps.",
+        autocompletion=_complete_source,
+    ),
 ) -> None:
-    try:
-        text = to_text([FavouriteRepository(favourites_file()).get(name)])
+    if source not in SOURCES:
+        fail(f"unknown source {source!r}, expected one of: {', '.join(SOURCES)}")
 
+    names = _controller().import_customrp(paths) if source == "customrp" else _import_dps(paths)
+
+    for name in names:
+        success(f"Imported {name!r}")
+
+
+def _import_dps(paths: list[Path]) -> list[str]:
+    found = [favourite for path in paths for favourite in _dps(path)]
+
+    if not found:
+        msg = f"no favourites found in {', '.join(path.name for path in paths)}"
+        raise StorageError(msg)
+
+    repository = _repository()
+    taken = {favourite.name for favourite in repository.all()}
+
+    for favourite in found:
+        favourite.name = free_name(favourite.name, taken)
+        taken.add(favourite.name)
+        repository.add(favourite)
+
+    return [favourite.name for favourite in found]
+
+
+@app.command(
+    "export",
+    cls=Command,
+    help="Write a favourite to a file that dps fav import --source dps reads.",
+)
+def export(
+    name: str = NAME,
+    path: Path = typer.Argument(
+        ...,
+        metavar="FILE",
+        help="File to write, usually ending in .json.",
+        show_default=False,
+    ),
+    force: bool = typer.Option(False, "--force", "-f", help="Overwrite FILE if it exists."),
+) -> None:
+    text = to_text([_repository().get(name)])
+
+    try:
         with path.open("w" if force else "x", encoding="utf-8", newline="\n") as file:
             file.write(text)
     except FileExistsError:
         fail(f"{path} already exists, pass --force to overwrite it")
-    except (StudioError, OSError) as e:
-        fail(str(e))
 
     success(f"Exported {name!r} to {path}")

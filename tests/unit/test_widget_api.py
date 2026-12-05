@@ -5,7 +5,7 @@ import pytest
 
 from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.core.exceptions import WidgetError
-from discord_profile_studio.models import FieldType, WidgetField
+from discord_profile_studio.models import FieldType, Widget, WidgetField
 from discord_profile_studio.widgets.api import (
     API,
     IDENTITY_API,
@@ -13,6 +13,7 @@ from discord_profile_studio.widgets.api import (
     Application,
     WidgetApi,
     authorize_url,
+    check_ready,
 )
 from tests.conftest import WIDGET_APP, WIDGET_OWNER, FakeDiscord
 
@@ -143,3 +144,31 @@ def test_authorize_url_asks_for_the_identity_scope_with_the_implicit_grant():
         "response_type": ["token"],
         "scope": ["sdk.social_layer_presence"],
     }
+
+
+def test_check_ready_lists_every_problem_by_widget():
+    stats = Widget("1", "Stats", [WidgetField("level", FieldType.NUMBER, "lots")])
+    art = Widget("2", "Art", [])
+    offline = Widget("3", "", [WidgetField("note", FieldType.TEXT, "")])
+
+    with pytest.raises(WidgetError) as error:
+        check_ready(
+            [
+                (stats, {"level": FieldType.NUMBER}),
+                (art, {"cover": FieldType.IMAGE}),
+                (offline, {"note": FieldType.TEXT}),
+            ]
+        )
+
+    assert str(error.value).splitlines() == [
+        "not pushed, fix these first:",
+        "Stats: level: expected a number, got 'lots'",
+        "Art: cover: missing, the widget shows an image here",
+        "Widget 3: note: no value yet",
+    ]
+
+
+def test_check_ready_passes_widgets_that_fit():
+    stats = Widget("1", "Stats", [WidgetField("level", FieldType.NUMBER, "42")])
+
+    check_ready([(stats, {"level": FieldType.NUMBER})])

@@ -14,14 +14,14 @@ editor. Windows, Linux and macOS compatible.
 - [x] Import existing CustomRP presets and settings into favourites.
 - [x] Connect to Discord over IPC and push a presence payload.
 - [x] Wire up the CLI commands for presence, widgets, favourites, and auth.
-- [ ] Build the Tkinter window with the editor on the left and the preview on the right.
+- [x] Build the Tkinter window with the editor on the left and the preview on the right.
 - [ ] Fill in the RPC section of the editor and its presence card in the preview.
-- [ ] Fill in the widget section of the editor and its widget cards in the preview.
-- [ ] Add a favourites list that previews an entry on hover and loads it on click.
+- [x] Fill in the widget section of the editor and its widget cards in the preview.
+- [x] Add a favourites list that previews an entry on hover and loads it on click.
 - [ ] Cache and render asset images for the large and small icons.
 - [ ] Put the app in the tray on both Windows and Linux with a close-to-tray option.
 - [ ] Register autostart through the Windows run key and a Linux desktop entry.
-- [ ] Guard against a second instance and hand off to the running one.
+- [x] Guard against a second instance and hand off to the running one.
 - [ ] Cover the models, storage, token store, and RPC layers with tests in CI.
 - [ ] Publish the first release to PyPI.
 
@@ -33,7 +33,7 @@ MattFor
 - [x] Auth
 - [x] Secrets
 - [x] Secrets storage
-- [ ] Widget section
+- [x] Widget section
 
 Kamil
 
@@ -45,7 +45,7 @@ Kamil
 
 Combined
 
-- [ ] Favourites - I have no clue how to implement this yet
+- [x] Favourites
 
 ## License
 

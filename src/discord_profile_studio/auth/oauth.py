@@ -16,6 +16,7 @@ REVOKE_URL = "https://discord.com/api/oauth2/token/revoke"
 DEFAULT_REDIRECT_URI = "http://127.0.0.1:6420/callback"
 TIMEOUT = 15.0
 STATE_BYTES = 16
+BODY_LIMIT = 200
 
 log = get(__name__)
 
@@ -123,7 +124,9 @@ class OAuthFlow:
             )
             response.raise_for_status()
         except httpx.HTTPStatusError as e:
-            msg = f"Discord rejected the request: {e.response.status_code} {scrub(e.response.text)}"
+            # A rate limit or outage can answer with a whole HTML page
+            body = scrub(e.response.text.strip())[:BODY_LIMIT]
+            msg = f"Discord rejected the request: {e.response.status_code} {body}".strip()
             raise AuthError(msg) from e
         except httpx.HTTPError as e:
             msg = f"Could not reach Discord: {scrub(str(e))}"
