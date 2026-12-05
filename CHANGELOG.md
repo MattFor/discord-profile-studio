@@ -32,7 +32,7 @@
 - The encrypted token store reads a file that another `dps` command created after the store was opened.
 - A damaged token store or an invalid token reply gives an error message instead of a traceback.
 
-## [1.0.0]
+## [1.0.0] - 19:24 CEST 23-08-2026
 
 ### Added
 
