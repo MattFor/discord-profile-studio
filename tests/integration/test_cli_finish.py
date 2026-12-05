@@ -315,7 +315,8 @@ def test_completion_of_names_and_widget_ids(repository: FavouriteRepository):
 
 def test_streams_that_cannot_encode_a_name_do_not_crash(monkeypatch: pytest.MonkeyPatch):
     raw = io.BytesIO()
-    stream = io.TextIOWrapper(raw, encoding="cp1252")
+    # newline is fixed, or Windows writes \r\n and the bytes differ per platform
+    stream = io.TextIOWrapper(raw, encoding="cp1252", newline="\n")
     monkeypatch.setattr(sys, "stdout", stream)
 
     console_cli.safe_streams()

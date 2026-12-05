@@ -259,8 +259,13 @@ class DiscordIpc:
 
 @pytest.fixture
 def sock_dir() -> Iterator[Path]:
-    # macOS caps socket paths at 104 bytes, its pytest tmp_path is deeper than that
-    path = Path(tempfile.mkdtemp(prefix="dps-", dir="/tmp"))
+    if sys.platform == "win32":
+        # No /tmp there, and the control channel is a named pipe, so any folder does
+        path = Path(tempfile.mkdtemp(prefix="dps-"))
+    else:
+        # macOS caps socket paths at 104 bytes, its pytest tmp_path is deeper than that
+        path = Path(tempfile.mkdtemp(prefix="dps-", dir="/tmp"))
+
     yield path
     shutil.rmtree(path, ignore_errors=True)
 
