@@ -82,7 +82,7 @@ class EncryptedFileStore:
 
         try:
             loaded: Any = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as e:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
             msg = f"Could not read the token store at {self.path}: {e}"
             raise AuthError(msg) from e
 
@@ -122,8 +122,7 @@ class EncryptedFileStore:
             return derive_key(passphrase, self._salt, self._iterations)
 
         key = derive_key(passphrase, envelope.salt, envelope.iterations)
-        decrypt(envelope.payload,
-                key)  # Correct stores verifies the passphrase is good
+        decrypt(envelope.payload, key)  # Correct stores verifies the passphrase is good
 
         self._salt = envelope.salt
         self._iterations = envelope.iterations
@@ -131,6 +130,13 @@ class EncryptedFileStore:
         return key
 
     def _key_for(self, envelope: Envelope | None) -> bytes:
+        # Another process (the CLI next to the window) created the file since the key was derived
+        if envelope is not None and (envelope.salt, envelope.iterations) != (
+            self._salt,
+            self._iterations,
+        ):
+            self._key = None
+
         if self._key is None:
             if self.passphrase is None:
                 raise StoreLockedError(LOCKED_MESSAGE)
@@ -175,10 +181,7 @@ class EncryptedFileStore:
         if salt is None:
             raise StoreLockedError(LOCKED_MESSAGE)
 
-        payload = encrypt(
-            json.dumps({
-                "accounts": records
-            }).encode("utf-8"), key)
+        payload = encrypt(json.dumps({"accounts": records}).encode("utf-8"), key)
         envelope = {
             "version": VERSION,
             "kdf": KDF_NAME,

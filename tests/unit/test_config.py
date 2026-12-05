@@ -79,7 +79,7 @@ def test_write_private_replaces_the_previous_contents(tmp_path: Path):
     write_private(path, "second")
 
     assert path.read_text(encoding="utf-8") == "second"
-    assert not (tmp_path / "notes.txt.tmp").exists()
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_write_private_accepts_bytes(tmp_path: Path):

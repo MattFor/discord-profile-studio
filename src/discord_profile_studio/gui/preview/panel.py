@@ -1,23 +1,123 @@
 import tkinter as tk
+from collections.abc import Callable
 from tkinter import ttk
 
+from discord_profile_studio.core.paths import cache_dir
+from discord_profile_studio.gui.components.scrollable import WHEEL_EVENTS, WHEEL_UP_BUTTON
+from discord_profile_studio.gui.preview.images import ImageStore
+from discord_profile_studio.gui.preview.renderer import Ink, Renderer
+from discord_profile_studio.gui.preview.widget_card import BODY, MUTED, WIDTH, WidgetCard
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.models.favourite import Favourite
 
+# Discord's dark chat background, the cards sit on it like a profile popout
+BACKGROUND = "#313338"
+MARGIN = 16
+# Pixels per wheel notch
+SCROLL_STEP = 24
+EMPTY = "This favourite has no widgets"
+EMPTY_INK = Ink(MUTED, BODY)
+
 
 class PreviewPanel(ttk.Frame):
     canvas: tk.Canvas
+    scrollbar: ttk.Scrollbar
+    images: ImageStore
+    empty: Renderer
 
     def __init__(self, master: tk.Misc, state: AppState) -> None:
         super().__init__(master)
-        self.state_store = state
+        self.state_store: AppState = state
+        self.cards: list[WidgetCard] = []
+        # The editor tab that is open, it decides which part the preview scrolls to
+        self.section: Section = Section.WIDGETS
+        # Where the widget cards start, below the presence card once there is one
+        self.widgets_top: int = MARGIN
+        # Of what was drawn, and of the canvas when it was drawn
+        self.height: int = 0
+        self.width: int = 0
 
     def build(self) -> None:
-        raise NotImplementedError
+        self.scrollbar = ttk.Scrollbar(self, orient="vertical")
+        self.canvas = tk.Canvas(
+            self,
+            width=WIDTH + 2 * MARGIN,
+            background=BACKGROUND,
+            highlightthickness=0,
+            yscrollcommand=self._scrolled,
+            yscrollincrement=SCROLL_STEP,
+        )
+        self.scrollbar.configure(command=self.canvas.yview)
+        self.scrollbar.pack(side="right", fill="y")
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.empty = Renderer(self.canvas, "widgets-empty")
+        self.images = ImageStore(
+            cache_dir(), self, lambda: self.refresh(self.state_store.previewed)
+        )
+
+        # Bound on the canvas, not on all, so the editor's scrolled list never unbinds it
+        for name in WHEEL_EVENTS:
+            self.canvas.bind(name, self._wheel)
+
+        self.canvas.bind("<Configure>", self._resized)
+        unsubscribe = self.state_store.subscribe(self.refresh)
+        self.bind("<Destroy>", lambda _: self._closed(unsubscribe))
+        self.refresh(self.state_store.previewed)
 
     def show(self, section: Section) -> None:
-        raise NotImplementedError
+        self.section = section
+        top = self.widgets_top - MARGIN if section is Section.WIDGETS else 0
+        self.canvas.yview_moveto(top / self.height if self.height else 0)
 
     def refresh(self, favourite: Favourite) -> None:
-        raise NotImplementedError
+        self.images.wanted.clear()
+        self.empty.clear()
+
+        for card in self.cards:
+            card.clear()
+
+        # Cards are reused because Tk never frees a canvas tag name
+        self.cards += [
+            WidgetCard(self.canvas, self.images) for _ in favourite.widgets[len(self.cards) :]
+        ]
+        # Centred once the pane is dragged wider than a card
+        x = max(MARGIN, (self.canvas.winfo_width() - WIDTH) // 2)
+        y = MARGIN
+
+        # ponytail: the presence card draws here first once it is built, widget cards go below it
+        self.widgets_top = y
+
+        if not favourite.widgets:
+            y = self.empty.text((x, y), EMPTY, EMPTY_INK, WIDTH) + MARGIN
+
+        for card, widget in zip(self.cards, favourite.widgets, strict=False):
+            y += card.draw(widget, x, y) + MARGIN
+
+        self.images.prune()
+        self.height = y
+        self.canvas.configure(scrollregion=(0, 0, x + WIDTH + MARGIN, y))
+
+    # Hidden by colour like the editor's, so the cards never move when the preview starts to fit
+    # Tk passes strings, the stubs say floats
+    def _scrolled(self, first: float | str, last: float | str) -> None:
+        self.scrollbar.set(first, last)
+        idle = float(first) <= 0 and float(last) >= 1
+        self.scrollbar.configure(
+            style="Idle.Vertical.TScrollbar" if idle else "Vertical.TScrollbar"
+        )
+
+    def _resized(self, event: "tk.Event[tk.Canvas]") -> None:
+        if event.width != self.width:
+            self.width = event.width
+            self.refresh(self.state_store.previewed)
+
+    def _wheel(self, event: "tk.Event[tk.Canvas]") -> str:
+        up = event.num == WHEEL_UP_BUTTON or event.delta > 0
+        self.canvas.yview_scroll(-1 if up else 1, "units")
+
+        return "break"
+
+    def _closed(self, unsubscribe: Callable[[], None]) -> None:
+        unsubscribe()
+        self.images.close()

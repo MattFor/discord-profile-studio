@@ -1,18 +1,346 @@
+import json
+from pathlib import Path
+
 import typer
+from rich.markup import escape
 
-app = typer.Typer(no_args_is_help=True)
+from discord_profile_studio.auth.store import TokenStore
+from discord_profile_studio.auth.token import Token, TokenKind
+from discord_profile_studio.cli.commands.auth import unlocked_store
+from discord_profile_studio.cli.console import ask, console, fail, line, print_json, success, table
+from discord_profile_studio.cli.options import (
+    APPLICATION_ID,
+    BACKEND,
+    FAVOURITE,
+    JSON_OUTPUT,
+    Command,
+    complete_field,
+)
+from discord_profile_studio.core.exceptions import StorageError, TokenNotFoundError
+from discord_profile_studio.core.paths import favourites_file
+from discord_profile_studio.models.favourite import Favourite
+from discord_profile_studio.models.widget import Widget, WidgetField
+from discord_profile_studio.storage.repository import FavouriteRepository
+from discord_profile_studio.storage.serializers import widget_to_dict
+from discord_profile_studio.widgets.api import (
+    WidgetApi,
+    authorize_url,
+    check_ready,
+    push_all,
+    token_account,
+)
+from discord_profile_studio.widgets.spec import Spec, fit, from_payload, problems
+
+app = typer.Typer(
+    no_args_is_help=True,
+    help="Fill in the profile widgets of your Developer Portal apps and push them to your "
+    "profile. Each app's bot token is stored once and serves every favourite.",
+)
 
 
-@app.command("list")
-def list_kinds() -> None:
-    raise NotImplementedError
+def _repository() -> FavouriteRepository:
+    return FavouriteRepository(favourites_file())
 
 
-@app.command()
-def add(favourite: str, kind: str) -> None:
-    raise NotImplementedError
+def _api(store: TokenStore, application_id: str) -> WidgetApi:
+    try:
+        return WidgetApi(store.get(token_account(application_id)))
+    except TokenNotFoundError:
+        fail(f"no bot token for application {application_id}, store one with: dps widget token")
 
 
-@app.command()
-def remove(favourite: str, index: int) -> None:
-    raise NotImplementedError
+def _widget(favourite: Favourite, application_id: str) -> Widget:
+    widget = next((w for w in favourite.widgets if w.application_id == application_id), None)
+
+    if widget is None:
+        fail(f"{favourite.name!r} has no widget for application {application_id}")
+
+    return widget
+
+
+# The fields a widget holds stand in for its config until Discord is asked, like in the window
+def _layout(fields: list[WidgetField]) -> Spec:
+    return {field.name: field.kind for field in fields}
+
+
+def _label(widget: Widget) -> str:
+    return widget.name or f"Widget {widget.application_id}"
+
+
+def _sample(path: Path) -> list[WidgetField]:
+    try:
+        data: object = json.loads(path.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as e:
+        fail(f"{path}: not valid JSON: {e}")
+    except UnicodeDecodeError as e:
+        msg = f"cannot read {path}: {e}"
+        raise StorageError(msg) from e
+
+    return from_payload(data)
+
+
+@app.command(
+    cls=Command,
+    help="Store the bot token of a widget's app, after Discord confirms it. "
+    "It is asked for, never taken from the command line.",
+)
+def token(backend: str | None = BACKEND) -> None:
+    store = unlocked_store(backend, create=True)
+    secret = ask("Bot token of the widget's application", secret=True).strip()
+
+    if not secret:
+        fail("the bot token is blank")
+
+    bot = Token(kind=TokenKind.BOT, access_token=secret)
+    application = WidgetApi(bot).application()
+
+    store.set(token_account(application.id), bot)
+
+    success(f"Stored the bot token for {application.name} ({application.id}) in {store.name}")
+    console.print("If you have not yet, authorize the app for your account once:")
+    line(authorize_url(application.id))
+
+
+@app.command(
+    cls=Command,
+    help="Forget the stored bot token of an app. Every favourite with its widget uses it.",
+)
+def forget(application_id: str = APPLICATION_ID, backend: str | None = BACKEND) -> None:
+    store = unlocked_store(backend)
+
+    try:
+        store.delete(token_account(application_id))
+    except TokenNotFoundError:
+        line(f"No bot token is stored for application {application_id}")
+        return
+
+    success(f"Forgot the bot token of application {application_id}")
+
+
+@app.command(
+    cls=Command,
+    help="Show the user data that the widget's config on Discord asks for. Needs its bot token.",
+)
+def show(
+    application_id: str = APPLICATION_ID,
+    backend: str | None = BACKEND,
+    as_json: bool = JSON_OUTPUT,
+) -> None:
+    config = _api(unlocked_store(backend), application_id).config(application_id)
+
+    if as_json:
+        fields = {name: kind.name.lower() for name, kind in config.fields.items()}
+        print_json(
+            {
+                "application_id": application_id,
+                "config_id": config.id,
+                "status": config.status,
+                "draft": config.draft,
+                "fields": fields,
+            },
+        )
+        return
+
+    if config.draft:
+        console.print("This widget config is a draft, only the app's developers can see it")
+
+    if not config.fields:
+        console.print("The widget shows no user data, there is nothing to fill in")
+        return
+
+    listing = table(f"User data of {application_id}", ["Name", "Type"])
+
+    for name, kind in config.fields.items():
+        listing.add_row(escape(name), kind.name.lower())
+
+    console.print(listing)
+
+
+@app.command(
+    "list",
+    cls=Command,
+    help="List the widgets of a favourite in profile order, with their values.",
+)
+def list_widgets(favourite: str = FAVOURITE, as_json: bool = JSON_OUTPUT) -> None:
+    stored = _repository().get(favourite)
+
+    if as_json:
+        print_json([widget_to_dict(widget) for widget in stored.widgets])
+        return
+
+    if not stored.widgets:
+        line(f"{favourite!r} has no widgets, add one with: dps widget add")
+        return
+
+    for position, widget in enumerate(stored.widgets, start=1):
+        listing = table(
+            f"{position}. {_label(widget)} ({widget.application_id})",
+            ["Field", "Type", "Value"],
+        )
+
+        for field in widget.fields:
+            listing.add_row(escape(field.name), field.kind.name.lower(), escape(field.value))
+
+        console.print(listing)
+
+        for problem in problems(widget.fields, _layout(widget.fields)):
+            console.print(f"  {escape(problem)}")
+
+
+@app.command(
+    cls=Command,
+    help="Add an app's widget to a favourite, with the fields of its config on Discord. "
+    "Adding it again refreshes the fields and keeps the values that still fit.",
+)
+def add(
+    favourite: str = FAVOURITE,
+    application_id: str = APPLICATION_ID,
+    sample: Path | None = typer.Option(
+        None,
+        "--sample",
+        metavar="FILE",
+        help='Sample data, JSON like {"data": {"dynamic": [...]}}; '
+        "the values that fit the fields are filled in.",
+    ),
+    offline: bool = typer.Option(
+        False,
+        "--offline",
+        help="Take the fields from --sample instead of Discord; dps widget push checks them.",
+    ),
+    backend: str | None = BACKEND,
+) -> None:
+    if offline and sample is None:
+        msg = "takes the fields from --sample FILE"
+        raise typer.BadParameter(msg, param_hint="'--offline'")
+
+    repository = _repository()
+    stored = repository.get(favourite)
+    current = next((w for w in stored.widgets if w.application_id == application_id), None)
+    # Later entries win in fit, so the sample's values replace the stored ones
+    known = [*(current.fields if current else []), *(_sample(sample) if sample else [])]
+
+    if offline:
+        wanted = _layout(current.fields if current else known)
+        name = current.name if current else ""
+    else:
+        api = _api(unlocked_store(backend), application_id)
+        wanted = api.config(application_id).fields
+        name = api.application().name
+
+    widget = Widget(application_id, name, fit(known, wanted))
+
+    if current is None:
+        stored.widgets.append(widget)
+    else:
+        stored.widgets[stored.widgets.index(current)] = widget
+
+    repository.update(stored)
+    success(f"{'Updated' if current else 'Added'} {_label(widget)} on {favourite!r}")
+
+    for problem in problems(widget.fields, wanted):
+        console.print(f"  {escape(problem)}")
+
+
+@app.command(
+    "set",
+    cls=Command,
+    help="Set the value of one field of a widget. It is checked against the field's type.",
+)
+def set_(
+    favourite: str = FAVOURITE,
+    application_id: str = APPLICATION_ID,
+    name: str = typer.Argument(
+        ...,
+        metavar="FIELD",
+        help="Name of the field, as dps widget list shows it.",
+        autocompletion=complete_field,
+        show_default=False,
+    ),
+    value: str = typer.Argument(
+        ...,
+        metavar="VALUE",
+        help="New value: text, a number, or an http(s) image URL, by the field's type.",
+        show_default=False,
+    ),
+) -> None:
+    repository = _repository()
+    stored = repository.get(favourite)
+    widget = _widget(stored, application_id)
+    field = next((field for field in widget.fields if field.name == name), None)
+
+    if field is None:
+        names = ", ".join(field.name for field in widget.fields) or "none"
+        fail(f"{_label(widget)} has no field {name!r}, it has: {names}")
+
+    issues = problems([WidgetField(name, field.kind, value)], {name: field.kind})
+
+    if issues:
+        fail(issues[0])
+
+    field.value = value
+    repository.update(stored)
+
+    success(f"Set {name!r} on {_label(widget)}")
+
+
+@app.command(
+    cls=Command,
+    help="Move a widget to another place in a favourite. The order is the order on the profile.",
+)
+def move(
+    favourite: str = FAVOURITE,
+    application_id: str = APPLICATION_ID,
+    position: int = typer.Argument(
+        ...,
+        metavar="POSITION",
+        min=1,
+        help="New place of the widget, 1 for the first.",
+        show_default=False,
+    ),
+) -> None:
+    repository = _repository()
+    stored = repository.get(favourite)
+    widget = _widget(stored, application_id)
+    count = len(stored.widgets)
+
+    if position > count:
+        fail(f"{favourite!r} has {count} widget(s), the position goes up to {count}")
+
+    stored.widgets.remove(widget)
+    stored.widgets.insert(position - 1, widget)
+    repository.update(stored)
+
+    success(f"Moved {_label(widget)} to position {position} on {favourite!r}")
+
+
+@app.command(cls=Command, help="Remove an app's widget from a favourite.")
+def remove(favourite: str = FAVOURITE, application_id: str = APPLICATION_ID) -> None:
+    repository = _repository()
+    stored = repository.get(favourite)
+
+    stored.widgets.remove(_widget(stored, application_id))
+    repository.update(stored)
+
+    success(f"Removed the widget for {application_id} from {favourite!r}")
+
+
+@app.command(
+    cls=Command,
+    help="Push the widget values of a favourite to your profile. "
+    "Nothing is sent while a value is missing or wrong.",
+)
+def push(favourite: str = FAVOURITE, backend: str | None = BACKEND) -> None:
+    stored = _repository().get(favourite)
+
+    if not stored.widgets:
+        fail(f"{favourite!r} has no widgets, add one with: dps widget add")
+
+    # Checked first, so a wrong value never asks for the store passphrase or reaches Discord
+    check_ready((widget, _layout(widget.fields)) for widget in stored.widgets)
+
+    store = unlocked_store(backend)
+
+    push_all(stored.widgets, lambda application_id: _api(store, application_id))
+
+    for widget in stored.widgets:
+        success(f"Pushed {_label(widget)}")

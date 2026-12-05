@@ -1,6 +1,696 @@
+import json
+import sys
+import time
+import tkinter as tk
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from tkinter import TclError, filedialog, messagebox
+from typing import Any
+
 import pytest
+from pytest_mock import MockerFixture
+
+from discord_profile_studio.core import config
+from discord_profile_studio.core.config import Settings
+from discord_profile_studio.gui import app as app_module, layout, theme
+from discord_profile_studio.gui.app import TITLE, Application, file_name
+from discord_profile_studio.gui.controller import StudioController
+from discord_profile_studio.gui.editor.sections.widgets import WidgetsSection
+from discord_profile_studio.gui.sections import Section
+from discord_profile_studio.gui.state import AppState
+from discord_profile_studio.models import Favourite
+from discord_profile_studio.rpc.background import BackgroundPresence
+from discord_profile_studio.rpc.control import Message
+from discord_profile_studio.storage.document import from_text
+from discord_profile_studio.storage.repository import FavouriteRepository
+
+pytestmark = pytest.mark.gui
+
+FIXTURES = Path(__file__).parent.parent / "fixtures" / "customrp"
 
 
-@pytest.mark.skip
-def test_window_builds() -> None:
-    raise NotImplementedError
+class FakeRunner:
+    def __init__(self) -> None:
+        self.replies: dict[str, Message | None] = {}
+
+    def ask(self, message: Message) -> Message | None:
+        return self.replies.get(str(message["cmd"]))
+
+    def start(self, name: str) -> Any:
+        msg = f"a test must not start a presence for {name!r}"
+        raise AssertionError(msg)
+
+
+@pytest.fixture
+def repository(store: Path) -> FavouriteRepository:
+    return FavouriteRepository(store)
+
+
+@pytest.fixture
+def saved_settings(monkeypatch: pytest.MonkeyPatch) -> list[Settings]:
+    saved: list[Settings] = []
+    monkeypatch.setattr(config, "load", Settings)
+    monkeypatch.setattr(config, "save", saved.append)
+    return saved
+
+
+@pytest.fixture
+def runner() -> FakeRunner:
+    return FakeRunner()
+
+
+@pytest.fixture
+def notified() -> list[tuple[str, str]]:
+    return []
+
+
+@pytest.fixture
+def make(
+    repository: FavouriteRepository,
+    runner: FakeRunner,
+    notified: list[tuple[str, str]],
+    saved_settings: list[Settings],
+    tmp_path: Path,
+) -> Iterator[Callable[..., Application]]:
+    assert saved_settings == []
+    made: list[Application] = []
+
+    def build(state: AppState | None = None, *, presence: bool = False) -> Application:
+        state = state or AppState()
+        background = BackgroundPresence(ask=runner.ask, start=runner.start) if presence else None
+        controller = StudioController(state, repository, background)
+
+        def notify(title: str, message: str) -> bool:
+            notified.append((title, message))
+            return True
+
+        try:
+            instance = Application(
+                state, controller, layout_file=tmp_path / "window.json", notify=notify
+            )
+        except TclError:
+            pytest.skip("no display server available")
+
+        made.append(instance)
+        instance.withdraw()
+        instance.build()
+        return instance
+
+    yield build
+
+    for instance in made:
+        if instance.winfo_exists():
+            instance.destroy()
+
+
+@pytest.fixture
+def application(make: Callable[..., Application]) -> Application:
+    return make()
+
+
+def pump(application: Application, done: Callable[[], bool], timeout: float = 3) -> None:
+    deadline = time.monotonic() + timeout
+
+    while not done() and time.monotonic() < deadline:
+        application.update()
+        time.sleep(0.01)
+
+    assert done()
+
+
+def named(mocker: MockerFixture, answer: str | None) -> Any:
+    return mocker.patch.object(app_module, "ask_text", return_value=answer)
+
+
+def listed(application: Application) -> list[tuple[str, bool]]:
+    return [(item.favourite.name, item.selected) for item in application.favourites.items]
+
+
+def menu_labels(application: Application, index: int) -> list[str]:
+    menu = application.nametowidget(application.menubar.entrycget(index, "menu"))
+    last = menu.index("end")
+    assert last is not None
+    return [str(menu.entrycget(i, "label")) for i in range(last + 1) if menu.type(i) != "separator"]
+
+
+def test_window_builds_with_the_widgets_and_account_tabs(application: Application):
+    assert list(application.editor.sections) == [Section.WIDGETS, Section.ACCOUNT]
+
+
+def test_the_preview_follows_the_selected_editor_tab(application: Application):
+    editor = application.editor
+    assert application.preview.section is Section.WIDGETS
+
+    editor.notebook.select(editor.sections[Section.ACCOUNT])
+    application.update()
+    assert application.preview.section is Section.ACCOUNT
+
+    editor.notebook.select(editor.sections[Section.WIDGETS])
+    application.update()
+    assert application.preview.section is Section.WIDGETS
+
+
+def test_the_favourites_editor_and_preview_sit_side_by_side(application: Application):
+    panes = (application.favourites, application.editor.master, application.preview.master)
+
+    assert str(application.paned.cget("orient")) == "horizontal"
+    assert application.paned.panes() == tuple(str(pane) for pane in panes)
+    # typeshed leaves pane() untyped
+    weights = [application.paned.pane(pane, "weight") for pane in panes]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    assert weights == [0, 1, 0]
+
+
+def test_the_menus_hold_file_view_and_presence(application: Application):
+    assert [application.menubar.entrycget(i, "label") for i in range(3)] == [
+        "File",
+        "View",
+        "Presence",
+    ]
+    file = menu_labels(application, 0)
+    assert file[:5] == ["New", "Save", "Save as...", "Import CustomRP...", "Export..."]
+    assert menu_labels(application, 2) == ["Show", "Stop"]
+
+    if sys.platform not in {"darwin", "win32"}:
+        assert file[-1] == "Quit"
+
+
+def test_an_empty_store_lists_no_favourites(application: Application):
+    assert listed(application) == []
+    assert application.title() == f"New favourite - {TITLE}"
+
+
+def test_loading_a_favourite_marks_it_and_fills_the_editor(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+):
+    repository.add(favourite)
+    repository.add(Favourite(name="Gaming"))
+    application.list_favourites()
+
+    application.favourites.activate(application.favourites.items[0])
+
+    section = application.editor.sections[Section.WIDGETS]
+    assert isinstance(section, WidgetsSection)
+    assert application.state_store.current == favourite
+    assert section.to_model() == favourite.widgets
+    assert listed(application) == [("Coding", True), ("Gaming", False)]
+
+
+def test_edits_to_a_loaded_favourite_stay_out_of_the_list(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+):
+    repository.add(favourite)
+    application.list_favourites()
+    application.load("Coding")
+
+    application.state_store.current.widgets.clear()
+
+    assert application.favourites.items[0].favourite.widgets == favourite.widgets
+
+
+def test_the_title_shows_the_name_and_unsaved_changes(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+):
+    repository.add(favourite)
+    application.load("Coding")
+    assert application.title() == f"Coding - {TITLE}"
+
+    application.state_store.dirty = True
+
+    if application.aqua:
+        assert application.wm_attributes("-modified")
+    else:
+        assert application.title() == f"*Coding - {TITLE}"
+
+
+# Cancel keeps the loaded favourite, No drops the changes, Yes saves them first
+@pytest.mark.parametrize("case", [(None, "Coding"), (False, "Gaming"), (True, "Gaming")])
+def test_loading_asks_about_unsaved_changes(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    mocker: MockerFixture,
+    case: tuple[bool | None, str],
+):
+    answer, loaded = case
+    repository.add(favourite)
+    repository.add(Favourite(name="Gaming"))
+    application.list_favourites()
+    application.load("Coding")
+    application.state_store.current.tags = ["edited"]
+    application.state_store.dirty = True
+    ask = mocker.patch.object(messagebox, "askyesnocancel", return_value=answer)
+
+    application.load("Gaming")
+
+    ask.assert_called_once()
+    assert application.state_store.current.name == loaded
+    assert (repository.get("Coding").tags == ["edited"]) is (answer is True)
+
+
+def test_a_preloaded_favourite_shows_as_selected(
+    make: Callable[..., Application],
+    repository: FavouriteRepository,
+    favourite: Favourite,
+):
+    repository.add(favourite)
+    # Preloaded before build(), the way `dps gui --favourite` does it
+    state = AppState()
+    state.set_current(repository.get("Coding"))
+
+    preloaded = make(state)
+
+    assert listed(preloaded) == [("Coding", True)]
+    section = preloaded.editor.sections[Section.WIDGETS]
+    assert isinstance(section, WidgetsSection)
+    assert section.to_model() == favourite.widgets
+
+
+def test_an_unreadable_store_reports_in_the_status_bar(application: Application, store: Path):
+    store.write_text("not json", encoding="utf-8")
+
+    application.list_favourites()
+
+    assert "not valid json" in application.message.get().casefold()
+    assert application.status.error
+
+
+def test_new_goes_back_to_a_blank_favourite_that_saves_as_another(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    mocker: MockerFixture,
+):
+    repository.add(favourite)
+    application.load("Coding")
+
+    application.new()
+    named(mocker, "Gaming")
+    assert application.save()
+
+    assert sorted(saved.name for saved in repository.all()) == ["Coding", "Gaming"]
+    assert listed(application) == [("Coding", False), ("Gaming", True)]
+
+
+def test_a_cancelled_save_leaves_nothing_unsaved(
+    application: Application,
+    mocker: MockerFixture,
+):
+    named(mocker, None)
+
+    assert not application.save()
+
+    assert application.state_store.dirty is False
+
+
+def test_save_names_and_adds_a_new_favourite(
+    application: Application,
+    repository: FavouriteRepository,
+    mocker: MockerFixture,
+):
+    named(mocker, "Coding")
+
+    assert application.save()
+
+    assert [favourite.name for favourite in repository.all()] == ["Coding"]
+    assert application.message.get() == "Saved Coding"
+    assert listed(application) == [("Coding", True)]
+
+
+def test_the_name_prompt_refuses_a_taken_name(
+    application: Application,
+    repository: FavouriteRepository,
+    mocker: MockerFixture,
+):
+    repository.add(Favourite(name="Coding", tags=["keep"]))
+    ask = named(mocker, None)
+
+    application.save()
+
+    check = ask.call_args.args[4]
+    assert check("Coding") == "a favourite named 'Coding' already exists"
+    assert check("") == "a favourite needs a name"
+    assert check("Gaming") is None
+
+
+def test_saving_a_new_favourite_never_overwrites_an_existing_one(
+    application: Application,
+    repository: FavouriteRepository,
+    mocker: MockerFixture,
+):
+    repository.add(Favourite(name="Coding", tags=["keep"]))
+    mocker.patch.object(application, "_names", return_value=set())
+    named(mocker, "Coding")
+
+    assert not application.save()
+
+    assert repository.get("Coding").tags == ["keep"]
+    assert "already exists" in application.message.get()
+    assert application.state_store.current.name == ""
+
+
+def test_save_updates_a_loaded_favourite(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+):
+    repository.add(favourite)
+    application.load("Coding")
+
+    application.save()
+
+    assert repository.get("Coding").updated_at > favourite.updated_at
+    assert application.message.get() == "Saved Coding"
+
+
+def test_save_as_offers_a_free_name_and_keeps_the_original(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    mocker: MockerFixture,
+):
+    repository.add(favourite)
+    application.load("Coding")
+    ask = named(mocker, "Coding night")
+
+    application.save_as()
+
+    assert ask.call_args.args[3] == "Coding (1)"
+    assert sorted(f.name for f in repository.all()) == ["Coding", "Coding night"]
+    assert application.title() == f"Coding night - {TITLE}"
+
+
+def test_rename_updates_the_list_and_the_title(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+):
+    repository.add(favourite)
+    application.load("Coding")
+
+    assert application.rename("Coding", "Hacking")
+
+    assert listed(application) == [("Hacking", True)]
+    assert application.title() == f"Hacking - {TITLE}"
+    assert not application.rename("Hacking", "")
+    assert application.status.error
+
+
+def test_delete_asks_first_and_clears_the_loaded_favourite(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    mocker: MockerFixture,
+):
+    repository.add(favourite)
+    application.list_favourites()
+    application.load("Coding")
+    ask = mocker.patch.object(messagebox, "askyesno", return_value=False)
+
+    application.delete("Coding")
+    assert listed(application) == [("Coding", True)]
+
+    ask.return_value = True
+    application.delete("Coding")
+
+    assert listed(application) == []
+    assert application.state_store.current.name == ""
+    assert application.message.get() == "Deleted Coding"
+
+
+def test_duplicate_adds_a_copy(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+):
+    repository.add(favourite)
+    application.list_favourites()
+
+    application.duplicate("Coding")
+
+    assert listed(application) == [("Coding", False), ("Coding (1)", False)]
+    assert application.message.get() == "Duplicated Coding as Coding (1)"
+
+
+def test_import_customrp_adds_the_chosen_presets(
+    application: Application,
+    mocker: MockerFixture,
+):
+    mocker.patch.object(
+        filedialog, "askopenfilenames", return_value=(str(FIXTURES / "preset.crp"),)
+    )
+
+    application.import_customrp()
+
+    assert len(application.favourites.items) == 1
+    assert application.message.get().startswith("Imported ")
+
+
+def test_export_writes_the_saved_favourite_and_refuses_unsaved_changes(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    mocker: MockerFixture,
+    tmp_path: Path,
+):
+    repository.add(favourite)
+    application.load("Coding")
+    target = tmp_path / "out.json"
+    ask = mocker.patch.object(filedialog, "asksaveasfilename", return_value=str(target))
+
+    application.export_current()
+
+    assert ask.call_args.kwargs["initialfile"] == "Coding.json"
+    assert [f.name for f in from_text(target.read_text(encoding="utf-8"))] == ["Coding"]
+
+    application.state_store.dirty = True
+    application.export_current()
+
+    assert "before exporting" in application.message.get()
+    ask.assert_called_once()
+
+
+def test_file_name_drops_characters_no_file_system_takes():
+    assert file_name('a/b:c*"d"') == "a_b_c_d_"
+    assert file_name("...") == "favourite"
+
+
+def test_quitting_with_unsaved_changes_asks_and_saves_the_layout(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    mocker: MockerFixture,
+    tmp_path: Path,
+):
+    repository.add(favourite)
+    application.load("Coding")
+    application.state_store.dirty = True
+    quit_app = mocker.Mock()
+    application.on_quit = quit_app
+    ask = mocker.patch.object(messagebox, "askyesnocancel", return_value=None)
+
+    application.request_quit()
+    quit_app.assert_not_called()
+
+    ask.return_value = False
+    application.request_quit()
+
+    quit_app.assert_called_once()
+    saved = json.loads((tmp_path / "window.json").read_text(encoding="utf-8"))
+    assert saved["favourites"] == application.wanted[0]
+
+
+def test_quitting_while_a_dialog_is_open_does_nothing(
+    application: Application,
+    mocker: MockerFixture,
+):
+    quit_app = mocker.Mock()
+    application.on_quit = quit_app
+
+    with application.dialog():
+        application.request_quit()
+
+    quit_app.assert_not_called()
+
+
+def test_a_second_launch_waits_for_an_open_dialog_and_the_newest_wins(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+):
+    repository.add(favourite)
+    repository.add(Favourite(name="Gaming"))
+
+    with application.dialog():
+        application.handle_request("Coding")
+        application.handle_request("Gaming")
+
+        assert application.pending == ("Gaming",)
+        assert application.state_store.current.name == ""
+
+    pump(application, lambda: application.state_store.current.name == "Gaming")
+    assert application.pending is None
+
+
+def test_accelerators_do_nothing_while_a_dialog_is_open(
+    application: Application,
+    mocker: MockerFixture,
+):
+    new = mocker.patch.object(application, "new")
+    modifier = "Command" if application.aqua else "Control"
+
+    with application.dialog():
+        application.event_generate(f"<{modifier}-n>")
+
+    new.assert_not_called()
+
+
+def test_without_a_presence_its_controls_are_disabled(application: Application):
+    assert application.show_button.instate(["disabled"])
+    assert application.stop_button.instate(["disabled"])
+    assert application.status.presence.get() == ""
+
+
+def test_show_and_stop_go_through_the_background_presence(
+    make: Callable[..., Application],
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    runner: FakeRunner,
+):
+    favourite.presence.client_id = "123"
+    repository.add(favourite)
+    application = make(presence=True)
+    application.load("Coding")
+    pump(application, lambda: application.status.presence.get() == "No presence running")
+
+    runner.replies["apply"] = {"name": "Coding"}
+    runner.replies["status"] = {"name": "Coding", "connected": True}
+    application.show_presence()
+    pump(application, lambda: application.message.get() == "Showing Coding")
+    pump(application, lambda: application.presence_status is not None)
+
+    assert application.status.presence.get() == "Showing Coding, connected to Discord"
+    assert application.stop_button.instate(["!disabled"])
+
+    runner.replies["clear"] = {"name": "Coding"}
+    runner.replies["status"] = None
+    application.stop_presence()
+    pump(application, lambda: application.message.get() == "Stopped Coding")
+    pump(application, lambda: application.presence_status is None)
+
+    assert application.status.presence.get() == "No presence running"
+
+
+def test_showing_unsaved_changes_is_refused(
+    make: Callable[..., Application],
+    repository: FavouriteRepository,
+    favourite: Favourite,
+):
+    repository.add(favourite)
+    application = make(presence=True)
+    application.load("Coding")
+    application.state_store.dirty = True
+
+    application.show_presence()
+
+    assert application.message.get() == "Save the changes to 'Coding' before showing it"
+
+
+def test_a_presence_lost_elsewhere_is_reported_and_notified(
+    make: Callable[..., Application],
+    runner: FakeRunner,
+    notified: list[tuple[str, str]],
+):
+    runner.replies["status"] = {"name": "Coding", "connected": False}
+    application = make(presence=True)
+    pump(application, lambda: application.presence_status is not None)
+    assert application.status.presence.get() == "Showing Coding, waiting for Discord"
+
+    runner.replies["status"] = None
+    application.poll_presence()
+    pump(application, lambda: bool(notified))
+
+    assert application.message.get() == "The presence of Coding stopped"
+    assert notified == [(TITLE, "The presence of Coding stopped")]
+
+
+def test_switching_the_theme_applies_and_saves_it(
+    application: Application,
+    saved_settings: list[Settings],
+):
+    application.set_theme("light")
+
+    assert theme.current(application) == "light"
+    assert application.theme_name.get() == "light"
+    assert [settings.theme for settings in saved_settings] == ["light"]
+
+
+def test_the_saved_layout_comes_back(
+    make: Callable[..., Application],
+    tmp_path: Path,
+):
+    layout.save(
+        tmp_path / "window.json",
+        layout.WindowLayout(width=1400, height=800, favourites=260, preview=420),
+    )
+
+    application = make()
+
+    assert application.wanted == (260, 420)
+    application.deiconify()
+    application.update()
+    application.fit_panes()
+    application.update()
+    total = application.paned.winfo_width()
+    assert application.paned.sashpos(0) == 260
+    assert total - application.paned.sashpos(1) - application.sash_width() == 420
+    width, height = application.minsize()
+    assert width == layout.min_width(application.minimums, application.sash_width())
+    assert height == layout.MIN_HEIGHT
+
+
+def test_panes_keep_their_minimums_in_a_small_window(application: Application):
+    application.deiconify()
+    application.geometry(f"{application.minsize()[0]}x500")
+    application.update()
+    application.fit_panes()
+    application.update()
+
+    total = application.paned.winfo_width()
+    sash = application.sash_width()
+    first, second = application.paned.sashpos(0), application.paned.sashpos(1)
+    favourites, editor, preview = application.minimums
+
+    assert first >= favourites
+    assert second - first - sash >= editor - 1
+    assert total - second - sash >= preview - 1
+
+
+def test_a_dialog_holding_a_grab_counts_as_modal(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+):
+    repository.add(favourite)
+    application.deiconify()
+    dialog = tk.Toplevel(application)
+    application.update()
+    dialog.grab_set()
+
+    try:
+        assert application.grabbed() == str(dialog)
+        assert application.modal
+        application.reveal()
+        application.handle_request("Coding")
+        assert application.pending == ("Coding",)
+    finally:
+        dialog.grab_release()
+        dialog.destroy()
+
+    assert application.grabbed() == ""
+    pump(application, lambda: application.state_store.current.name == "Coding")

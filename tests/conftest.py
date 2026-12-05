@@ -1,21 +1,68 @@
+import contextlib
+import json
+import shutil
+import socket
+import struct
 import sys
+import tempfile
+import threading
+import tkinter as tk
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from tkinter import TclError
 
+import httpx
 import pytest
 
+from discord_profile_studio.auth.token import Token, TokenKind
+from discord_profile_studio.core.exceptions import TokenNotFoundError
+from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.models import (
     ActivityType,
     Asset,
     Button,
     Favourite,
+    FieldType,
     Presence,
     StatusDisplay,
     TimestampMode,
     Timestamps,
     Widget,
-    WidgetKind,
+    WidgetField,
 )
+from discord_profile_studio.rpc import ipc
+from discord_profile_studio.widgets.api import API, IDENTITY_API, token_account
+
+WIDGET_APP = "1234567890"
+WIDGET_OWNER = "42"
+WIDGET_TOKEN = Token(kind=TokenKind.BOT, access_token="bot-secret-token")
+
+# Shape inferred from the Widget Identity Creator, see widgets/spec.py
+WIDGET_CONFIG = {
+    "config_id": "99",
+    "status": "draft",
+    "surfaces": [
+        {
+            "components": [
+                {
+                    "fields": [
+                        {"value_type": "static", "value": "Season 3", "presentation_type": "text"},
+                        {"value_type": "data", "value": "rank", "presentation_type": "text"},
+                        {"value_type": "data", "value": "level", "presentation_type": "integer"},
+                    ],
+                },
+                {
+                    "fields": [
+                        {"value_type": "data", "value": "cover", "presentation_type": "image"},
+                        {"value_type": "data", "value": "level", "presentation_type": "number"},
+                    ],
+                },
+            ],
+        },
+    ],
+}
 
 PLATFORM_MARKERS = {
     "windows": (sys.platform == "win32", "requires Windows"),
@@ -47,7 +94,13 @@ def favourite() -> Favourite:
             timestamps=Timestamps(mode=TimestampMode.SINCE_START),
             buttons=[Button(label="Repo", url="https://example.com")],
         ),
-        widgets=[Widget(kind=WidgetKind.LINK, title="Docs")],
+        widgets=[
+            Widget(
+                application_id="1234567890",
+                name="Stats",
+                fields=[WidgetField(name="level", kind=FieldType.NUMBER, value="42")],
+            ),
+        ],
         tags=["dev"],
         created_at=moment,
         updated_at=moment,
@@ -55,5 +108,211 @@ def favourite() -> Favourite:
 
 
 @pytest.fixture
+def root() -> Iterator[tk.Tk]:
+    try:
+        instance = tk.Tk()
+    except TclError:
+        pytest.skip("no display server available")
+    instance.withdraw()
+    yield instance
+    instance.destroy()
+
+
+@pytest.fixture
+def state(favourite: Favourite) -> AppState:
+    state = AppState()
+    state.set_current(favourite)
+    return state
+
+
+@pytest.fixture
 def store(tmp_path: Path) -> Path:
     return tmp_path / "favourites.json"
+
+
+class MemoryStore:
+    name = "memory"
+
+    def __init__(self) -> None:
+        self.tokens: dict[str, Token] = {token_account(WIDGET_APP): WIDGET_TOKEN}
+
+    def get(self, account: str) -> Token:
+        try:
+            return self.tokens[account]
+        except KeyError as e:
+            raise TokenNotFoundError(account) from e
+
+    def set(self, account: str, token: Token) -> None:
+        self.tokens[account] = token
+
+
+class FakeDiscord:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, dict[str, str], object]] = []
+        identity = (
+            f"{IDENTITY_API}/applications/{WIDGET_APP}/users/{WIDGET_OWNER}/identities/0/profile"
+        )
+        application = {"id": WIDGET_APP, "name": "Stats", "owner": {"id": WIDGET_OWNER}}
+        self.routes: dict[tuple[str, str], httpx.Response | httpx.HTTPError] = {
+            ("GET", f"{API}/oauth2/applications/@me"): httpx.Response(200, json=application),
+            ("GET", f"{API}/applications/{WIDGET_APP}/widget-configs"): httpx.Response(
+                200,
+                json=[WIDGET_CONFIG],
+            ),
+            ("PATCH", identity): httpx.Response(204),
+        }
+
+    def __call__(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str],
+        json: object,
+        **_: object,
+    ) -> httpx.Response:
+        self.calls.append((method, url, headers, json))
+        result = self.routes[method, url]
+
+        if isinstance(result, httpx.HTTPError):
+            raise result
+
+        return result
+
+
+@pytest.fixture
+def discord(monkeypatch: pytest.MonkeyPatch) -> FakeDiscord:
+    fake = FakeDiscord()
+    monkeypatch.setattr(httpx, "request", fake)
+    return fake
+
+
+class DiscordIpc:
+    """Speaks just enough of Discord's IPC socket protocol for the RPC client."""
+
+    def __init__(self, path: Path) -> None:
+        self.handshakes: list[str] = []
+        self.activities: list[dict[str, object]] = []
+        self.connections: list[socket.socket] = []
+        self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.server.bind(str(path))
+        self.server.listen()
+        self.server.settimeout(0.05)
+        self.stopped = threading.Event()
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self) -> None:
+        while not self.stopped.is_set():
+            try:
+                connection, _ = self.server.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return  # Closed
+
+            self.connections.append(connection)
+            threading.Thread(target=self._talk, args=(connection,), daemon=True).start()
+
+    @staticmethod
+    def _send(connection: socket.socket, op: int, data: dict[str, object]) -> None:
+        body = json.dumps(data).encode()
+        connection.sendall(struct.pack("<II", op, len(body)) + body)
+
+    def _talk(self, connection: socket.socket) -> None:
+        with connection, connection.makefile("rb") as stream:
+            while header := stream.read(8):
+                op, length = struct.unpack("<II", header)
+                data = json.loads(stream.read(length))
+
+                if op == 0:
+                    self.handshakes.append(data["client_id"])
+
+                    if data["client_id"] == "bad":
+                        self._send(connection, 2, {"code": 4000, "message": "Invalid Client ID"})
+                        return
+
+                    self._send(connection, 1, {"cmd": "DISPATCH", "evt": "READY", "data": {}})
+                    continue
+
+                activity = data["args"]["activity"]
+
+                if activity.get("details") == "reject":
+                    error = {"code": 4000, "message": "child details fails"}
+                    self._send(
+                        connection, 1, {"evt": "ERROR", "data": error, "nonce": data["nonce"]}
+                    )
+                    continue
+
+                self.activities.append(activity)
+                self._send(connection, 1, {"evt": None, "data": activity, "nonce": data["nonce"]})
+
+    def drop(self) -> None:
+        for connection in self.connections:
+            with contextlib.suppress(OSError):
+                connection.shutdown(socket.SHUT_RDWR)
+
+    def close(self) -> None:
+        self.stopped.set()
+        self.drop()
+        self.server.close()
+
+
+@pytest.fixture
+def sock_dir() -> Iterator[Path]:
+    if sys.platform == "win32":
+        # No /tmp there, and the control channel is a named pipe, so any folder does
+        path = Path(tempfile.mkdtemp(prefix="dps-"))
+    else:
+        # macOS caps socket paths at 104 bytes, its pytest tmp_path is deeper than that
+        path = Path(tempfile.mkdtemp(prefix="dps-", dir="/tmp"))
+
+    yield path
+    shutil.rmtree(path, ignore_errors=True)
+
+
+@pytest.fixture
+def discord_ipc(sock_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[DiscordIpc]:
+    path = sock_dir / "discord-ipc-0"
+    monkeypatch.setattr(ipc, "candidate_sockets", lambda: [str(path)])
+    fake = DiscordIpc(path)
+    yield fake
+    fake.close()
+
+
+@pytest.fixture
+def no_discord(sock_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ipc, "candidate_sockets", lambda: [str(sock_dir / "discord-ipc-0")])
+
+
+class FakeWeb:
+    def __init__(self) -> None:
+        self.routes: dict[str, bytes | httpx.Response] = {}
+        self.calls: list[str] = []
+        self.threads: list[threading.Thread] = []
+
+    @contextmanager
+    def stream(self, method: str, url: str, **_: object) -> Generator[httpx.Response]:
+        self.calls.append(url)
+        self.threads.append(threading.current_thread())
+
+        if url not in self.routes:
+            msg = "offline"
+            raise httpx.ConnectError(msg)
+
+        found = self.routes[url]
+        # A stream, not content, so the body is still unread like a real download's
+        response = (
+            found
+            if isinstance(found, httpx.Response)
+            else httpx.Response(200, stream=httpx.ByteStream(found))
+        )
+        response.request = httpx.Request(method, url)
+        yield response
+
+
+# Offline web for httpx.stream, an unknown URL fails like a dropped connection
+@pytest.fixture
+def web(monkeypatch: pytest.MonkeyPatch) -> FakeWeb:
+    fake = FakeWeb()
+    monkeypatch.setattr(httpx, "stream", fake.stream)
+    return fake

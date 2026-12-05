@@ -2,9 +2,10 @@ import json
 from typing import Any, cast
 
 import keyring
-from keyring.backends import fail
-from keyring.errors import KeyringError, PasswordDeleteError
+from keyring.backends import fail, null
+from keyring.errors import KeyringLocked, PasswordDeleteError
 
+from discord_profile_studio.auth.redaction import scrub
 from discord_profile_studio.auth.token import Token
 from discord_profile_studio.core.exceptions import AuthError, TokenNotFoundError
 from discord_profile_studio.core.logging import get
@@ -22,10 +23,14 @@ class KeyringStore:
         try:
             backend = keyring.get_keyring()
 
-            if isinstance(backend, fail.Keyring):
+            # `keyring --disable` selects the null backend, which silently drops every write
+            if isinstance(backend, fail.Keyring | null.Keyring):
                 return False
 
             keyring.get_password(SERVICE, INDEX_KEY)
+        except KeyringLocked:
+            # A dismissed unlock prompt must not switch the tokens to another backend
+            return True
         except Exception:
             log.debug("the keyring backend is unusable", exc_info=True)
             return False
@@ -43,20 +48,19 @@ class KeyringStore:
 
         return account
 
+    # Backends also raise their own errors (pywintypes.error, secretstorage), not only KeyringError
     def _read(self, account: str) -> str | None:
-        # From the system keyring
         try:
             return keyring.get_password(SERVICE, account)
-        except KeyringError as e:
-            msg = f"Could not read from the keyring: {e}"
+        except Exception as e:
+            msg = f"Could not read from the keyring: {scrub(str(e))}"
             raise AuthError(msg) from e
 
     def _write(self, account: str, payload: str) -> None:
-        # To the system keyring
         try:
             keyring.set_password(SERVICE, account, payload)
-        except KeyringError as e:
-            msg = f"Could not write to the keyring: {e}"
+        except Exception as e:
+            msg = f"Could not write to the keyring: {scrub(str(e))}"
             raise AuthError(msg) from e
 
     def _index(self) -> list[str]:
@@ -70,8 +74,7 @@ class KeyringStore:
             entries: Any = json.loads(raw)
         except json.JSONDecodeError:
             # Broken index doe snot prevent keyring usage
-            log.warning(
-                "the keyring account index is corrupted, starting a new one")
+            log.warning("the keyring account index is corrupted, starting a new one")
             return []
 
         if not isinstance(entries, list):
@@ -121,10 +124,17 @@ class KeyringStore:
         try:
             keyring.delete_password(SERVICE, account)
         except PasswordDeleteError as e:
+            # macOS raises this for any failure, so only a missing entry means "not stored"
+            if self._read(account) is not None:
+                msg = f"Could not remove the keyring entry: {scrub(str(e))}"
+                raise AuthError(msg) from e
+
+            # Also drops an index entry whose token was removed outside the app
+            self._forget(account)
             msg = f"No token is stored for account {account!r}"
             raise TokenNotFoundError(msg) from e
-        except KeyringError as e:
-            msg = f"Could not remove the keyring entry: {e}"
+        except Exception as e:
+            msg = f"Could not remove the keyring entry: {scrub(str(e))}"
             raise AuthError(msg) from e
 
         # Remove account only upon successful deletions!

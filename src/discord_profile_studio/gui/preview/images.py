@@ -1,17 +1,195 @@
+import queue
+import threading
+import time
+import tkinter as tk
+from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
-from tkinter import PhotoImage
+
+from PIL import Image, ImageChops, ImageDraw, ImageOps, ImageTk
+
+from discord_profile_studio.storage.assets import DEADLINE, TIMEOUT, AssetCache
+
+POLL_MS = 50
+# Quiet time before wanted images load, so a URL being typed is fetched only where typing stops
+DEBOUNCE_MS = 500
+# Checked from the header, before any pixels are decoded
+MAX_PIXELS = 4096 * 4096
+# Corners are drawn this many times larger and scaled down, so they come out smooth
+SMOOTH = 4
+# Decoded images kept, so hovering another favourite and back needs no reload
+KEEP = 32
+# What Discord serves; Pillow would otherwise hand EPS to Ghostscript, which has no timeout
+FORMATS = ("PNG", "JPEG", "GIF", "WEBP")
+# A failed image is tried again once it is wanted after this long, the network may be back
+RETRY_S = 60.0
+# A load still running after the download's own limits is given up, a DNS lookup has no timeout
+GIVE_UP_S = DEADLINE + TIMEOUT + 5
+# Images downloaded and decoded at once, so a favourite full of large ones cannot pile up memory
+WORKERS = 4
+
+_workers = threading.BoundedSemaphore(WORKERS)
+
+# URL, size, radius
+Name = tuple[str, int, int]
 
 
 class ImageStore:
-    def __init__(self, cache_dir: Path) -> None:
-        self.cache_dir = cache_dir
-        self.images: dict[str, PhotoImage] = {}
+    def __init__(self, cache_dir: Path, owner: tk.Misc, on_change: Callable[[], None]) -> None:
+        self.cache: AssetCache = AssetCache(cache_dir / "assets")
+        self.owner: tk.Misc = owner
+        # Called on the Tk thread whenever an image loaded or failed, so the card can redraw
+        self.on_change: Callable[[], None] = on_change
+        # Tk drops an image as soon as Python lets go of it
+        self.images: dict[Name, ImageTk.PhotoImage] = {}
+        # What the current draw asked for, the panel clears it before each draw
+        self.wanted: set[Name] = set()
+        # When each running load started, and when each failed one failed
+        self.pending: dict[Name, float] = {}
+        self.failed: dict[Name, float] = {}
+        self.results: queue.Queue[tuple[Name, Image.Image | Exception]] = queue.Queue()
+        self.timer: str | None = None
+        self.poller: str | None = None
+        self.closed: bool = False
 
-    def load(self, key: str) -> PhotoImage:
-        raise NotImplementedError
+    # None until the image is downloaded and decoded, and while it has failed
+    def rounded(self, key: str, size: int, radius: int) -> ImageTk.PhotoImage | None:
+        name = (key, size, radius)
+        self.wanted.add(name)
 
-    def rounded(self, key: str, size: int, radius: int) -> PhotoImage:
-        raise NotImplementedError
+        if name in self.images:
+            self.images[name] = self.images.pop(name)  # Most recently used last
+            return self.images[name]
 
-    def placeholder(self, size: int) -> PhotoImage:
-        raise NotImplementedError
+        if name not in self.pending and not self.has_failed(key, size, radius):
+            self._debounce()
+
+        return None
+
+    def has_failed(self, key: str, size: int, radius: int) -> bool:
+        failed = self.failed.get((key, size, radius))
+
+        return failed is not None and time.monotonic() - failed < RETRY_S
+
+    # Drops the least recently used images past KEEP, so typed-over variants don't pile up
+    def prune(self) -> None:
+        unused = [name for name in self.images if name not in self.wanted]
+
+        for name in unused[: max(0, len(self.images) - KEEP)]:
+            del self.images[name]
+
+    # On the Tk thread when the owner goes, so no timer fires into a destroyed widget
+    def close(self) -> None:
+        self.closed = True
+
+        for timer in (self.timer, self.poller):
+            if timer is not None:
+                self.owner.after_cancel(timer)
+
+        self.timer = self.poller = None
+        self.pending.clear()
+        # Freed here, a garbage collection on a worker thread must never free Tk images
+        self.images.clear()
+
+    def _debounce(self) -> None:
+        if self.closed:
+            return
+
+        if self.timer is not None:
+            self.owner.after_cancel(self.timer)
+
+        self.timer = self.owner.after(DEBOUNCE_MS, self._load_wanted)
+
+    def _load_wanted(self) -> None:
+        self.timer = None
+
+        for name in self.wanted - self.images.keys() - self.pending.keys():
+            if not self.has_failed(*name):
+                self._load(name)
+
+    # Download and decode run off the Tk thread, one after() loop collects every result
+    def _load(self, name: Name) -> None:
+        self.pending[name] = time.monotonic()
+        threading.Thread(target=self._work, args=(name,), daemon=True, name="dps-images").start()
+
+        if self.poller is None:
+            self.poller = self.owner.after(POLL_MS, self._poll)
+
+    def _work(self, name: Name) -> None:
+        try:
+            with _workers:
+                result: Image.Image | Exception = _rounded(self.cache, *name)
+        except Exception as e:  # Any failure leaves the tile in place
+            result = e
+
+        self.results.put((name, result))
+
+    def _poll(self) -> None:
+        self.poller = None
+        changed = False
+
+        while True:
+            try:
+                name, result = self.results.get_nowait()
+            except queue.Empty:
+                break
+
+            # Late results of loads already given up on are dropped
+            if self.pending.pop(name, None) is None:
+                continue
+
+            changed = True
+
+            if isinstance(result, Exception):
+                self.failed[name] = time.monotonic()
+            else:
+                self.failed.pop(name, None)
+                self.images[name] = ImageTk.PhotoImage(result, master=self.owner)
+
+        now = time.monotonic()
+
+        for name, started in list(self.pending.items()):
+            if now - started > GIVE_UP_S:
+                del self.pending[name]
+                self.failed[name] = now
+                changed = True
+
+        if self.pending:
+            self.poller = self.owner.after(POLL_MS, self._poll)
+
+        if changed:
+            self.on_change()
+
+
+def _rounded(cache: AssetCache, key: str, size: int, radius: int) -> Image.Image:
+    path = cache.fetch(key)
+
+    try:
+        image = _open(path, size)
+    except Exception:  # Pillow raises many error types on broken files
+        # Dropped so the next try downloads it again; Windows refuses while another load reads it
+        with suppress(OSError):
+            path.unlink(missing_ok=True)
+
+        raise
+
+    image = ImageOps.fit(image, (size, size))
+    mask = Image.new("L", (size * SMOOTH, size * SMOOTH))
+    corners = (0, 0, mask.width - 1, mask.height - 1)
+    ImageDraw.Draw(mask).rounded_rectangle(corners, radius * SMOOTH, fill=255)
+    image.putalpha(ImageChops.multiply(image.getchannel("A"), mask.reduce(SMOOTH)))
+
+    return image
+
+
+def _open(path: Path, size: int) -> Image.Image:
+    with Image.open(path, formats=FORMATS) as image:
+        if image.width * image.height > MAX_PIXELS:
+            msg = f"{image.width}x{image.height} is more than {MAX_PIXELS} pixels"
+            raise ValueError(msg)
+
+        # A JPEG decodes straight at a fraction of its size when that still covers the tile
+        image.draft("RGB", (size, size))
+
+        # Photos carry their rotation in EXIF, browsers and Discord apply it
+        return ImageOps.exif_transpose(image).convert("RGBA")

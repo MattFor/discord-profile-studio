@@ -136,12 +136,18 @@ class Token:
         issued = issued_at or _now()
         scope = str(payload.get("scope", ""))
 
+        try:
+            expires_at = issued + timedelta(seconds=float(expires_in)) if expires_in else None
+        except (TypeError, ValueError, OverflowError) as e:
+            msg = f"Discord returned an invalid token lifetime: {expires_in!r}"
+            raise AuthError(msg) from e
+
         return cls(
             kind=kind,
             access_token=access_token,
             refresh_token=str(payload.get("refresh_token", "")),
             scopes=scope.split() or None,
-            expires_at=issued + timedelta(seconds=float(expires_in)) if expires_in else None,
+            expires_at=expires_at,
         )
 
     def __repr__(self) -> str:

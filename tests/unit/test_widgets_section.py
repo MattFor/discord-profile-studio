@@ -1,0 +1,880 @@
+import gc
+import json
+import time
+import tkinter as tk
+from collections.abc import Iterator
+from pathlib import Path
+from tkinter import filedialog, messagebox, simpledialog, ttk
+
+import httpx
+import pytest
+from pytest_mock import MockerFixture
+
+from discord_profile_studio.auth.token import Token, TokenKind
+from discord_profile_studio.core.exceptions import TokenNotFoundError
+from discord_profile_studio.gui import tokens as tokens_module
+from discord_profile_studio.gui.editor.fields import LabelledEntry
+from discord_profile_studio.gui.editor.sections.widgets import NO_DATA, WidgetsSection
+from discord_profile_studio.gui.state import AppState
+from discord_profile_studio.gui.tokens import TokenAccess
+from discord_profile_studio.models import Favourite, FieldType, Widget, WidgetField
+from discord_profile_studio.widgets.api import API, token_account
+from tests.conftest import WIDGET_APP, FakeDiscord, MemoryStore
+
+pytestmark = pytest.mark.gui
+
+CONFIG_URL = f"{API}/applications/{WIDGET_APP}/widget-configs"
+
+
+class Store(MemoryStore):
+    def delete(self, account: str) -> None:
+        if self.tokens.pop(account, None) is None:
+            raise TokenNotFoundError(account)
+
+
+# A collection inside a Discord thread would free Tk variables off the Tk thread and stall it on
+# a mainloop tests never run, so garbage is only collected here, on the Tk thread
+@pytest.fixture(autouse=True)
+def collected() -> Iterator[None]:
+    gc.collect()
+    gc.disable()
+    yield
+    gc.enable()
+    gc.collect()
+
+
+@pytest.fixture
+def tokens(monkeypatch: pytest.MonkeyPatch) -> Store:
+    tokens = Store()
+    monkeypatch.setattr(tokens_module, "open_store", lambda: tokens)
+    return tokens
+
+
+@pytest.fixture
+def section(root: tk.Tk, state: AppState, tokens: Store) -> WidgetsSection:
+    assert tokens
+    section = WidgetsSection(root, state)
+    section.build()
+    section.pack(fill="both", expand=True)
+    return section
+
+
+def entries(widget: tk.Misc) -> list[LabelledEntry]:
+    found: list[LabelledEntry] = []
+
+    for child in widget.winfo_children():
+        if isinstance(child, LabelledEntry):
+            found.append(child)
+
+        found += entries(child)
+
+    return found
+
+
+def settle(root: tk.Tk, section: WidgetsSection) -> None:
+    deadline = time.monotonic() + 5
+
+    while section.busy:
+        assert time.monotonic() < deadline, "the background call never finished"
+        root.update()
+        time.sleep(0.01)
+
+
+def filled(state: AppState, level: str = "7") -> None:
+    fields = [
+        WidgetField("rank", FieldType.TEXT, "Gold"),
+        WidgetField("level", FieldType.NUMBER, level),
+        WidgetField("cover", FieldType.IMAGE, "https://example.com/a.png"),
+    ]
+    state.current.widgets = [Widget(WIDGET_APP, "Stats", fields)]
+
+
+def three(state: AppState) -> None:
+    state.current.widgets = [
+        Widget("1", "One", [WidgetField("a", FieldType.TEXT, "x")]),
+        Widget("2", "Two", [WidgetField("b", FieldType.TEXT, "y")]),
+        Widget("3", "Three", [WidgetField("c", FieldType.TEXT, "z")]),
+    ]
+
+
+def enabled(control: ttk.Button | ttk.Menubutton) -> bool:
+    return control.instate(["!disabled"])
+
+
+# Tab and key events only reach windows that are on screen
+@pytest.fixture
+def shown(root: tk.Tk) -> tk.Tk:
+    root.deiconify()
+    root.update()
+    return root
+
+
+def test_build_shows_the_current_favourites_widgets(section: WidgetsSection, state: AppState):
+    assert section.to_model() == state.current.widgets
+    assert [entry.variable.get() for entry in entries(section.scroll.inner)] == ["42"]
+
+
+def test_building_never_marks_the_favourite_unsaved(section: WidgetsSection, state: AppState):
+    assert section
+    assert state.dirty is False
+
+
+def test_editing_a_value_writes_it_to_the_state(section: WidgetsSection, state: AppState):
+    seen: list[str] = []
+    state.subscribe(lambda favourite: seen.append(favourite.widgets[0].fields[0].value))
+
+    entries(section.scroll.inner)[0].variable.set("43")
+
+    assert state.current.widgets[0].fields[0].value == "43"
+    assert state.dirty is True
+    assert seen == ["43"]
+
+
+def test_a_long_value_is_kept_whole(section: WidgetsSection, state: AppState):
+    url = "https://cdn.example.com/" + "a" * 600 + ".png"
+    state.current.widgets = [Widget("1", "Art", [WidgetField("cover", FieldType.IMAGE, url)])]
+
+    section.read()
+
+    assert section.to_model()[0].fields[0].value == url
+
+
+@pytest.mark.parametrize(
+    ("kind", "value", "shown"),
+    [
+        (FieldType.NUMBER, "lots", "Expected a number"),
+        (FieldType.NUMBER, "  ", "No value yet"),
+        (FieldType.IMAGE, "ftp://example.com/a.png", "Expected an image URL"),
+        (FieldType.IMAGE, "https://", "Expected an image URL"),
+        (FieldType.TEXT, "", "No value yet"),
+        (FieldType.NUMBER, "1e3", ""),
+        (FieldType.IMAGE, "https://example.com/a.png", ""),
+    ],
+)
+def test_each_field_shows_its_problem_as_it_is_typed(
+    section: WidgetsSection,
+    state: AppState,
+    kind: FieldType,
+    value: str,
+    shown: str,
+):
+    state.current.widgets = [Widget("1", "Stats", [WidgetField("value", kind, "x")])]
+    section.read()
+    entry = section.cards[0].entries["value"]
+
+    entry.variable.set(value)
+
+    assert entry.problem.get() == shown
+    assert entry.note.winfo_manager() == ("grid" if shown else "")
+    assert entry.entry.instate(["invalid"]) is bool(shown)
+
+
+def test_a_problem_clears_once_the_value_is_fixed(section: WidgetsSection):
+    entry = section.cards[0].entries["level"]
+    entry.variable.set("lots")
+
+    entry.variable.set("7")
+
+    assert entry.problem.get() == ""
+    assert entry.note.winfo_manager() == ""
+
+
+def test_stored_values_are_checked_when_the_favourite_loads(
+    section: WidgetsSection,
+    state: AppState,
+):
+    filled(state, level="lots")
+
+    section.read()
+
+    assert section.cards[0].entries["level"].problem.get() == "Expected a number"
+    assert section.cards[0].entries["rank"].problem.get() == ""
+
+
+def test_remove_widget_drops_it_from_the_state(section: WidgetsSection, state: AppState):
+    section.remove_widget(0)
+
+    assert state.current.widgets == []
+    assert entries(section.scroll.inner) == []
+
+
+def test_a_favourite_without_widgets_says_how_to_add_one(
+    section: WidgetsSection,
+    state: AppState,
+):
+    state.current.widgets = []
+
+    section.read()
+
+    assert section.empty.winfo_manager() == "pack"
+    assert "Add widget" in section.empty.cget("text")
+
+
+def test_the_empty_state_goes_once_a_widget_is_there(section: WidgetsSection, state: AppState):
+    state.current.widgets = []
+    section.read()
+    filled(state)
+
+    section.read()
+
+    assert section.empty.winfo_manager() == ""
+
+
+def test_a_widget_without_user_data_says_so(section: WidgetsSection, state: AppState):
+    state.current.widgets = [Widget("1", "Clock")]
+
+    section.read()
+
+    labels = [
+        child.cget("text")
+        for child in section.cards[0].frame.winfo_children()
+        if isinstance(child, ttk.Label)
+    ]
+    assert labels == [NO_DATA]
+
+
+def test_moving_a_widget_reorders_the_favourite(section: WidgetsSection, state: AppState):
+    three(state)
+    section.read()
+
+    section.move(0, 1)
+
+    assert [widget.name for widget in state.current.widgets] == ["Two", "One", "Three"]
+    assert state.dirty is True
+
+
+def test_moving_past_either_end_changes_nothing(section: WidgetsSection, state: AppState):
+    three(state)
+    section.read()
+
+    section.move(0, -1)
+    section.move(2, 1)
+
+    assert [widget.name for widget in section.to_model()] == ["One", "Two", "Three"]
+    assert state.dirty is False
+
+
+def test_only_moves_that_can_happen_are_enabled(section: WidgetsSection, state: AppState):
+    three(state)
+    section.read()
+
+    section.move(2, -1)
+
+    assert [(enabled(card.up), enabled(card.down)) for card in section.cards] == [
+        (False, True),
+        (True, True),
+        (True, False),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("stacked", "cells"), [(False, [(0, 1), (1, 1)]), (True, [(1, 0), (2, 0)])]
+)
+def test_a_labelled_entry_shows_its_problem_under_the_entry(
+    root: tk.Tk,
+    *,
+    stacked: bool,
+    cells: list[tuple[int, int]],
+):
+    field = LabelledEntry(root, "Level", limit=None, stacked=stacked)
+    field.build()
+    field.variable.set("x" * 300)
+
+    field.mark("Expected a number")
+    marked = [(int(field.entry.grid_info()["row"]), int(field.entry.grid_info()["column"]))]
+    marked.append((int(field.note.grid_info()["row"]), int(field.note.grid_info()["column"])))
+    invalid = field.entry.instate(["invalid"])
+    field.mark(None)
+
+    assert marked == cells
+    assert invalid
+    assert not field.note.winfo_manager()
+    assert not field.entry.instate(["invalid"])
+    assert len(field.variable.get()) == 300
+
+
+def test_tab_goes_from_the_application_id_to_both_add_buttons(
+    shown: tk.Tk,
+    section: WidgetsSection,
+):
+    shown.update()
+    entry = section.application.entry
+
+    assert entry.tk_focusNext() == section.add_button
+    assert section.add_button.tk_focusNext() == section.sample_button
+
+
+def test_a_narrow_pane_shortens_the_id_and_keeps_every_button_whole(
+    shown: tk.Tk,
+    section: WidgetsSection,
+):
+    shown.geometry("380x400")
+    shown.update()
+
+    right = section.sample_button.winfo_x() + section.sample_button.winfo_width()
+    entry = section.application.entry
+    assert right <= section.sample_button.master.winfo_width()
+    assert section.add_button.winfo_x() >= entry.winfo_rootx() - section.winfo_rootx()
+    assert entry.winfo_width() < entry.winfo_reqwidth()
+
+    row = section.cards[0].remove
+    assert row.winfo_x() + row.winfo_width() <= row.master.winfo_width()
+
+
+def test_tab_follows_the_new_order_after_a_move(
+    shown: tk.Tk,
+    section: WidgetsSection,
+    state: AppState,
+):
+    three(state)
+    section.read()
+    shown.update()
+
+    section.move(0, 2)
+
+    first, second, _ = section.cards
+    assert first.widget.name == "Two"
+    assert first.remove.tk_focusNext() == second.entries["c"].entry
+
+
+def test_moving_keeps_the_keyboard_in_the_moved_card(
+    shown: tk.Tk,
+    section: WidgetsSection,
+    state: AppState,
+):
+    three(state)
+    section.read()
+    card = section.cards[1]
+    card.up.focus_force()
+    shown.update()
+
+    card.up.invoke()
+
+    assert section.focus_lastfor() == card.down
+
+
+@pytest.mark.usefixtures("discord")
+def test_add_fetches_the_fields_and_keeps_values_that_fit(
+    root: tk.Tk,
+    section: WidgetsSection,
+    state: AppState,
+):
+    section.application.variable.set(WIDGET_APP)
+
+    section.fetch()
+    settle(root, section)
+
+    fields = state.current.widgets[0].fields
+    assert [(field.name, field.value) for field in fields] == [
+        ("rank", ""),
+        ("level", "42"),
+        ("cover", ""),
+    ]
+    assert section.status.get() == (
+        "Updated Stats, 2 value(s) to fill in. "
+        "Its widget config is a draft, only the app's developers can see it"
+    )
+    assert section.application.variable.get() == ""
+
+
+@pytest.mark.usefixtures("discord")
+def test_return_in_the_application_id_adds(
+    shown: tk.Tk,
+    section: WidgetsSection,
+    state: AppState,
+):
+    state.current.widgets = []
+    section.read()
+    section.application.variable.set(WIDGET_APP)
+    section.application.entry.focus_force()
+    shown.update()
+
+    section.application.entry.event_generate("<Return>")
+    settle(shown, section)
+
+    assert [widget.name for widget in state.current.widgets] == ["Stats"]
+    assert section.status.get().startswith("Added Stats, 3 value(s) to fill in")
+
+
+def test_refresh_keeps_what_was_typed_while_discord_answered(
+    root: tk.Tk,
+    section: WidgetsSection,
+    state: AppState,
+    discord: FakeDiscord,
+):
+    filled(state)
+    state.current.widgets[0].fields.append(WidgetField("gone", FieldType.TEXT, "old"))
+    section.read()
+
+    section.cards[0].refresh.invoke()
+    section.cards[0].entries["level"].variable.set("43")
+    settle(root, section)
+
+    assert [(field.name, field.value) for field in state.current.widgets[0].fields] == [
+        ("rank", "Gold"),
+        ("level", "43"),
+        ("cover", "https://example.com/a.png"),
+    ]
+    assert "dropped 1 value(s) the widget no longer shows" in section.status.get()
+    assert [method for method, *_ in discord.calls] == ["GET", "GET"]
+
+
+def test_a_failed_refresh_loses_nothing(
+    root: tk.Tk,
+    section: WidgetsSection,
+    state: AppState,
+    discord: FakeDiscord,
+):
+    discord.routes["GET", CONFIG_URL] = httpx.ConnectError("offline")
+    section.cards[0].entries["level"].variable.set("43")
+
+    section.fetch(WIDGET_APP)
+    settle(root, section)
+
+    assert section.status.get() == "could not reach Discord: offline"
+    assert state.current.widgets[0].fields == [WidgetField("level", FieldType.NUMBER, "43")]
+    assert section.cards[0].entries["level"].variable.get() == "43"
+
+
+@pytest.mark.usefixtures("discord")
+def test_controls_are_disabled_while_a_call_runs(root: tk.Tk, section: WidgetsSection):
+    card = section.cards[0]
+
+    section.fetch(WIDGET_APP)
+    controls = (section.add_button, section.sample_button, section.push_button)
+    busy = [enabled(control) for control in (*controls, card.refresh, card.token, card.remove)]
+    typing = card.entries["level"].entry.instate(["!disabled"])
+    settle(root, section)
+
+    assert busy == [False] * 6
+    assert typing
+    assert enabled(section.add_button)
+    assert enabled(section.cards[0].refresh)
+
+
+def test_return_while_a_call_runs_starts_nothing(
+    root: tk.Tk,
+    section: WidgetsSection,
+    discord: FakeDiscord,
+):
+    section.application.variable.set(WIDGET_APP)
+    section.fetch()
+
+    section.fetch()
+    section.push()
+    settle(root, section)
+
+    assert [url for _, url, *_ in discord.calls] == [f"{API}/oauth2/applications/@me", CONFIG_URL]
+
+
+@pytest.mark.usefixtures("discord")
+def test_add_asks_for_a_missing_bot_token_and_stores_it(
+    root: tk.Tk,
+    section: WidgetsSection,
+    tokens: Store,
+    mocker: MockerFixture,
+):
+    tokens.tokens.clear()
+    mocker.patch.object(simpledialog, "askstring", return_value=" fresh-token ")
+    section.application.variable.set(WIDGET_APP)
+
+    section.fetch()
+    settle(root, section)
+
+    assert tokens.tokens[token_account(WIDGET_APP)].access_token == "fresh-token"
+
+
+def test_add_without_a_token_given_does_nothing(
+    root: tk.Tk,
+    section: WidgetsSection,
+    tokens: Store,
+    discord: FakeDiscord,
+    mocker: MockerFixture,
+):
+    tokens.tokens.clear()
+    mocker.patch.object(simpledialog, "askstring", return_value=None)
+    section.application.variable.set(WIDGET_APP)
+
+    section.fetch()
+    settle(root, section)
+
+    assert discord.calls == []
+    assert section.status.get() == ""
+    assert section.application.variable.get() == WIDGET_APP
+
+
+@pytest.mark.usefixtures("discord")
+def test_add_refuses_a_token_from_another_application(
+    root: tk.Tk,
+    section: WidgetsSection,
+    tokens: Store,
+    state: AppState,
+):
+    tokens.tokens[token_account("999")] = tokens.tokens[token_account(WIDGET_APP)]
+    section.application.variable.set("999")
+
+    section.fetch()
+    settle(root, section)
+
+    assert section.status.get() == f"that bot token belongs to application {WIDGET_APP}"
+    assert len(state.current.widgets) == 1
+
+
+@pytest.mark.usefixtures("discord")
+def test_a_widget_fetched_for_one_favourite_never_lands_in_another(
+    root: tk.Tk,
+    section: WidgetsSection,
+    state: AppState,
+):
+    section.application.variable.set(WIDGET_APP)
+    section.fetch()
+
+    other = Favourite(name="Gaming")
+    state.set_current(other)
+    settle(root, section)
+
+    assert other.widgets == []
+    assert state.dirty is False
+    assert "add the widget again" in section.status.get()
+
+
+@pytest.mark.parametrize("typed", ["stats", "", "12²"])
+def test_add_wants_a_numeric_application_id(
+    section: WidgetsSection,
+    discord: FakeDiscord,
+    typed: str,
+):
+    section.application.variable.set(typed)
+
+    section.fetch()
+
+    assert "numeric ID" in section.status.get()
+    assert discord.calls == []
+
+
+def test_one_token_store_serves_every_section(
+    root: tk.Tk,
+    state: AppState,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+):
+    opened: list[Store] = []
+
+    def open_store() -> Store:
+        opened.append(Store())
+        return opened[-1]
+
+    monkeypatch.setattr(tokens_module, "open_store", open_store)
+    mocker.patch.object(messagebox, "askyesno", return_value=True)
+    shared = TokenAccess(root)
+    sections = [WidgetsSection(root, state, shared) for _ in range(2)]
+
+    for section in sections:
+        section.build()
+        section.forget_token(0)
+        settle(root, section)
+
+    assert len(opened) == 1
+    assert [section.status.get() for section in sections] == [
+        f"Forgot the bot token of Stats ({WIDGET_APP})",
+        f"No bot token is stored for Stats ({WIDGET_APP})",
+    ]
+
+
+def test_a_cancelled_passphrase_prompt_stops_quietly(
+    section: WidgetsSection,
+    discord: FakeDiscord,
+    mocker: MockerFixture,
+):
+    mocker.patch.object(section.tokens, "store", return_value=None)
+    section.application.variable.set(WIDGET_APP)
+
+    section.fetch()
+
+    assert not section.busy
+    assert discord.calls == []
+
+
+def test_push_reports_missing_values_and_sends_nothing(
+    root: tk.Tk,
+    section: WidgetsSection,
+    discord: FakeDiscord,
+):
+    section.push()
+    settle(root, section)
+
+    assert section.status.get().startswith("not pushed, fix these first:")
+    assert "Stats: rank: missing" in section.status.get()
+    assert all(method != "PATCH" for method, *_ in discord.calls)
+
+
+def test_push_refuses_an_invalid_value_without_going_online(
+    shown: tk.Tk,
+    section: WidgetsSection,
+    state: AppState,
+    discord: FakeDiscord,
+):
+    filled(state, level="lots")
+    section.read()
+    shown.update()
+
+    section.push()
+
+    assert section.status.get() == (
+        "not pushed, fix these first:\nStats: level: expected a number, got 'lots'"
+    )
+    assert discord.calls == []
+    assert not section.busy
+    assert section.focus_lastfor() == section.cards[0].entries["level"].entry
+
+
+def test_a_long_refusal_is_cut_short(section: WidgetsSection, state: AppState):
+    state.current.widgets = [
+        Widget(str(n), f"W{n}", [WidgetField("a", FieldType.TEXT)]) for n in range(1, 7)
+    ]
+    section.read()
+
+    section.push()
+
+    assert section.status.get().splitlines() == [
+        "not pushed, fix these first:",
+        "W1: a: no value yet",
+        "W2: a: no value yet",
+        "and 4 more",
+    ]
+
+
+def test_push_sends_every_widget(
+    root: tk.Tk,
+    section: WidgetsSection,
+    state: AppState,
+    discord: FakeDiscord,
+):
+    filled(state)
+    section.read()
+
+    section.push()
+    settle(root, section)
+
+    assert section.status.get() == "Pushed 1 widget(s) to your profile"
+    assert [method for method, *_ in discord.calls].count("PATCH") == 1
+
+
+def test_push_without_a_bot_token_says_how_to_store_one(
+    root: tk.Tk,
+    section: WidgetsSection,
+    state: AppState,
+    tokens: Store,
+    discord: FakeDiscord,
+):
+    tokens.tokens.clear()
+    filled(state)
+    section.read()
+
+    section.push()
+    settle(root, section)
+
+    assert section.status.get() == (
+        f"no bot token for application {WIDGET_APP}, store one with Bot token > Replace"
+    )
+    assert discord.calls == []
+
+
+def test_unexpected_errors_never_show_a_secret(
+    root: tk.Tk,
+    section: WidgetsSection,
+    tokens: Store,
+    mocker: MockerFixture,
+):
+    mocker.patch.object(tokens, "get", side_effect=RuntimeError("token=abcdefghijkl"))
+    section.application.variable.set(WIDGET_APP)
+
+    section.fetch()
+    settle(root, section)
+
+    assert section.status.get().startswith("Unexpected error: RuntimeError(")
+    assert "abcdefghijkl" not in section.status.get()
+
+
+@pytest.mark.usefixtures("discord")
+def test_replace_token_checks_it_with_discord_then_stores_it(
+    root: tk.Tk,
+    section: WidgetsSection,
+    tokens: Store,
+    mocker: MockerFixture,
+):
+    mocker.patch.object(simpledialog, "askstring", return_value="new-token")
+
+    section.replace_token(0)
+    settle(root, section)
+
+    assert tokens.tokens[token_account(WIDGET_APP)].access_token == "new-token"
+    assert section.status.get() == f"Stored the bot token for Stats ({WIDGET_APP}) in memory"
+
+
+@pytest.mark.usefixtures("discord")
+def test_replace_token_refuses_one_from_another_application(
+    root: tk.Tk,
+    section: WidgetsSection,
+    state: AppState,
+    tokens: Store,
+    mocker: MockerFixture,
+):
+    old = Token(kind=TokenKind.BOT, access_token="old-token")
+    tokens.tokens[token_account("999")] = old
+    state.current.widgets = [Widget("999", "Other")]
+    section.read()
+    mocker.patch.object(simpledialog, "askstring", return_value="new-token")
+
+    section.replace_token(0)
+    settle(root, section)
+
+    assert tokens.tokens[token_account("999")] is old
+    assert section.status.get() == f"that bot token belongs to application {WIDGET_APP}"
+
+
+def test_forget_token_asks_first_then_drops_it(
+    root: tk.Tk,
+    section: WidgetsSection,
+    tokens: Store,
+    mocker: MockerFixture,
+):
+    ask = mocker.patch.object(messagebox, "askyesno", return_value=True)
+
+    section.forget_token(0)
+    settle(root, section)
+
+    ask.assert_called_once()
+    assert token_account(WIDGET_APP) not in tokens.tokens
+    assert section.status.get() == f"Forgot the bot token of Stats ({WIDGET_APP})"
+
+
+def test_forget_token_keeps_it_when_declined(
+    section: WidgetsSection,
+    tokens: Store,
+    mocker: MockerFixture,
+):
+    mocker.patch.object(messagebox, "askyesno", return_value=False)
+
+    section.forget_token(0)
+
+    assert token_account(WIDGET_APP) in tokens.tokens
+    assert not section.busy
+
+
+def test_forget_token_without_one_stored_says_so(
+    root: tk.Tk,
+    section: WidgetsSection,
+    tokens: Store,
+    mocker: MockerFixture,
+):
+    tokens.tokens.clear()
+    mocker.patch.object(messagebox, "askyesno", return_value=True)
+
+    section.forget_token(0)
+    settle(root, section)
+
+    assert section.status.get() == f"No bot token is stored for Stats ({WIDGET_APP})"
+
+
+def sample_file(tmp_path: Path, *entries: object) -> Path:
+    path = tmp_path / "sample.json"
+    path.write_text(json.dumps({"data": {"dynamic": list(entries)}}), encoding="utf-8")
+    return path
+
+
+def test_add_from_sample_needs_no_network(
+    section: WidgetsSection,
+    state: AppState,
+    discord: FakeDiscord,
+    tmp_path: Path,
+    mocker: MockerFixture,
+):
+    path = sample_file(
+        tmp_path,
+        {"name": "rank", "type": 1, "value": "Gold"},
+        {"name": "level", "type": 2, "value": 7},
+        {"name": "cover", "type": 3, "value": {"url": "https://example.com/a.png"}},
+    )
+    mocker.patch.object(filedialog, "askopenfilename", return_value=str(path))
+    section.application.variable.set("555")
+
+    section.add_sample()
+
+    added = state.current.widgets[1]
+    assert added.application_id == "555"
+    assert [(field.name, field.kind, field.value) for field in added.fields] == [
+        ("rank", FieldType.TEXT, "Gold"),
+        ("level", FieldType.NUMBER, "7"),
+        ("cover", FieldType.IMAGE, "https://example.com/a.png"),
+    ]
+    assert section.status.get() == "Added Widget (555) from sample.json"
+    assert discord.calls == []
+
+
+def test_a_sample_fills_an_existing_widget_where_it_fits(
+    section: WidgetsSection,
+    state: AppState,
+    tmp_path: Path,
+    mocker: MockerFixture,
+):
+    filled(state)
+    section.read()
+    path = sample_file(
+        tmp_path,
+        {"name": "level", "type": 2, "value": 9},
+        {"name": "rank", "type": 2, "value": 1},
+        {"name": "extra", "type": 1, "value": "x"},
+    )
+    mocker.patch.object(filedialog, "askopenfilename", return_value=str(path))
+    section.application.variable.set(WIDGET_APP)
+
+    section.add_sample()
+
+    assert [(field.name, field.value) for field in state.current.widgets[0].fields] == [
+        ("rank", "Gold"),
+        ("level", "9"),
+        ("cover", "https://example.com/a.png"),
+    ]
+    assert section.status.get() == f"Updated Stats ({WIDGET_APP}) from sample.json"
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (b"{", "sample.json: not valid JSON: "),
+        (b"{}", "sample.json: sample data: "),
+        (b"\xff\xfe\x00", "could not read sample.json: "),
+    ],
+)
+def test_a_broken_sample_changes_nothing(
+    section: WidgetsSection,
+    tmp_path: Path,
+    mocker: MockerFixture,
+    content: bytes,
+    message: str,
+):
+    path = tmp_path / "sample.json"
+    path.write_bytes(content)
+    mocker.patch.object(filedialog, "askopenfilename", return_value=str(path))
+    section.application.variable.set("555")
+
+    section.add_sample()
+
+    assert section.status.get().startswith(message)
+    assert len(section.state_store.current.widgets) == 1
+    assert section.state_store.dirty is False
+
+
+def test_a_cancelled_sample_dialog_changes_nothing(
+    section: WidgetsSection,
+    state: AppState,
+    mocker: MockerFixture,
+):
+    mocker.patch.object(filedialog, "askopenfilename", return_value="")
+    section.application.variable.set("555")
+
+    section.add_sample()
+
+    assert len(state.current.widgets) == 1
+    assert section.application.variable.get() == "555"
