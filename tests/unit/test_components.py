@@ -137,7 +137,6 @@ def test_background_results_for_a_destroyed_owner_are_dropped(root: tk.Tk):
 
 
 def test_work_started_by_a_result_that_closes_its_owner_still_finishes(root: tk.Tk):
-    # A dialog closes on success and the tab behind it reloads, as the Account tab does
     window = tk.Toplevel(root)
     tab = ttk.Frame(window)
     results: list[object] = []
@@ -157,7 +156,7 @@ def test_work_started_by_a_result_that_closes_its_owner_still_finishes(root: tk.
         round_trip()
 
     assert results == ["reloaded"] * 30
-    window.destroy()  # Raises if a command was deleted under the tab
+    window.destroy()
 
 
 def test_the_prompt_refuses_what_the_check_rejects(root: tk.Tk):

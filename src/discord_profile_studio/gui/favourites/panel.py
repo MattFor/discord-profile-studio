@@ -435,11 +435,19 @@ class FavouritesPanel(ttk.Frame):
         self.set_cursor(item, preview=False)
         self.scroll.canvas.focus_set()
 
+    @staticmethod
+    def _contains(widget: tk.Misc, x_root: int, y_root: int) -> bool:
+        left, top = widget.winfo_rootx(), widget.winfo_rooty()
+        return (
+            left <= x_root < left + widget.winfo_width()
+            and top <= y_root < top + widget.winfo_height()
+        )
+
     def _release(self, item: FavouriteItem, event: "tk.Event[tk.Misc]") -> None:
         # A press dragged off the entry is no click
-        under = self.winfo_containing(event.x_root, event.y_root)
-
-        if under is not None and str(under).startswith(str(item)):
+        if self._contains(item, event.x_root, event.y_root) and self._contains(
+            self.scroll.canvas, event.x_root, event.y_root
+        ):
             self.set_cursor(item, preview=False)
             self.activate(item)
 

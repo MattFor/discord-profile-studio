@@ -32,8 +32,6 @@ class Store(MemoryStore):
             raise TokenNotFoundError(account)
 
 
-# A collection inside a Discord thread would free Tk variables off the Tk thread and stall it on
-# a mainloop tests never run, so garbage is only collected here, on the Tk thread
 @pytest.fixture(autouse=True)
 def collected() -> Iterator[None]:
     gc.collect()
@@ -101,7 +99,6 @@ def enabled(control: ttk.Button | ttk.Menubutton) -> bool:
     return control.instate(["!disabled"])
 
 
-# Tab and key events only reach windows that are on screen
 @pytest.fixture
 def shown(root: tk.Tk) -> tk.Tk:
     root.deiconify()
@@ -308,12 +305,15 @@ def test_a_narrow_pane_shortens_the_id_and_keeps_every_button_whole(
     shown: tk.Tk,
     section: WidgetsSection,
 ):
-    shown.geometry("380x400")
+    shown.update_idletasks()
+    bar = section.sample_button.master
+    narrow = bar.winfo_reqwidth() - 30
+    shown.geometry(f"{narrow}x400")
     shown.update()
 
     right = section.sample_button.winfo_x() + section.sample_button.winfo_width()
     entry = section.application.entry
-    assert right <= section.sample_button.master.winfo_width()
+    assert right <= bar.winfo_width()
     assert section.add_button.winfo_x() >= entry.winfo_rootx() - section.winfo_rootx()
     assert entry.winfo_width() < entry.winfo_reqwidth()
 

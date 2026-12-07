@@ -3,7 +3,6 @@ from collections.abc import Callable
 from tkinter import ttk
 
 from discord_profile_studio.core.paths import cache_dir
-from discord_profile_studio.gui.components.scrollable import WHEEL_EVENTS, WHEEL_UP_BUTTON
 from discord_profile_studio.gui.preview.images import ImageStore
 from discord_profile_studio.gui.preview.renderer import Ink, Renderer
 from discord_profile_studio.gui.preview.widget_card import BODY, MUTED, WIDTH, WidgetCard
@@ -57,8 +56,11 @@ class PreviewPanel(ttk.Frame):
         )
 
         # Bound on the canvas, not on all, so the editor's scrolled list never unbinds it
-        for name in WHEEL_EVENTS:
-            self.canvas.bind(name, self._wheel)
+        self.canvas.bind("<MouseWheel>", self._wheel)
+
+        if str(self.tk.call("tk", "windowingsystem")) == "x11":
+            self.canvas.bind("<Button-4>", lambda _: self._scroll(-1))
+            self.canvas.bind("<Button-5>", lambda _: self._scroll(1))
 
         self.canvas.bind("<Configure>", self._resized)
         unsubscribe = self.state_store.subscribe(self.refresh)
@@ -112,9 +114,13 @@ class PreviewPanel(ttk.Frame):
             self.width = event.width
             self.refresh(self.state_store.previewed)
 
+    def _scroll(self, step: int) -> str:
+        self.canvas.yview_scroll(step, "units")
+        return "break"
+
     def _wheel(self, event: "tk.Event[tk.Canvas]") -> str:
-        up = event.num == WHEEL_UP_BUTTON or event.delta > 0
-        self.canvas.yview_scroll(-1 if up else 1, "units")
+        if event.delta:
+            return self._scroll(-1 if event.delta > 0 else 1)
 
         return "break"
 

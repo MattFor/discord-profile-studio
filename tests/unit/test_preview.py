@@ -35,7 +35,6 @@ from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.models import Favourite, FieldType, Widget, WidgetField
 from tests.conftest import FakeWeb
 
-# Every test here is offline
 pytestmark = [pytest.mark.gui, pytest.mark.usefixtures("web")]
 
 URL = "https://cdn.example.com/a.png"
@@ -58,8 +57,6 @@ def cache(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(panel_module, "cache_dir", lambda: tmp_path)
 
 
-# A collection inside a load thread would free Tk images off the Tk thread and stall it on a
-# mainloop tests never run, so garbage is only collected here, on the Tk thread
 @pytest.fixture(autouse=True)
 def collected() -> Iterator[None]:
     gc.collect()
@@ -69,7 +66,6 @@ def collected() -> Iterator[None]:
     gc.collect()
 
 
-# No test processes Tk events while typing, so the debounce still holds, only shorter
 @pytest.fixture(autouse=True)
 def quick(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(images_module, "DEBOUNCE_MS", 1)
@@ -97,7 +93,6 @@ def panel(root: tk.Tk, state: AppState) -> PreviewPanel:
     return panel
 
 
-# typeshed leaves itemcget untyped and types Canvas.type as an int, Tk returns text for both
 def option(canvas: tk.Canvas, item: int, name: str) -> str:
     return canvas.itemcget(item, name)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
 
@@ -423,7 +418,6 @@ def test_the_scroll_region_covers_every_card(
 
     region = [int(float(value)) for value in str(panel.canvas.cget("scrollregion")).split()]
     assert region[3] == panel.height
-    # Tk may report a polygon's box a pixel larger than drawn
     assert region[3] >= panel.canvas.bbox("all")[3] + MARGIN - 2
 
 
@@ -436,12 +430,21 @@ def test_the_wheel_scrolls_a_long_preview(root: tk.Tk, panel: PreviewPanel, stat
     root.update()
 
     panel.canvas.event_generate("<MouseWheel>", delta=-120, x=10, y=10)
-    panel.canvas.event_generate("<Button-5>", x=10, y=10)
+    panel.canvas.event_generate("<MouseWheel>", delta=-120, x=10, y=10)
     down = panel.canvas.yview()[0]
-    panel.canvas.event_generate("<Button-4>", x=10, y=10)
+    panel.canvas.event_generate("<MouseWheel>", delta=120, x=10, y=10)
 
     assert down > 0
     assert 0 < panel.canvas.yview()[0] < down
+
+    if str(panel.tk.call("tk", "windowingsystem")) == "x11":
+        before = panel.canvas.yview()[0]
+        panel.canvas.event_generate("<Button-5>", x=10, y=10)
+        further = panel.canvas.yview()[0]
+        panel.canvas.event_generate("<Button-4>", x=10, y=10)
+
+        assert further > before
+        assert panel.canvas.yview()[0] < further
 
 
 def test_the_wheel_leaves_a_short_preview_alone(root: tk.Tk, panel: PreviewPanel):
@@ -450,7 +453,9 @@ def test_the_wheel_leaves_a_short_preview_alone(root: tk.Tk, panel: PreviewPanel
     root.deiconify()
     root.update()
 
-    panel.canvas.event_generate("<Button-5>", x=10, y=10)
+    panel.canvas.event_generate("<MouseWheel>", delta=-120, x=10, y=10)
+    if str(panel.tk.call("tk", "windowingsystem")) == "x11":
+        panel.canvas.event_generate("<Button-5>", x=10, y=10)
 
     assert panel.canvas.yview()[0] == 0
 
@@ -735,7 +740,6 @@ def test_closing_stops_every_timer_and_frees_the_images(
     state.current.widgets = [Widget("1", "Art", [field])]
     state.notify()
     settle(root, panel.images)
-    # A second image waits out the debounce while the panel goes
     field.value = f"{URL}?2"
     state.notify()
     images = panel.images
@@ -785,7 +789,7 @@ def test_a_photo_is_turned_the_way_its_exif_says(root: tk.Tk, images: ImageStore
     photo = Image.new("RGB", (40, 20), "blue")
     photo.paste((255, 0, 0), (0, 0, 20, 20))
     exif = Image.Exif()
-    exif[0x0112] = 6  # Shot rotated, shown turned 90 degrees clockwise
+    exif[0x0112] = 6
     buffer = io.BytesIO()
     photo.save(buffer, "JPEG", exif=exif.tobytes(), quality=95)
     cached(images, buffer.getvalue())

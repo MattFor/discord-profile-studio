@@ -1,4 +1,5 @@
 import json
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any, Final, cast
@@ -24,6 +25,7 @@ ON_SCREEN: Final[int] = 100
 log = get(__name__)
 
 type Minimums = tuple[int, int, int]
+type Rect = tuple[int, int, int, int]
 
 
 def min_width(minimums: Minimums, sash: int = SASH) -> int:
@@ -81,19 +83,29 @@ class WindowLayout:
     # 0 leaves the preview at the width it asks for
     preview: int = 0
 
-    def geometry(self, screen: tuple[int, int], minimum: tuple[int, int]) -> str:
+    def geometry(
+        self,
+        screen: tuple[int, int],
+        minimum: tuple[int, int],
+        monitors: Sequence[Rect] | None = None,
+    ) -> str:
+        bounds = list(monitors) if monitors else [(0, 0, screen[0], screen[1])]
+
+        if self.x is not None and self.y is not None:
+            for left, top, right, bottom in bounds:
+                width = max(minimum[0], min(self.width, right - left))
+                height = max(minimum[1], min(self.height, bottom - top))
+
+                # A monitor unplugged since the last run must not leave the window out of reach
+                if (
+                    left + ON_SCREEN - width <= self.x <= right - ON_SCREEN
+                    and top <= self.y < bottom
+                ):
+                    return f"{width}x{height}+{self.x}+{self.y}"
+
         width = max(minimum[0], min(self.width, screen[0]))
         height = max(minimum[1], min(self.height, screen[1]))
-        size = f"{width}x{height}"
-
-        if self.x is None or self.y is None:
-            return size
-
-        # A monitor unplugged since the last run must not leave the window out of reach
-        if not (ON_SCREEN - width <= self.x <= screen[0] - ON_SCREEN and 0 <= self.y < screen[1]):
-            return size
-
-        return f"{size}+{self.x}+{self.y}"
+        return f"{width}x{height}"
 
 
 def _accepts(name: str, value: object) -> bool:

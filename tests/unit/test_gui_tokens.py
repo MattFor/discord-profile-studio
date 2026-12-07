@@ -24,7 +24,6 @@ SECRET = "aBcDeFgHiJkLmNoPqRsTuVwXyZ012345"
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    # Never the OS keyring or the real data folders
     monkeypatch.setattr(keyring.core, "_keyring_backend", fail.Keyring())
     monkeypatch.setattr(store_module, "token_file", lambda: tmp_path / "tokens.enc")
     monkeypatch.setattr(config, "settings_file", lambda: tmp_path / "settings.json")

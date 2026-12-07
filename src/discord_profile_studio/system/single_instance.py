@@ -1,4 +1,6 @@
+import contextlib
 import getpass
+import hashlib
 import json
 import os
 import secrets
@@ -55,8 +57,8 @@ class Request:
 
 # ponytail: one serve thread with no handshake timeout, a same-user client that connects and
 # stays silent stalls hand-offs until it hangs up; serve each connection on its own thread if hit
-def _serve(listener: Listener, handle: Callable[[Request], None]) -> None:
-    while True:
+def _serve(listener: Listener, handle: Callable[[Request], None], stopped: Event) -> None:
+    while not stopped.is_set():
         try:
             connection = listener.accept()
         except (AuthenticationError, EOFError, ConnectionError):
@@ -65,6 +67,9 @@ def _serve(listener: Listener, handle: Callable[[Request], None]) -> None:
             return  # Listener closed
 
         with connection:
+            if stopped.is_set():
+                return
+
             try:
                 message: object = json.loads(connection.recv_bytes())
 
@@ -85,16 +90,19 @@ def _serve(listener: Listener, handle: Callable[[Request], None]) -> None:
 class SingleInstance:
     _fd: int
     _listener: Listener
+    _key: bytes
+    _stopped: Event
+    _thread: Thread
 
     def __init__(self, lock_path: Path) -> None:
         self.lock_path: Path = lock_path
         self.acquired: bool = False
         self.key_path: Path = lock_path.with_suffix(".key")
-        self.address: str = (
-            rf"\\.\pipe\discord-profile-studio-gui-{getpass.getuser()}"
-            if sys.platform == "win32"
-            else str(lock_path.with_suffix(".sock"))
-        )
+        if sys.platform == "win32":
+            digest = hashlib.sha256(str(lock_path.resolve()).casefold().encode()).hexdigest()[:16]
+            self.address: str = rf"\\.\pipe\discord-profile-studio-gui-{getpass.getuser()}-{digest}"
+        else:
+            self.address = str(lock_path.with_suffix(".sock"))
         # Filled by the listener thread, drained by whoever owns the main loop
         self.requests: Queue[Request] = Queue()
 
@@ -115,28 +123,36 @@ class SingleInstance:
             os.close(fd)
             return False
 
+        listener: Listener | None = None
+
         try:
             key = secrets.token_bytes(32)
-            write_private(self.key_path, key)
 
             # Holding the lock proves a socket already there was left behind by a crash
             if sys.platform != "win32":
                 Path(self.address).unlink(missing_ok=True)
 
             listener = Listener(self.address, authkey=key)
+            write_private(self.key_path, key)
         except BaseException:
+            if listener is not None:
+                listener.close()
+
             # Nobody could reach this instance, so it must not keep others out either
             self._unlock(fd)
             raise
 
         self._fd = fd
         self._listener = listener
-        Thread(
+        self._key = key
+        self._stopped = Event()
+        self._thread = Thread(
             target=_serve,
-            args=(listener, self.requests.put),
+            args=(listener, self.requests.put, self._stopped),
             daemon=True,
             name="dps-single-instance",
-        ).start()
+        )
+        self._thread.start()
         self.acquired = True
         return True
 
@@ -145,7 +161,32 @@ class SingleInstance:
             return
 
         # Closed first, so no request is taken that nobody will handle
-        self._listener.close()
+        self._stopped.set()
+
+        if sys.platform != "win32":
+            self._listener.close()
+            self._thread.join(2.0)
+        else:
+            # Let _serve exit before closing PipeListener so it cannot queue a fresh handle
+            self._thread.join(0.02)
+
+            if self._thread.is_alive():
+
+                def wake() -> None:
+                    with (
+                        contextlib.suppress(OSError, EOFError, AuthenticationError),
+                        Client(self.address, authkey=self._key),
+                    ):
+                        pass
+
+                waker = Thread(target=wake, daemon=True)
+                waker.start()
+                self._thread.join(2.0)
+                self._listener.close()
+                waker.join(1.0)
+            else:
+                self._listener.close()
+
         self.key_path.unlink(missing_ok=True)
         self._unlock(self._fd)
         self.acquired = False

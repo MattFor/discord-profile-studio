@@ -1,7 +1,9 @@
+import contextlib
+import os
+import signal
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from collections.abc import Iterator
@@ -13,25 +15,21 @@ from discord_profile_studio.core.exceptions import AlreadyRunningError
 from discord_profile_studio.system import single_instance
 from discord_profile_studio.system.single_instance import Message, Request, SingleInstance
 
-pytestmark = pytest.mark.posix
-
 HOLD = """
-import sys
+import os, sys
 from pathlib import Path
 from discord_profile_studio.system.single_instance import SingleInstance
 
 guard = SingleInstance(Path(sys.argv[1]))
 assert guard.acquire()
-print("ready", flush=True)
+print(os.getpid(), flush=True)
 sys.stdin.read()
 """
 
 
 @pytest.fixture
-def lock() -> Iterator[Path]:
-    # macOS caps unix socket paths near 104 bytes and its pytest tmp_path is longer
-    with tempfile.TemporaryDirectory(dir="/tmp") as directory:
-        yield Path(directory) / "dps.lock"
+def lock(sock_dir: Path) -> Path:
+    return sock_dir / "dps.lock"
 
 
 @pytest.fixture
@@ -42,7 +40,6 @@ def first(lock: Path) -> Iterator[SingleInstance]:
     guard.release()
 
 
-# Stands in for the window's poll, which takes requests on its own thread
 @pytest.fixture
 def taken(first: SingleInstance) -> Iterator[list[Message]]:
     messages: list[Message] = []
@@ -59,6 +56,7 @@ def taken(first: SingleInstance) -> Iterator[list[Message]]:
     taker.join()
 
 
+@pytest.mark.posix
 def test_acquire_then_release_removes_the_socket(lock: Path):
     guard = SingleInstance(lock)
 
@@ -69,6 +67,16 @@ def test_acquire_then_release_removes_the_socket(lock: Path):
 
     assert not guard.acquired
     assert not Path(guard.address).exists()
+
+
+@pytest.mark.windows
+def test_windows_uses_a_per_lock_named_pipe(lock: Path):
+    guard = SingleInstance(lock)
+
+    assert guard.address.startswith(r"\\.\pipe\discord-profile-studio-gui-")
+    assert guard.acquire()
+    guard.release()
+    assert not guard.acquired
 
 
 def test_a_second_acquire_fails_while_the_first_holds_the_lock(first: SingleInstance, lock: Path):
@@ -97,12 +105,17 @@ def test_a_killed_holder_frees_the_lock(lock: Path):
         stdout=subprocess.PIPE,
         text=True,
     )
+    pid: int | None = None
 
     try:
         assert holder.stdout is not None
-        assert holder.stdout.readline() == "ready\n"
+        pid = int(holder.stdout.readline().strip())
         assert not SingleInstance(lock).acquire()
     finally:
+        if pid is not None and sys.platform == "win32":
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGTERM)
+
         holder.kill()
         holder.wait()
 
@@ -115,7 +128,7 @@ def test_notify_reaches_the_running_instance(taken: list[Message], lock: Path):
     assert taken == [{"favourite": "Coding"}]
 
 
-def test_a_request_nobody_takes_is_not_answered(
+def test_a_request_nobody_takes_is_not_answered_and_dropped(
     first: SingleInstance,
     lock: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -123,7 +136,6 @@ def test_a_request_nobody_takes_is_not_answered(
     monkeypatch.setattr(single_instance, "ACK_TIMEOUT", 0.1)
 
     assert not SingleInstance(lock).notify_existing({"favourite": "Coding"})
-    # The sender gave up and will retry, so the late window must not act on it too
     assert first.take_all() == []
 
 
@@ -177,6 +189,7 @@ def test_release_frees_the_lock_and_the_key(first: SingleInstance, lock: Path):
     assert not SingleInstance(lock).notify_existing({"favourite": None})
 
 
+@pytest.mark.posix
 def test_notify_gives_up_on_a_holder_that_never_answers(
     lock: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -187,17 +200,17 @@ def test_notify_gives_up_on_a_holder_that_never_answers(
 
     with socket.socket(socket.AF_UNIX) as silent:
         silent.bind(guard.address)
-        silent.listen()  # Never accepts
+        silent.listen()
         started = time.monotonic()
 
         assert not guard.notify_existing({"favourite": None})
         assert time.monotonic() - started < 1
 
 
+@pytest.mark.posix
 def test_a_socket_left_by_a_crash_is_replaced(lock: Path):
     guard = SingleInstance(lock)
 
-    # Closing without unlinking leaves the file behind, as a crash would
     with socket.socket(socket.AF_UNIX) as dead:
         dead.bind(guard.address)
 

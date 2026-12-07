@@ -143,21 +143,24 @@ def check_ready(layouts: Iterable[tuple[Widget, Spec]]) -> None:
 
 
 def push_all(widgets: list[Widget], api_for: Callable[[str], WidgetApi]) -> None:
-    ready: list[tuple[Widget, WidgetApi, list[WidgetField]]] = []
+    ready: list[tuple[Widget, WidgetApi, str, list[WidgetField]]] = []
     layouts: list[tuple[Widget, Spec]] = []
 
-    # Check every widget before sending any, so a favourite never goes out half applied
+    # Check every widget and fetch its owner before sending any, so a favourite is not half applied
     for widget in widgets:
         api = api_for(widget.application_id)
         wanted = api.config(widget.application_id).fields
+        owner_id = api.application().owner_id
 
         layouts.append((widget, wanted))
-        ready.append((widget, api, [field for field in widget.fields if field.name in wanted]))
+        ready.append(
+            (widget, api, owner_id, [field for field in widget.fields if field.name in wanted])
+        )
 
     check_ready(layouts)
 
-    for widget, api, fields in ready:
-        api.push(widget.application_id, api.application().owner_id, fields)
+    for widget, api, owner_id, fields in ready:
+        api.push(widget.application_id, owner_id, fields)
 
 
 def _explain(response: httpx.Response, hints: Mapping[int, str]) -> str:

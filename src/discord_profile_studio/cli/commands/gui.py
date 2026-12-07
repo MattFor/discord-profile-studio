@@ -3,8 +3,6 @@ import sys
 import time
 import tkinter as tk
 from collections.abc import Callable
-from threading import Thread
-from typing import Any
 
 import typer
 
@@ -19,6 +17,8 @@ from discord_profile_studio.rpc.background import BackgroundPresence
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.system import notifications
 from discord_profile_studio.system.single_instance import SingleInstance
+from discord_profile_studio.tray.icon import TrayIcon
+from discord_profile_studio.tray.menu import TrayMenu, TrayMenuItem
 
 app = typer.Typer(
     no_args_is_help=False,
@@ -35,54 +35,41 @@ ASFW_ANY = -1
 log = get(__name__)
 
 
-def _create_tray_icon(
+def _schedule(root: tk.Tk, action: Callable[[], None]) -> Callable[[], None]:
+    def invoke() -> None:
+        root.after(0, action)
+
+    return invoke
+
+
+def create_tray_icon(
     root: tk.Tk,
     *,
     favourite: str | None,
     on_show: Callable[[], None],
     on_quit: Callable[[], None],
-) -> Any:  # pystray.Icon is a runtime variable, not a type
-    # pystray needs a display at import time, which would break every dps command headless
-    import pystray  # noqa: PLC0415
-    from PIL import Image, ImageDraw  # noqa: PLC0415
-
-    image = Image.new("RGBA", (64, 64), (20, 20, 20, 255))
-    draw = ImageDraw.Draw(image)
-    draw.rounded_rectangle(
-        (8, 8, 56, 56),
-        radius=12,
-        fill=(255, 20, 130, 255),
-    )
-
-    draw.text(
-        (32, 32),
-        "D",
-        fill="white",
-        anchor="mm",
-    )
-
-    menu = pystray.Menu(
-        pystray.MenuItem(
-            "Show",
-            lambda: root.after(0, on_show),
-            default=True,
-        ),
-        pystray.MenuItem(
-            "Quit",
-            lambda: root.after(0, on_quit),
-        ),
+) -> TrayIcon:
+    menu = TrayMenu(
+        items=[
+            TrayMenuItem(
+                label="Show",
+                action=_schedule(root, on_show),
+                default=True,
+            ),
+            TrayMenuItem(
+                label="Quit",
+                action=_schedule(root, on_quit),
+            ),
+        ],
     )
 
     title = "Discord Profile Studio"
     if favourite:
         title += f" — {favourite}"
 
-    return pystray.Icon(
-        "discord-profile-studio",
-        image,
-        title,
-        menu,
-    )
+    icon = TrayIcon(menu)
+    icon.set_tooltip(title)
+    return icon
 
 
 def _acquire(guard: SingleInstance) -> bool:
@@ -131,24 +118,20 @@ def _window(state: AppState) -> Application:
     return root
 
 
-def _start_tray(root: Application, favourite: str | None) -> Any:
+def _start_tray(root: Application, favourite: str | None) -> TrayIcon | None:
     try:
-        icon = _create_tray_icon(
+        icon = create_tray_icon(
             root,
             favourite=favourite,
             on_show=root.reveal,
             on_quit=root.request_quit,
         )
+        icon.start()
     except Exception as e:
-        # pystray raises whatever its backend raises, a window without an icon still works
+        # Unsupported platforms or missing tray support still open the window
         log.warning("running without a tray icon: %s", e)
         return None
 
-    Thread(
-        target=icon.run,
-        daemon=True,
-        name="dps-tray",
-    ).start()
     return icon
 
 
@@ -195,16 +178,23 @@ def _run(
 
         root.destroy()
 
-    # Closing hides to the tray; without one it quits, after the unsaved-changes question
+    # Closing hides to the tray; without a live one it quits, after the unsaved-changes question
     def on_close() -> None:
-        if tray_icon is not None:
-            root.withdraw()
+        if tray_icon is not None and tray_icon.running:
+            root.hide()
         else:
             root.request_quit()
 
     # Only the Tk thread touches Tk, and a request sent before mainloop starts waits its turn
     def poll() -> None:
+        nonlocal tray_icon
         root.after(POLL_MS, poll)  # Rescheduled first so one bad request cannot stop polling
+
+        if tray_icon is not None and not tray_icon.running:
+            tray_icon = None
+
+            if root.state() == "withdrawn":
+                root.reveal()
 
         for request in guard.take_all():
             root.handle_request(request.get("favourite"))
@@ -214,7 +204,7 @@ def _run(
 
     if minimized:
         # Without a tray icon a hidden window could only come back through a second launch
-        if tray_icon is not None:
+        if tray_icon is not None and tray_icon.running:
             root.withdraw()
         else:
             root.iconify()

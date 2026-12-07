@@ -41,7 +41,6 @@ class MemoryKeyring(KeyringBackend):
     def __init__(self) -> None:
         super().__init__()
         self.entries: dict[tuple[str, str], str] = {}
-        # Failures to raise, the way the real backends do
         self.read_error: Exception | None = None
         self.write_error: Exception | None = None
         self.delete_error: Exception | None = None
@@ -162,7 +161,6 @@ def memory(keyring_store: KeyringStore) -> MemoryKeyring:
 
 
 def test_a_disabled_keyring_is_not_available(monkeypatch: pytest.MonkeyPatch):
-    # `keyring --disable` picks the null backend, which drops every write
     monkeypatch.setattr(keyring.core, "_keyring_backend", null.Keyring())
 
     assert not KeyringStore().available()
@@ -171,7 +169,6 @@ def test_a_disabled_keyring_is_not_available(monkeypatch: pytest.MonkeyPatch):
 def test_a_locked_keyring_still_counts_as_available(
     keyring_store: KeyringStore, memory: MemoryKeyring
 ):
-    # What SecretService and macOS raise when the user dismisses the unlock prompt
     memory.read_error = KeyringLocked("Failed to unlock the collection!")
 
     assert keyring_store.available()
@@ -183,7 +180,6 @@ def test_a_locked_keyring_still_counts_as_available(
 def test_a_backend_error_becomes_an_auth_error_without_the_secret(
     keyring_store: KeyringStore, memory: MemoryKeyring
 ):
-    # Backends also raise their own errors, pywintypes.error on Windows for one
     memory.read_error = RuntimeError(f"the bus went away while sending token={ACCESS}")
     memory.write_error = OSError(f"CredWrite failed, access_token={ACCESS}")
 
@@ -214,7 +210,6 @@ def test_a_refused_delete_keeps_the_token_listed(
     keyring_store: KeyringStore, memory: MemoryKeyring
 ):
     keyring_store.set("main", make_token())
-    # macOS turns every delete failure, a denied one too, into PasswordDeleteError
     memory.delete_error = PasswordDeleteError("Can't delete password in keychain: denied")
 
     with pytest.raises(AuthError, match="Could not remove the keyring entry") as caught:
@@ -348,7 +343,7 @@ def test_locking_forgets_the_passphrase(file_store: EncryptedFileStore):
 
 def test_a_store_unlocked_early_reads_a_file_written_by_another_process(token_path: Path):
     window = EncryptedFileStore(token_path)
-    window.unlock(PASSPHRASE)  # No file yet, so a salt of its own
+    window.unlock(PASSPHRASE)
     EncryptedFileStore(token_path, PASSPHRASE).set("main", make_token())
 
     assert window.accounts() == ["main"]

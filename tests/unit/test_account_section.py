@@ -87,7 +87,6 @@ class Poster:
 
 @pytest.fixture(autouse=True)
 def tk_garbage() -> Iterator[None]:
-    # A collection inside a worker thread would free Tk variables off the Tk thread and stall it
     gc.collect()
     gc.disable()
     yield
@@ -97,7 +96,6 @@ def tk_garbage() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> MagicMock:
-    # Never the OS keyring, the real data folders, a browser or Discord
     monkeypatch.setattr(keyring.core, "_keyring_backend", fail.Keyring())
     monkeypatch.setattr(store_module, "token_file", lambda: tmp_path / "tokens.enc")
     monkeypatch.setattr(account_module, "token_file", lambda: tmp_path / "tokens.enc")
@@ -148,7 +146,6 @@ def section(root: tk.Tk, state: AppState) -> Iterator[AccountSection]:
     section = AccountSection(root, state)
     section.build()
     yield section
-    # A reload still in flight would poll a destroyed window during the next test
     settle(root, section)
 
 
@@ -241,7 +238,6 @@ def test_later_refreshes_reuse_the_opened_store(
     loaded(root, section)
     loaded(root, section)
 
-    # Every open of a locked OS keyring can show its unlock prompt
     assert len(opened) == 1
 
 
@@ -357,7 +353,6 @@ def test_a_locked_store_stays_locked_until_asked_again(
     section.pack()
     wait(root, lambda: section.status.get() == LOCKED)
 
-    # Showing the tab again keeps the cancelled store locked without asking again
     section.pack_forget()
     root.update()
     section.pack()

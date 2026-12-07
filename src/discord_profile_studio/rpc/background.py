@@ -1,5 +1,6 @@
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -10,6 +11,7 @@ from discord_profile_studio.rpc.control import Message
 
 # Seconds a new runner must stay up to count as started
 STARTUP = 2.0
+RETRY = 0.05
 
 type Ask = Callable[[Message], Message | None]
 type Spawn = Callable[[str], subprocess.Popen[Any]]
@@ -82,8 +84,28 @@ class BackgroundPresence:
             self.children.append(child)
             return Shown(name, started=True)
 
+        # Another caller may have won the startup race while our child exited on the lock
+        reply = self._handoff(name)
+
+        if reply is not None:
+            if "error" in reply:
+                raise RpcError(str(reply["error"]))
+
+            return Shown(str(reply.get("name", name)), str(reply.get("warning", "")))
+
         msg = f"the presence stopped right away, see why with: dps presence run {name!r}"
         raise RpcError(msg)
+
+    def _handoff(self, name: str) -> Message | None:
+        deadline = time.monotonic() + self.startup
+
+        while True:
+            reply = self.ask({"cmd": "apply", "name": name})
+
+            if reply is not None or not control.running() or time.monotonic() >= deadline:
+                return reply
+
+            time.sleep(RETRY)
 
     # The name it showed, None when no presence was running
     def stop(self) -> str | None:

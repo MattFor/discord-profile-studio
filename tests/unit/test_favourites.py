@@ -298,6 +298,7 @@ def test_hovering_an_entry_previews_it_until_the_pointer_leaves(
     root: tk.Tk,
     panel: FavouritesPanel,
     state: AppState,
+    monkeypatch: pytest.MonkeyPatch,
 ):
     panel.populate([GAMING])
     label = panel.items[0].name_label
@@ -308,6 +309,7 @@ def test_hovering_an_entry_previews_it_until_the_pointer_leaves(
     assert state.hovered is GAMING
     assert panel.items[0].active
 
+    monkeypatch.setattr(panel, "winfo_containing", lambda *_: None)
     label.event_generate("<Leave>")
     root.update()
 
@@ -350,7 +352,6 @@ def test_clicking_during_a_hover_never_leaves_the_old_preview_behind(
     root.update()
     assert state.hovered is GAMING
 
-    # Music is clicked before its own preview is due
     shown.hover.delay_ms = 60_000
     music.name_label.event_generate("<Enter>")
     music.name_label.event_generate("<ButtonPress-1>", x=4, y=4)
@@ -368,7 +369,7 @@ def test_leaving_the_focused_list_drops_a_preview_not_yet_shown(
     monkeypatch: pytest.MonkeyPatch,
 ):
     press(root, shown.scroll.canvas, "<Down>")
-    shown.still = None  # The pointer moved since the key press
+    shown.still = None
     shown.hover.delay_ms = 60_000
     shown.items[2].name_label.event_generate("<Enter>")
     assert shown.hover.pending is not None
@@ -453,7 +454,6 @@ def test_a_pointer_left_still_by_the_keyboard_does_not_steal_the_cursor(
     canvas = shown.scroll.canvas
     press(root, canvas, "<Down>")
 
-    # The list scrolled under a pointer that did not move
     shown.items[2].name_label.event_generate("<Enter>")
     root.update()
 
@@ -553,7 +553,6 @@ def test_the_context_menu_acts_on_the_entry_it_was_opened_on(
 ):
     item = shown.items[2]
 
-    # Off X11 tk_popup only returns once the menu closes, which would hang the test
     if sys.platform != "linux":
         monkeypatch.setattr(shown.menu, "tk_popup", lambda *_: None)
 

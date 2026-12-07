@@ -1,11 +1,14 @@
 import importlib
 import re
+import shutil
+import subprocess
 import sys
 import tkinter as tk
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from typing import Any
 
 from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import ConfigError, StudioError
@@ -46,6 +49,115 @@ def file_name(name: str) -> str:
 
 def describe(error: Exception) -> str:
     return str(error) if isinstance(error, StudioError) else f"Unexpected error: {error!r}"
+
+
+XRANDR_MONITOR = re.compile(r"(\d+)/\d+x(\d+)/\d+([+-]\d+)([+-]\d+)")
+MACOS_MAX_DISPLAYS = 32
+
+
+def parse_xrandr_monitors(output: str) -> list[layout.Rect]:
+    rects: list[layout.Rect] = []
+
+    for match in XRANDR_MONITOR.finditer(output):
+        width, height, x, y = map(int, match.groups())
+        rects.append((x, y, x + width, y + height))
+
+    return rects
+
+
+def _x11_monitors() -> list[layout.Rect]:
+    xrandr = shutil.which("xrandr")
+
+    if xrandr is None:
+        return []
+
+    try:
+        result = subprocess.run(  # noqa: S603
+            [xrandr, "--listmonitors"],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+    return parse_xrandr_monitors(result.stdout) if result.returncode == 0 else []
+
+
+def _macos_monitors() -> list[layout.Rect]:
+    if sys.platform != "darwin":
+        return []
+
+    import ctypes  # noqa: PLC0415
+
+    class CGPoint(ctypes.Structure):
+        _fields_ = (("x", ctypes.c_double), ("y", ctypes.c_double))
+
+    class CGSize(ctypes.Structure):
+        _fields_ = (("width", ctypes.c_double), ("height", ctypes.c_double))
+
+    class CGRect(ctypes.Structure):
+        _fields_ = (("origin", CGPoint), ("size", CGSize))
+
+    try:
+        cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    except OSError:
+        return []
+
+    displays = (ctypes.c_uint32 * MACOS_MAX_DISPLAYS)()
+    count = ctypes.c_uint32(0)
+    get_list = cg.CGGetActiveDisplayList
+    get_list.argtypes = [
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_uint32),
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    get_list.restype = ctypes.c_int32
+
+    if get_list(MACOS_MAX_DISPLAYS, displays, ctypes.byref(count)) != 0:
+        return []
+
+    bounds = cg.CGDisplayBounds
+    bounds.argtypes = [ctypes.c_uint32]
+    bounds.restype = CGRect
+
+    rects: list[layout.Rect] = []
+
+    for index in range(count.value):
+        rect = bounds(displays[index])
+        left, top = int(rect.origin.x), int(rect.origin.y)
+        rects.append((left, top, left + int(rect.size.width), top + int(rect.size.height)))
+
+    return rects
+
+
+def _windows_monitors() -> list[layout.Rect]:
+    if sys.platform != "win32":
+        return []
+
+    import ctypes  # noqa: PLC0415
+    from ctypes import wintypes  # noqa: PLC0415
+
+    rects: list[layout.Rect] = []
+    callback_type = ctypes.WINFUNCTYPE(
+        wintypes.BOOL,
+        wintypes.HMONITOR,
+        wintypes.HDC,
+        ctypes.POINTER(wintypes.RECT),
+        wintypes.LPARAM,
+    )
+
+    def collect(_monitor: object, _hdc: object, rect: Any, _data: object) -> bool:
+        area = rect.contents
+        rects.append((int(area.left), int(area.top), int(area.right), int(area.bottom)))
+        return True
+
+    enum_monitors = ctypes.windll.user32.EnumDisplayMonitors
+    enum_monitors.argtypes = [wintypes.HDC, ctypes.c_void_p, callback_type, wintypes.LPARAM]
+    enum_monitors.restype = wintypes.BOOL
+    enum_monitors(None, None, callback_type(collect), 0)
+    return rects
 
 
 class Application(tk.Tk):
@@ -537,10 +649,22 @@ class Application(tk.Tk):
         self.polling = True
         run_in_background(self, self.controller.presence_status, self._polled, "dps-status")
 
+    # Records maximised state before withdrawing, since a withdrawn window reports not zoomed
+    def hide(self) -> None:
+        if self.state() != "withdrawn":
+            self.normal.maximised = self._maximised()
+
+        self.withdraw()
+
     # Shows the window above everything, or the dialog that is in the way
     def reveal(self) -> None:
-        if self.state() in {"withdrawn", "iconic"}:
+        hidden = self.state() == "withdrawn"
+
+        if hidden or self.state() == "iconic":
             self.deiconify()
+
+        if hidden and self.normal.maximised:
+            self._maximise()
 
         self.lift()
         grab = self.grabbed()
@@ -591,7 +715,9 @@ class Application(tk.Tk):
         if self.layout_file is None:
             return
 
-        self.normal.maximised = self._maximised()
+        if self.state() != "withdrawn":
+            self.normal.maximised = self._maximised()
+
         self.normal.favourites, self.normal.preview = self.wanted
         layout.save(self.layout_file, self.normal)
 
@@ -730,9 +856,10 @@ class Application(tk.Tk):
         screen = (self.winfo_screenwidth(), self.winfo_screenheight())
         self.wanted = (saved.favourites, saved.preview or preview_min)
         self.normal = saved
-        self.geometry(saved.geometry(screen, minimum))
+        self.geometry(saved.geometry(screen, minimum, self._monitors()))
 
         if saved.maximised:
+            self.update_idletasks()
             self._maximise()
 
         tags = self.paned.bindtags()
@@ -780,8 +907,29 @@ class Application(tk.Tk):
         self.paned.sashpos(0, first)
         self.paned.sashpos(1, second)
 
+    def _monitors(self) -> list[layout.Rect]:
+        rects: list[layout.Rect] = []
+
+        if sys.platform == "win32":
+            rects = _windows_monitors()
+        elif sys.platform == "darwin":
+            rects = _macos_monitors()
+        elif str(self.tk.call("tk", "windowingsystem")) == "x11":
+            rects = _x11_monitors()
+
+        if rects:
+            return rects
+
+        return [(0, 0, self.winfo_screenwidth(), self.winfo_screenheight())]
+
     def _moved(self, event: "tk.Event[tk.Misc]") -> None:
-        if event.widget is not self or self._maximised() or self.state() != "normal":
+        if event.widget is not self or self.state() == "withdrawn":
+            return
+
+        maximised = self._maximised()
+        self.normal.maximised = maximised
+
+        if maximised or self.state() != "normal":
             return
 
         # Tk writes a negative offset as +-N

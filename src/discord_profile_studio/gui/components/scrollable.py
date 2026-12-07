@@ -2,8 +2,7 @@ import tkinter as tk
 from tkinter import ttk
 
 # Tk 8.6 on X11 reports the wheel as buttons 4 and 5 instead of <MouseWheel>
-WHEEL_EVENTS = ("<MouseWheel>", "<Button-4>", "<Button-5>")
-WHEEL_UP_BUTTON = 4
+X11_WHEEL_EVENTS = ("<Button-4>", "<Button-5>")
 
 
 class ScrollableFrame(ttk.Frame):
@@ -57,9 +56,15 @@ class ScrollableFrame(ttk.Frame):
         elif bottom > visible + view:
             self.canvas.yview_moveto((bottom - view) / total)
 
+    def _x11(self) -> bool:
+        return str(self.tk.call("tk", "windowingsystem")) == "x11"
+
     def _bind_wheel(self) -> None:
-        for name in WHEEL_EVENTS:
-            self.bind_all(name, self._wheel)
+        self.bind_all("<MouseWheel>", self._wheel)
+
+        if self._x11():
+            self.bind_all("<Button-4>", lambda _: self._scroll(-1))
+            self.bind_all("<Button-5>", lambda _: self._scroll(1))
 
         self.wheel_bound = True
 
@@ -68,8 +73,11 @@ class ScrollableFrame(ttk.Frame):
         if not self.wheel_bound:
             return
 
-        for name in WHEEL_EVENTS:
-            self.unbind_all(name)
+        self.unbind_all("<MouseWheel>")
+
+        if self._x11():
+            for name in X11_WHEEL_EVENTS:
+                self.unbind_all(name)
 
         self.wheel_bound = False
 
@@ -84,11 +92,13 @@ class ScrollableFrame(ttk.Frame):
     def _fit_region(self) -> None:
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))
 
-    def _wheel(self, event: "tk.Event[tk.Misc]") -> None:
+    def _scroll(self, step: int) -> None:
         # Nothing to scroll while everything fits
         if self.canvas.yview() == (0.0, 1.0):
             return
 
-        up = event.num == WHEEL_UP_BUTTON or event.delta > 0
+        self.canvas.yview_scroll(step, "units")
 
-        self.canvas.yview_scroll(-1 if up else 1, "units")
+    def _wheel(self, event: "tk.Event[tk.Misc]") -> None:
+        if event.delta:
+            self._scroll(-1 if event.delta > 0 else 1)

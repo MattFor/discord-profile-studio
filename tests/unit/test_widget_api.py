@@ -14,8 +14,9 @@ from discord_profile_studio.widgets.api import (
     WidgetApi,
     authorize_url,
     check_ready,
+    push_all,
 )
-from tests.conftest import WIDGET_APP, WIDGET_OWNER, FakeDiscord
+from tests.conftest import WIDGET_APP, WIDGET_CONFIG, WIDGET_OWNER, FakeDiscord
 
 SECRET = "bot-secret-token"
 ME = ("GET", f"{API}/oauth2/applications/@me")
@@ -172,3 +173,46 @@ def test_check_ready_passes_widgets_that_fit():
     stats = Widget("1", "Stats", [WidgetField("level", FieldType.NUMBER, "42")])
 
     check_ready([(stats, {"level": FieldType.NUMBER})])
+
+
+def test_push_all_fetches_every_owner_before_sending_any_widget(
+    discord: FakeDiscord,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    second_app = "9876543210"
+    second_token = Token(kind=TokenKind.BOT, access_token="second-secret")
+    first_token = Token(kind=TokenKind.BOT, access_token=SECRET)
+    discord.routes["GET", f"{API}/applications/{second_app}/widget-configs"] = httpx.Response(
+        200,
+        json=[WIDGET_CONFIG],
+    )
+    first_app = {"id": WIDGET_APP, "name": "Stats", "owner": {"id": WIDGET_OWNER}}
+
+    def route(
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str],
+        json: object,
+        **kwargs: object,
+    ) -> httpx.Response:
+        if method == "GET" and url == f"{API}/oauth2/applications/@me":
+            discord.calls.append((method, url, headers, json))
+            if headers["Authorization"] == second_token.header:
+                return httpx.Response(500, json={"message": "Internal Server Error"})
+            return httpx.Response(200, json=first_app)
+        return discord(method, url, headers=headers, json=json, **kwargs)
+
+    monkeypatch.setattr(httpx, "request", route)
+    fields = [
+        WidgetField("rank", FieldType.TEXT, "Gold"),
+        WidgetField("level", FieldType.NUMBER, "42"),
+        WidgetField("cover", FieldType.IMAGE, "https://example.com/a.png"),
+    ]
+    widgets = [Widget(WIDGET_APP, "First", fields), Widget(second_app, "Second", fields)]
+    apis = {WIDGET_APP: WidgetApi(first_token), second_app: WidgetApi(second_token)}
+
+    with pytest.raises(WidgetError, match="500"):
+        push_all(widgets, apis.__getitem__)
+
+    assert all(method != "PATCH" for method, *_ in discord.calls)

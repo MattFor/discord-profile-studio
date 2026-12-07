@@ -315,7 +315,6 @@ def test_completion_of_names_and_widget_ids(repository: FavouriteRepository):
 
 def test_streams_that_cannot_encode_a_name_do_not_crash(monkeypatch: pytest.MonkeyPatch):
     raw = io.BytesIO()
-    # newline is fixed, or Windows writes \r\n and the bytes differ per platform
     stream = io.TextIOWrapper(raw, encoding="cp1252", newline="\n")
     monkeypatch.setattr(sys, "stdout", stream)
 
@@ -324,3 +323,116 @@ def test_streams_that_cannot_encode_a_name_do_not_crash(monkeypatch: pytest.Monk
     stream.flush()
 
     assert raw.getvalue() == b"Coding ?\n"
+
+
+@pytest.mark.parametrize(
+    ("pipe_name", "expected"),
+    [
+        (r"\msys-1888ae32e00d56aa-pty0-from-master", True),
+        (r"\cygwin-e022582115c10879-pty1-from-master", True),
+        (r"\msys-1888ae32e00d56aa-1234-pipe-0x1", False),
+        ("", False),
+        (None, False),
+    ],
+)
+def test_msys_pty_name_detection_distinguishes_ptys_from_pipes(
+    monkeypatch: pytest.MonkeyPatch,
+    pipe_name: str | None,
+    expected: bool,  # noqa: FBT001
+):
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    monkeypatch.setattr(console_cli, "_pipe_name", lambda _: pipe_name)
+
+    assert console_cli.interactive() is expected
+
+
+def test_git_bash_secret_prompt_hides_input_with_stty_and_writes_prompt_to_stderr(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    stty_modes: list[str] = []
+    stderr = io.StringIO()
+    monkeypatch.setattr(console_cli, "_msys_pty", lambda _: True)
+    monkeypatch.setattr(console_cli, "_stty", lambda mode: stty_modes.append(mode) or True)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("s3cr3t\n"))
+    monkeypatch.setattr(sys, "stderr", stderr)
+
+    answer = console_cli.ask("Bot token", secret=True)
+
+    assert answer == "s3cr3t"
+    assert stty_modes == ["-echo", "echo"]
+    assert "Bot token:" in stderr.getvalue()
+
+
+def test_git_bash_secret_prompt_repeats_when_confirmation_does_not_match(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    stty_modes: list[str] = []
+    stderr = io.StringIO()
+    monkeypatch.setattr(console_cli, "_msys_pty", lambda _: True)
+    monkeypatch.setattr(console_cli, "_stty", lambda mode: stty_modes.append(mode) or True)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("one\ntwo\nsame\nsame\n"))
+    monkeypatch.setattr(sys, "stderr", stderr)
+
+    answer = console_cli.ask("Passphrase", secret=True, confirm=True)
+
+    assert answer == "same"
+    assert stty_modes == ["-echo", "echo"] * 4
+    assert "do not match" in stderr.getvalue()
+
+
+def test_git_bash_secret_prompt_refuses_to_echo_when_stty_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(console_cli, "_msys_pty", lambda _: True)
+    monkeypatch.setattr(console_cli, "_stty", lambda _: False)
+
+    with pytest.raises(console_cli.typer.Exit):
+        console_cli.ask("Bot token", secret=True)
+
+
+def test_git_bash_confirm_writes_prompt_to_stderr_and_defaults_to_no(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    stderr = io.StringIO()
+    monkeypatch.setattr(console_cli, "_msys_pty", lambda _: True)
+    monkeypatch.setattr(sys, "stderr", stderr)
+
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\n"))
+    assert console_cli.confirm("Delete 'Coding'?") is False
+
+    monkeypatch.setattr(sys, "stdin", io.StringIO("yes\n"))
+    assert console_cli.confirm("Delete 'Coding'?") is True
+    assert "Delete 'Coding'? [y/N]:" in stderr.getvalue()
+
+
+@pytest.mark.windows
+def test_windows_pipe_name_detection_runs_against_real_pipes(monkeypatch: pytest.MonkeyPatch):
+    assert sys.platform == "win32"
+    import _winapi  # noqa: PLC0415
+
+    pipe_path = rf"\\.\pipe\msys-test-{os.getpid()}-pty0-from-master"
+    server = _winapi.CreateNamedPipe(
+        pipe_path,
+        _winapi.PIPE_ACCESS_DUPLEX,
+        _winapi.PIPE_WAIT,
+        1,
+        4096,
+        4096,
+        0,
+        _winapi.NULL,
+    )
+
+    try:
+        with Path(pipe_path).open("rb", buffering=0) as client:
+            monkeypatch.setattr(sys, "stdin", client)
+            assert console_cli.interactive() is True
+    finally:
+        _winapi.CloseHandle(server)
+
+    read_fd, write_fd = os.pipe()
+    try:
+        with os.fdopen(read_fd, "r") as pipe_in:
+            monkeypatch.setattr(sys, "stdin", pipe_in)
+            assert console_cli.interactive() is False
+    finally:
+        os.close(write_fd)

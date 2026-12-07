@@ -155,7 +155,6 @@ def test_the_favourites_editor_and_preview_sit_side_by_side(application: Applica
 
     assert str(application.paned.cget("orient")) == "horizontal"
     assert application.paned.panes() == tuple(str(pane) for pane in panes)
-    # typeshed leaves pane() untyped
     weights = [application.paned.pane(pane, "weight") for pane in panes]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     assert weights == [0, 1, 0]
 
@@ -228,8 +227,14 @@ def test_the_title_shows_the_name_and_unsaved_changes(
         assert application.title() == f"*Coding - {TITLE}"
 
 
-# Cancel keeps the loaded favourite, No drops the changes, Yes saves them first
-@pytest.mark.parametrize("case", [(None, "Coding"), (False, "Gaming"), (True, "Gaming")])
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param((None, "Coding"), id="cancel-keeps"),
+        pytest.param((False, "Gaming"), id="no-drops"),
+        pytest.param((True, "Gaming"), id="yes-saves"),
+    ],
+)
 def test_loading_asks_about_unsaved_changes(
     application: Application,
     repository: FavouriteRepository,
@@ -259,7 +264,6 @@ def test_a_preloaded_favourite_shows_as_selected(
     favourite: Favourite,
 ):
     repository.add(favourite)
-    # Preloaded before build(), the way `dps gui --favourite` does it
     state = AppState()
     state.set_current(repository.get("Coding"))
 
@@ -694,3 +698,35 @@ def test_a_dialog_holding_a_grab_counts_as_modal(
 
     assert application.grabbed() == ""
     pump(application, lambda: application.state_store.current.name == "Coding")
+
+
+def test_hiding_a_maximised_window_to_tray_keeps_maximised_on_quit_and_reveal(
+    application: Application,
+    mocker: MockerFixture,
+    tmp_path: Path,
+):
+    application.deiconify()
+    application.update()
+    mocker.patch.object(application, "_maximised", return_value=True)
+    maximise = mocker.patch.object(application, "_maximise")
+    quit_app = mocker.Mock()
+    application.on_quit = quit_app
+
+    application.hide()
+    assert application.state() == "withdrawn"
+
+    application.request_quit()
+    quit_app.assert_called_once()
+    saved = json.loads((tmp_path / "window.json").read_text(encoding="utf-8"))
+    assert saved["maximised"] is True
+
+    application.reveal()
+    maximise.assert_called_once()
+
+
+@pytest.mark.windows
+def test_windows_monitor_discovery_returns_connected_displays(application: Application):
+    monitors = application._monitors()  # pyright: ignore[reportPrivateUsage]
+
+    assert monitors
+    assert all(right > left and bottom > top for left, top, right, bottom in monitors)

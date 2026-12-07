@@ -3,7 +3,15 @@ from pathlib import Path
 import typer
 from rich.markup import escape
 
-from discord_profile_studio.cli.console import console, fail, line, print_json, success, table
+from discord_profile_studio.cli.console import (
+    confirm,
+    console,
+    fail,
+    line,
+    print_json,
+    success,
+    table,
+)
 from discord_profile_studio.cli.options import (
     CLIENT_ID,
     DETAILS,
@@ -205,8 +213,23 @@ def duplicate(
 
 
 @app.command(cls=Command, help="Delete a favourite. There is no undo.")
-def delete(name: str = NAME) -> None:
-    _repository().delete(name)
+def delete(
+    name: str = NAME,
+    yes: bool = typer.Option(
+        False,
+        "--yes",
+        "-y",
+        help="Delete without asking for confirmation.",
+    ),
+) -> None:
+    repository = _repository()
+    repository.get(name)
+
+    if not yes and not confirm(f"Delete {name!r}?"):
+        line("Cancelled")
+        return
+
+    repository.delete(name)
     success(f"Deleted {name!r}")
 
 

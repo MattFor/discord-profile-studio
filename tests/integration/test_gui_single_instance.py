@@ -1,4 +1,3 @@
-import tempfile
 import threading
 import time
 from collections.abc import Iterator
@@ -14,13 +13,13 @@ from discord_profile_studio.cli import app
 from discord_profile_studio.cli.commands import gui as gui_cli
 from discord_profile_studio.core import config
 from discord_profile_studio.core.config import Settings
+from discord_profile_studio.core.exceptions import TrayUnavailableError
 from discord_profile_studio.gui.app import Application
 from discord_profile_studio.models import Favourite
 from discord_profile_studio.rpc.background import BackgroundPresence
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.system.single_instance import Message, SingleInstance
-
-pytestmark = pytest.mark.posix
+from discord_profile_studio.tray.icon import TrayIcon
 
 runner = CliRunner()
 
@@ -33,7 +32,6 @@ def offline() -> BackgroundPresence:
     return BackgroundPresence(ask=lambda _: None, start=start)
 
 
-# Nothing reaches the real settings, window layout, presence or notifications
 @pytest.fixture(autouse=True)
 def isolated(
     store: Path,
@@ -51,12 +49,10 @@ def isolated(
 
 
 @pytest.fixture
-def lock(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    # macOS caps unix socket paths near 104 bytes and its pytest tmp_path is longer
-    with tempfile.TemporaryDirectory(dir="/tmp") as directory:
-        path = Path(directory) / "dps.lock"
-        monkeypatch.setattr(gui_cli, "lock_file", lambda: path)
-        yield path
+def lock(sock_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = sock_dir / "dps.lock"
+    monkeypatch.setattr(gui_cli, "lock_file", lambda: path)
+    return path
 
 
 @pytest.fixture
@@ -67,7 +63,6 @@ def running(lock: Path) -> Iterator[SingleInstance]:
     guard.release()
 
 
-# The running window's poll, on a thread of its own
 @pytest.fixture
 def taken(running: SingleInstance) -> Iterator[list[Message]]:
     messages: list[Message] = []
@@ -139,7 +134,6 @@ def test_a_launch_racing_a_quitting_instance_opens_the_window(
     mocker: MockerFixture,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    # The lock is still held, then gone before the hand-off connects
     monkeypatch.setattr(SingleInstance, "acquire", mocker.Mock(side_effect=[False, True]))
     monkeypatch.setattr(SingleInstance, "notify_existing", lambda *_: False)
     monkeypatch.setattr(SingleInstance, "release", lambda _: None)
@@ -201,35 +195,91 @@ def test_the_window_gets_the_real_presence_layout_and_notifier(window: Any, tmp_
     assert controller.presence is not None
 
 
+def test_create_tray_icon_builds_a_tray_icon_instance(mocker: MockerFixture):
+    fake_root = mocker.Mock()
+    icon = gui_cli.create_tray_icon(
+        fake_root,
+        favourite="Coding",
+        on_show=lambda: None,
+        on_quit=lambda: None,
+    )
+
+    assert isinstance(icon, TrayIcon)
+    assert [item.label for item in icon.menu.items] == ["Show", "Quit"]
+    assert icon.menu.items[0].default is True
+
+
 def test_a_broken_tray_falls_back_to_a_window_without_one(
     window: Any,
     monkeypatch: pytest.MonkeyPatch,
 ):
     def broken(*_: object, **__: object) -> Any:
         msg = "no tray here"
-        raise RuntimeError(msg)
+        raise TrayUnavailableError(msg)
 
-    monkeypatch.setattr(gui_cli, "_create_tray_icon", broken)
+    monkeypatch.setattr(gui_cli, "create_tray_icon", broken)
 
     result = runner.invoke(app, ["gui", "--minimized"])
 
     assert result.exit_code == 0, result.output
     root = window.return_value
-    # Without a tray a hidden window could not be brought back, so it is only iconified
     root.iconify.assert_called_once()
     root.withdraw.assert_not_called()
 
 
-def test_minimized_with_a_tray_hides_the_window(window: Any, monkeypatch: pytest.MonkeyPatch):
-    icon = threading.Event()
-    tray = type("Tray", (), {"run": lambda _: icon.set(), "stop": lambda _: None})()
-    monkeypatch.setattr(gui_cli, "_create_tray_icon", lambda *_, **__: tray)
+def test_minimized_with_a_tray_hides_the_window_and_quitting_stops_tray(
+    window: Any,
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    tray = mocker.Mock(spec=TrayIcon)
+    tray.running = True
+    monkeypatch.setattr(gui_cli, "create_tray_icon", lambda *_, **__: tray)
+
+    def quit_during_mainloop() -> None:
+        window.return_value.on_quit()
+
+    window.return_value.mainloop.side_effect = quit_during_mainloop
 
     result = runner.invoke(app, ["gui", "--minimized"])
 
     assert result.exit_code == 0, result.output
-    assert icon.wait(2)
+    tray.start.assert_called_once()
+    tray.stop.assert_called_once()
     window.return_value.withdraw.assert_called_once()
+    window.return_value.destroy.assert_called_once()
+
+
+def test_a_tray_that_dies_after_start_reveals_the_window_and_quits_on_close(
+    window: Any,
+    mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    tray = mocker.Mock(spec=TrayIcon)
+    tray.running = True
+    monkeypatch.setattr(gui_cli, "create_tray_icon", lambda *_, **__: tray)
+    root = window.return_value
+    root.state.return_value = "withdrawn"
+
+    def drive() -> None:
+        on_close = next(
+            call.args[1]
+            for call in root.protocol.call_args_list
+            if call.args[0] == "WM_DELETE_WINDOW"
+        )
+        poll = root.after.call_args.args[1]
+        tray.running = False
+        poll()
+        on_close()
+
+    root.mainloop.side_effect = drive
+
+    result = runner.invoke(app, ["gui", "--minimized"])
+
+    assert result.exit_code == 0, result.output
+    root.reveal.assert_called_once()
+    root.request_quit.assert_called_once()
+    root.hide.assert_not_called()
 
 
 @pytest.mark.gui
@@ -239,9 +289,8 @@ def test_the_running_window_shows_itself_and_loads_the_requested_favourite(
     seen: dict[str, object] = {}
 
     def drive(root: Application) -> None:
-        root.withdraw()  # As if hidden to the tray
+        root.withdraw()
         sent: list[bool] = []
-        # From another thread, the running window acks on its own Tk thread
         sender = threading.Thread(
             target=lambda: sent.append(
                 SingleInstance(lock).notify_existing({"favourite": "Coding"})
@@ -254,7 +303,7 @@ def test_the_running_window_shows_itself_and_loads_the_requested_favourite(
             root.update()
             time.sleep(0.01)
 
-        root.editor.write()  # Empty widgets unless the editor read the favourite
+        root.editor.write()
         seen["sent"] = sent
         seen["state"] = root.state()
         seen["loaded"] = root.state_store.current.name
@@ -271,5 +320,5 @@ def test_the_running_window_shows_itself_and_loads_the_requested_favourite(
     assert result.exit_code == 0, result.exception
     assert seen == {"sent": [True], "state": "normal", "loaded": "Coding", "widgets": ["Stats"]}
 
-    with SingleInstance(lock) as guard:  # Released on quit
+    with SingleInstance(lock) as guard:
         assert guard.acquired

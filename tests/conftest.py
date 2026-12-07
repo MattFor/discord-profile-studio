@@ -39,7 +39,6 @@ WIDGET_APP = "1234567890"
 WIDGET_OWNER = "42"
 WIDGET_TOKEN = Token(kind=TokenKind.BOT, access_token="bot-secret-token")
 
-# Shape inferred from the Widget Identity Creator, see widgets/spec.py
 WIDGET_CONFIG = {
     "config_id": "99",
     "status": "draft",
@@ -208,7 +207,7 @@ class DiscordIpc:
             except TimeoutError:
                 continue
             except OSError:
-                return  # Closed
+                return
 
             self.connections.append(connection)
             threading.Thread(target=self._talk, args=(connection,), daemon=True).start()
@@ -260,10 +259,8 @@ class DiscordIpc:
 @pytest.fixture
 def sock_dir() -> Iterator[Path]:
     if sys.platform == "win32":
-        # No /tmp there, and the control channel is a named pipe, so any folder does
         path = Path(tempfile.mkdtemp(prefix="dps-"))
     else:
-        # macOS caps socket paths at 104 bytes, its pytest tmp_path is deeper than that
         path = Path(tempfile.mkdtemp(prefix="dps-", dir="/tmp"))
 
     yield path
@@ -300,7 +297,6 @@ class FakeWeb:
             raise httpx.ConnectError(msg)
 
         found = self.routes[url]
-        # A stream, not content, so the body is still unread like a real download's
         response = (
             found
             if isinstance(found, httpx.Response)
@@ -310,7 +306,6 @@ class FakeWeb:
         yield response
 
 
-# Offline web for httpx.stream, an unknown URL fails like a dropped connection
 @pytest.fixture
 def web(monkeypatch: pytest.MonkeyPatch) -> FakeWeb:
     fake = FakeWeb()

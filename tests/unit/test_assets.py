@@ -30,7 +30,6 @@ class Broken(httpx.SyncByteStream):
         raise httpx.ReadError(msg)
 
 
-# A byte at a time, without end; bounded only so a missing check fails instead of hanging
 class Endless(httpx.SyncByteStream):
     def __init__(self) -> None:
         self.sent: int = 0
@@ -41,7 +40,6 @@ class Endless(httpx.SyncByteStream):
             yield b"x"
 
 
-# Slow enough that a second download of the same URL would start while the first runs
 class Slow(httpx.SyncByteStream):
     def __iter__(self) -> Iterator[bytes]:
         time.sleep(0.2)

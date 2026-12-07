@@ -55,7 +55,6 @@ def test_switching_restyles_plain_tk_widgets_made_earlier(root: tk.Tk):
     root.update_idletasks()
 
     light = theme.palette("light")
-    # Tk hands colours back as Tcl objects
     assert str(menu.cget("background")) == light["menu"]
     assert str(window.cget("background")) == light["background"]
     assert str(root.cget("background")) == light["background"]

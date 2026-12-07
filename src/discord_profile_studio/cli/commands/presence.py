@@ -8,6 +8,7 @@ from rich.markup import escape
 from discord_profile_studio.cli.console import console, fail, success, warning
 from discord_profile_studio.cli.options import NAME, Command
 from discord_profile_studio.core.exceptions import (
+    AlreadyRunningError,
     DiscordUnavailableError,
     StudioError,
     ValidationError,
@@ -31,6 +32,7 @@ log = get(__name__)
 TICK = 1.0  # Short waits so Ctrl+C lands promptly on Windows too
 REPLY_TIMEOUT = 10.0
 STARTUP = 2.0
+RETRY = 0.05
 
 type Inbox = Queue[tuple[Message, Queue[Message]]]
 
@@ -107,19 +109,30 @@ def _hold(session: PresenceSession, inbox: Inbox, name: str) -> None:
                 reply.put({"error": f"unknown command {other!r}"})
 
 
+def _handoff(name: str) -> Message | None:
+    deadline = time.monotonic() + STARTUP
+
+    while True:
+        reply = control.ask({"cmd": "apply", "name": name})
+
+        if reply is not None or not control.running() or time.monotonic() >= deadline:
+            return reply
+
+        time.sleep(RETRY)
+
+
 @app.command(
     cls=Command,
     help="Show a favourite as your presence in this terminal, until Ctrl+C or dps presence clear.",
 )
 def run(name: str = NAME) -> None:
-    if control.ask({"cmd": "status"}) is not None:
-        fail(f"a presence is already running, switch it with: dps presence apply {name}")
-
     inbox: Inbox = Queue()
     session = PresenceSession(PresenceClient(""))
 
     try:
         listener = control.listen(lambda message: _relay(inbox, message))
+    except AlreadyRunningError:
+        fail(f"a presence is already running, switch it with: dps presence apply {name}")
     except OSError as e:
         fail(f"could not listen for other dps commands: {e}")
 
@@ -155,6 +168,13 @@ def apply(name: str = NAME) -> None:
         _spawn(name).wait(timeout=STARTUP)
     except subprocess.TimeoutExpired:
         success(f"Showing {name!r} in the background, stop it with: dps presence clear")
+        return
+
+    # Another caller may have won the startup race while our child exited on the lock
+    reply = _handoff(name)
+
+    if reply is not None:
+        _report(reply)
         return
 
     fail(f"the presence stopped right away, see why with: dps presence run {name!r}")

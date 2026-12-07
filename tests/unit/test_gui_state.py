@@ -125,9 +125,37 @@ def test_geometry_fits_the_screen_and_drops_an_off_screen_position():
 
     assert layout.WindowLayout(1200, 700, 50, 60).geometry(screen, minimum) == "1200x700+50+60"
     assert layout.WindowLayout(4000, 300).geometry(screen, minimum) == "1920x440"
-    # Left on a monitor that is gone
     assert layout.WindowLayout(1200, 700, 2500, 60).geometry(screen, minimum) == "1200x700"
     assert layout.WindowLayout(1200, 700, -1150, 60).geometry(screen, minimum) == "1200x700"
+
+
+def test_geometry_keeps_a_position_on_any_connected_monitor():
+    screen, minimum = (1920, 1080), (1000, 440)
+    monitors = [(-1920, 0, 0, 1080), (0, 0, 1920, 1080), (1920, -1080, 3840, 0)]
+
+    assert (
+        layout.WindowLayout(1200, 700, -1500, 60).geometry(screen, minimum, monitors)
+        == "1200x700+-1500+60"
+    )
+    assert (
+        layout.WindowLayout(1200, 700, 2000, -900).geometry(screen, minimum, monitors)
+        == "1200x700+2000+-900"
+    )
+    assert (
+        layout.WindowLayout(1200, 700, 5000, 60).geometry(screen, minimum, monitors) == "1200x700"
+    )
+
+
+def test_parse_xrandr_monitors_reads_positive_and_negative_offsets():
+    from discord_profile_studio.gui.app import parse_xrandr_monitors  # noqa: PLC0415
+
+    output = (
+        "Monitors: 2\n"
+        " 0: +*DP-1 1920/527x1080/296+0+0  DP-1\n"
+        " 1: +HDMI-1 2560/597x1440/336-2560-360  HDMI-1\n"
+    )
+
+    assert parse_xrandr_monitors(output) == [(0, 0, 1920, 1080), (-2560, -360, 0, 1080)]
 
 
 def test_the_layout_round_trips(tmp_path: Path):
