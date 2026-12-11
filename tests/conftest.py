@@ -187,8 +187,6 @@ def discord(monkeypatch: pytest.MonkeyPatch) -> FakeDiscord:
 
 
 class DiscordIpc:
-    """Speaks just enough of Discord's IPC socket protocol for the RPC client."""
-
     def __init__(self, path: Path) -> None:
         self.handshakes: list[str] = []
         self.activities: list[dict[str, object]] = []

@@ -17,6 +17,7 @@ pytestmark = pytest.mark.gui
 
 GAMING = Favourite(name="Gaming", tags=["evening"])
 MUSIC = Favourite(name="Music", tags=["evening", "chill"])
+OFF_SCREEN = "+-10000+-10000"
 
 
 class Actions:
@@ -39,6 +40,32 @@ class Actions:
 
     def export(self, name: str) -> None:
         self.calls.append(("export", name))
+
+
+@pytest.fixture(autouse=True)
+def simulated_desktop(monkeypatch: pytest.MonkeyPatch) -> None:
+    focused: tk.Misc | None = None
+
+    def focus_get(_: tk.Misc) -> tk.Misc | None:
+        return focused if focused is not None and focused.winfo_exists() else None
+
+    def focus(widget: tk.Misc) -> None:
+        nonlocal focused
+        previous, focused = focus_get(widget), widget
+
+        if previous is widget:
+            return
+
+        if previous is not None:
+            previous.event_generate("<FocusOut>", when="tail")
+
+        widget.event_generate("<FocusIn>", when="tail")
+
+    monkeypatch.setattr(tk.Misc, "focus_set", focus)
+    monkeypatch.setattr(tk.Misc, "focus_force", focus)
+    monkeypatch.setattr(tk.Misc, "focus_get", focus_get)
+    monkeypatch.setattr(tk.Misc, "winfo_pointerxy", lambda _: (0, 0))
+    monkeypatch.setattr(tk.Misc, "winfo_containing", lambda *_: None)
 
 
 @pytest.fixture
@@ -69,7 +96,7 @@ def panel(
 @pytest.fixture
 def shown(root: tk.Tk, panel: FavouritesPanel, favourite: Favourite) -> FavouritesPanel:
     root.deiconify()
-    root.geometry("260x400")
+    root.geometry(f"260x400{OFF_SCREEN}")
     panel.pack(fill="both", expand=True)
     panel.populate([favourite, GAMING, MUSIC])
     root.update()
@@ -83,7 +110,10 @@ def names(panel: FavouritesPanel) -> list[str]:
 def press(root: tk.Tk, widget: tk.Misc, key: str) -> None:
     widget.focus_force()
     root.update()
-    widget.event_generate(key)
+    script = widget.bind(key)
+    assert script
+    widget.tk.call("bind", str(widget), "<<Press>>", script)
+    widget.event_generate("<<Press>>")
     root.update()
 
 
@@ -463,7 +493,7 @@ def test_a_pointer_left_still_by_the_keyboard_does_not_steal_the_cursor(
 def test_the_cursor_entry_scrolls_into_view(root: tk.Tk, panel: FavouritesPanel):
     root.deiconify()
     panel.pack(fill="both", expand=True)
-    root.geometry("200x150")
+    root.geometry(f"200x150{OFF_SCREEN}")
     panel.populate([Favourite(name=f"Fav {n}") for n in range(40)])
     root.update()
 
