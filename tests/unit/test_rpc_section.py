@@ -270,6 +270,22 @@ def test_an_edit_leaves_the_loaded_copy_alone(section: RpcSection, state: AppSta
     assert state.loaded.presence.buttons[0].label == "Repo"
 
 
+def test_choosing_the_selected_entry_again_is_no_edit(section: RpcSection, state: AppState):
+    section.from_model(full())
+    put(section, "activity_type", TYPES[ActivityType.LISTENING])
+    assert not state.dirty
+
+    put(section, "activity_type", TYPES[ActivityType.WATCHING])
+    assert state.dirty
+
+    state.dirty = False
+    put(section, "activity_type", TYPES[ActivityType.WATCHING])
+    assert not state.dirty
+
+    put(section, "activity_type", TYPES[ActivityType.LISTENING])
+    assert state.dirty
+
+
 def test_an_edit_refreshes_the_marks(section: RpcSection):
     section.from_model(full())
 

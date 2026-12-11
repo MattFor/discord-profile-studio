@@ -145,6 +145,8 @@ class RpcSection(EditorSection):
         self._formats: dict[str, Format] = {}
         # What each field showed when it was filled, and the exact value behind it
         self._opened: dict[str, tuple[str, object]] = {}
+        # What each field held at the last event, choosing the same entry of a list writes it again
+        self._texts: dict[str, str] = {}
         # Fields whose text is not a value, the model keeps the last one that was
         self._broken: dict[str, str] = {}
         self._presence: Presence = Presence()
@@ -201,6 +203,7 @@ class RpcSection(EditorSection):
                 text = self._formats[path].show(value)
                 self._opened[path] = text, value
                 field.variable.set(text)
+                self._texts[path] = field.variable.get()
                 self._parse(path, text)
         finally:
             self._filling = False
@@ -304,8 +307,13 @@ class RpcSection(EditorSection):
         if self._filling:
             return
 
-        client_id = self._presence.client_id
         text = self.fields[path].variable.get()
+
+        if text == self._texts[path]:
+            return
+
+        self._texts[path] = text
+        client_id = self._presence.client_id
         value = self._parse(path, text)
 
         shown, opened = self._opened[path]
