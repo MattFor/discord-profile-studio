@@ -676,6 +676,32 @@ def test_remove_can_be_called_off(
     assert token_account(WIDGET_APP) in keyring_store.accounts()
 
 
+@pytest.mark.usefixtures("keyring_store")
+@pytest.mark.parametrize("account", ["legacy", token_account(WIDGET_APP)])
+def test_every_question_is_held_open_by_the_guard(
+    root: tk.Tk, state: AppState, mocker: MockerFixture, account: str
+):
+    KeyringStore().set("legacy", Token(TokenKind.BOT, ACCESS))
+    guard = MagicMock()
+    seen: list[tuple[int, int]] = []
+
+    def answer(*_: object, **__: object) -> bool:
+        context = guard.return_value
+        seen.append((context.__enter__.call_count, context.__exit__.call_count))
+        return False
+
+    mocker.patch.object(messagebox, "askyesno", side_effect=answer)
+    section = AccountSection(root, state, guard=guard)
+    section.build()
+    loaded(root, section)
+    select(section, account)
+
+    (section.sign_out if account == "legacy" else section.remove)()
+
+    assert seen == [(1, 0)]
+    assert guard.return_value.__exit__.call_count == 1
+
+
 def test_the_editor_lists_the_account_tab_after_widgets(root: tk.Tk, state: AppState):
     panel = EditorPanel(root, state)
     panel.build()

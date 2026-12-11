@@ -2,9 +2,11 @@ import gc
 import json
 import time
 import tkinter as tk
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
+from typing import Any
 
 import httpx
 import pytest
@@ -14,12 +16,12 @@ from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.core.exceptions import TokenNotFoundError
 from discord_profile_studio.gui import tokens as tokens_module
 from discord_profile_studio.gui.editor.fields import LabelledEntry
-from discord_profile_studio.gui.editor.sections.widgets import NO_DATA, WidgetsSection
+from discord_profile_studio.gui.editor.sections.widgets import NO_DATA, UNUSABLE, WidgetsSection
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.gui.tokens import TokenAccess
 from discord_profile_studio.models import Favourite, FieldType, Widget, WidgetField
 from discord_profile_studio.widgets.api import API, token_account
-from tests.conftest import WIDGET_APP, FakeDiscord, MemoryStore
+from tests.conftest import WIDGET_APP, WIDGET_TOKEN, FakeDiscord, MemoryStore
 
 pytestmark = pytest.mark.gui
 
@@ -692,8 +694,126 @@ def test_unexpected_errors_never_show_a_secret(
     section.fetch()
     settle(root, section)
 
-    assert section.status.get().startswith("Unexpected error: RuntimeError(")
-    assert "abcdefghijkl" not in section.status.get()
+    assert section.status.get() == "Unexpected error: RuntimeError"
+
+
+def test_a_stored_token_no_header_can_carry_never_shows(
+    root: tk.Tk,
+    section: WidgetsSection,
+    tokens: Store,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    def encode(*_: object, headers: dict[str, str], **__: object) -> None:
+        headers["Authorization"].encode("ascii")
+
+    monkeypatch.setattr(httpx, "request", encode)
+    secret = "abcdefgh\u200bijklmnop"
+    tokens.tokens[token_account(WIDGET_APP)] = Token(kind=TokenKind.BOT, access_token=secret)
+
+    section.fetch(WIDGET_APP)
+    settle(root, section)
+
+    assert section.status.get() == "Unexpected error: UnicodeEncodeError"
+
+
+@pytest.mark.parametrize("secret", ["bad\u200btoken", "bad\ntoken", "bad token"])
+def test_a_token_no_header_can_carry_is_asked_for_again_without_a_request(
+    root: tk.Tk,
+    section: WidgetsSection,
+    discord: FakeDiscord,
+    mocker: MockerFixture,
+    secret: str,
+):
+    ask = mocker.patch.object(simpledialog, "askstring", side_effect=[secret, None])
+
+    section.fetch("999")
+    settle(root, section)
+
+    assert ask.call_args.args[1].startswith(UNUSABLE)
+    assert secret not in ask.call_args.args[1]
+    assert discord.calls == []
+
+
+@pytest.fixture
+def revoked(monkeypatch: pytest.MonkeyPatch, discord: FakeDiscord) -> None:
+    def request(method: str, url: str, **options: Any) -> httpx.Response:
+        if options["headers"]["Authorization"] == WIDGET_TOKEN.header:
+            return httpx.Response(401, json={"code": 0, "message": "401: Unauthorized"})
+
+        return discord(method, url, **options)
+
+    monkeypatch.setattr(httpx, "request", request)
+
+
+@pytest.mark.usefixtures("revoked")
+def test_adding_with_a_revoked_token_asks_for_a_new_one_and_stores_it(
+    root: tk.Tk,
+    section: WidgetsSection,
+    state: AppState,
+    tokens: Store,
+    mocker: MockerFixture,
+):
+    ask = mocker.patch.object(simpledialog, "askstring", return_value="new-token")
+    state.current.widgets = []
+    section.read()
+    section.application.variable.set(WIDGET_APP)
+
+    section.fetch()
+    settle(root, section)
+
+    ask.assert_called_once()
+    assert "Discord refused the stored bot token" in ask.call_args.args[1]
+    assert tokens.tokens[token_account(WIDGET_APP)].access_token == "new-token"
+    assert [widget.name for widget in state.current.widgets] == ["Stats"]
+
+
+@pytest.mark.usefixtures("revoked")
+def test_a_revoked_token_stays_stored_when_no_new_one_is_given(
+    root: tk.Tk,
+    section: WidgetsSection,
+    tokens: Store,
+    mocker: MockerFixture,
+):
+    mocker.patch.object(simpledialog, "askstring", return_value=None)
+
+    section.fetch(WIDGET_APP)
+    settle(root, section)
+
+    assert tokens.tokens[token_account(WIDGET_APP)] is WIDGET_TOKEN
+    assert section.status.get().startswith("Discord refused the stored bot token")
+
+
+@pytest.mark.usefixtures("revoked")
+def test_pushing_with_a_revoked_token_names_the_command_that_replaces_it(
+    root: tk.Tk,
+    section: WidgetsSection,
+    state: AppState,
+):
+    filled(state)
+    section.read()
+
+    section.push()
+    settle(root, section)
+
+    assert section.status.get() == (
+        f"Discord refused the bot token of application {WIDGET_APP}, "
+        "store a new one with Bot token > Replace"
+    )
+
+
+@pytest.mark.usefixtures("discord")
+def test_an_application_id_typed_while_discord_answered_is_kept(
+    root: tk.Tk,
+    section: WidgetsSection,
+):
+    section.application.variable.set(WIDGET_APP)
+    section.fetch()
+
+    section.application.variable.set("555")
+    settle(root, section)
+
+    assert section.status.get().startswith("Updated Stats")
+    assert section.application.variable.get() == "555"
 
 
 @pytest.mark.usefixtures("discord")
@@ -878,3 +998,72 @@ def test_a_cancelled_sample_dialog_changes_nothing(
 
     assert len(state.current.widgets) == 1
     assert section.application.variable.get() == "555"
+
+
+def test_a_sample_picked_for_one_favourite_never_lands_in_another(
+    section: WidgetsSection,
+    state: AppState,
+    tmp_path: Path,
+    mocker: MockerFixture,
+):
+    path = sample_file(tmp_path, {"name": "rank", "type": 1, "value": "Gold"})
+    other = Favourite(name="Gaming")
+
+    def pick(**_: object) -> str:
+        state.set_current(other)
+        return str(path)
+
+    mocker.patch.object(filedialog, "askopenfilename", side_effect=pick)
+    section.application.variable.set("555")
+
+    section.add_sample()
+
+    assert other.widgets == []
+    assert state.dirty is False
+    assert "add the sample again" in section.status.get()
+
+
+@pytest.mark.usefixtures("tokens")
+@pytest.mark.parametrize(
+    ("dialog", "action"),
+    [
+        ("askopenfilename", lambda section: section.add_sample()),
+        ("askyesno", lambda section: section.forget_token(0)),
+        ("askstring", lambda section: section.replace_token(0)),
+    ],
+)
+def test_every_dialog_is_held_open_by_the_guard(
+    root: tk.Tk,
+    state: AppState,
+    mocker: MockerFixture,
+    dialog: str,
+    action: Callable[[WidgetsSection], None],
+):
+    depth = 0
+    seen: list[int] = []
+
+    @contextmanager
+    def guard() -> Iterator[None]:
+        nonlocal depth
+        depth += 1
+        yield
+        depth -= 1
+
+    def answer(*_: object, **__: object) -> None:
+        seen.append(depth)
+
+    for module, name in (
+        (filedialog, "askopenfilename"),
+        (messagebox, "askyesno"),
+        (simpledialog, "askstring"),
+    ):
+        mocker.patch.object(module, name, side_effect=answer if name == dialog else AssertionError)
+
+    section = WidgetsSection(root, state, guard=guard)
+    section.build()
+    section.application.variable.set("555")
+
+    action(section)
+
+    assert seen == [1]
+    assert depth == 0

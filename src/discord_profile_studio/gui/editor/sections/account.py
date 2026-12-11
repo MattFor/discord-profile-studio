@@ -441,11 +441,14 @@ class AccountSection(EditorSection):
             self.dialog = dialog
             return
 
-        if messagebox.askyesno(
-            "Sign out",
-            f"Remove the token of {row.account!r} from the {store.name} backend?",
-            parent=self,
-        ):
+        with self.guard():
+            sure = messagebox.askyesno(
+                "Sign out",
+                f"Remove the token of {row.account!r} from the {store.name} backend?",
+                parent=self,
+            )
+
+        if sure:
             self._delete(
                 store,
                 row.account,
@@ -460,11 +463,15 @@ class AccountSection(EditorSection):
 
         label = self.label(row.account, self._names())
 
-        if not messagebox.askyesno(
-            "Remove token",
-            f"Remove the bot token of {label}? Adding or pushing that widget asks for it again.",
-            parent=self,
-        ):
+        with self.guard():
+            sure = messagebox.askyesno(
+                "Remove token",
+                f"Remove the bot token of {label}? "
+                "Adding or pushing that widget asks for it again.",
+                parent=self,
+            )
+
+        if not sure:
             return
 
         store = self._unlocked()

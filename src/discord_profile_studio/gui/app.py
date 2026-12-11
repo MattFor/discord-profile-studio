@@ -23,6 +23,7 @@ from discord_profile_studio.gui.controller import (
     differing,
 )
 from discord_profile_studio.gui.editor.panel import EditorPanel
+from discord_profile_studio.gui.errors import unexpected
 from discord_profile_studio.gui.favourites.panel import FavouritesPanel
 from discord_profile_studio.gui.layout import WindowLayout
 from discord_profile_studio.gui.preview.panel import PreviewPanel
@@ -51,7 +52,7 @@ def file_name(name: str) -> str:
 
 
 def describe(error: Exception) -> str:
-    return str(error) if isinstance(error, StudioError) else f"Unexpected error: {error!r}"
+    return str(error) if isinstance(error, StudioError) else unexpected(error)
 
 
 class Application(tk.Tk):
@@ -156,7 +157,7 @@ class Application(tk.Tk):
         )
         ttk.Button(footer, text="Save as...", command=self.save_as).pack(side="right", padx=(0, 8))
 
-        self.editor = EditorPanel(pane, self.state_store)
+        self.editor = EditorPanel(pane, self.state_store, self.dialog)
         self.editor.build()
         self.editor.pack(fill="both", expand=True)
         return pane
@@ -284,9 +285,6 @@ class Application(tk.Tk):
         self.status.set_message(text, error=error)
 
     def fail(self, error: Exception) -> None:
-        if not isinstance(error, StudioError):
-            log.error("unexpected error", exc_info=error)
-
         self.report(describe(error), error=True)
 
     def refresh_title(self) -> None:

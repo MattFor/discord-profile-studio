@@ -14,6 +14,7 @@ from discord_profile_studio.auth.redaction import scrub
 from discord_profile_studio.auth.store import TokenStore
 from discord_profile_studio.core.exceptions import StudioError
 from discord_profile_studio.gui.components.background import run_in_background
+from discord_profile_studio.gui.errors import unexpected
 from discord_profile_studio.widgets.api import token_account
 
 PAD = 12
@@ -27,7 +28,7 @@ def describe(error: Exception) -> str:
     if isinstance(error, StudioError):
         return scrub(str(error))
 
-    return f"Unexpected error: {scrub(repr(error))}"
+    return unexpected(error)
 
 
 def _row(

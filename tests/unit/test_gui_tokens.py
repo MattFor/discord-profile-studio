@@ -165,6 +165,28 @@ def test_a_failing_backend_shows_a_message_without_the_secret(
     assert SECRET not in message
 
 
+def test_every_token_store_dialog_is_held_open_by_the_guard(
+    root: tk.Tk, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    guard = MagicMock()
+    context = guard.return_value
+    seen: list[tuple[int, int]] = []
+
+    def answer(*_: object, **__: object) -> None:
+        seen.append((context.__enter__.call_count, context.__exit__.call_count))
+
+    mocker.patch.object(simpledialog, "askstring", side_effect=answer)
+    mocker.patch.object(messagebox, "showerror", side_effect=answer)
+    access = TokenAccess(root, guard)
+
+    access.store()
+    monkeypatch.setattr(tokens_module, "open_store", mocker.Mock(side_effect=AuthError("broken")))
+    access.store()
+
+    assert seen == [(1, 0), (2, 1)]
+    assert context.__exit__.call_count == 2
+
+
 def test_opened_never_asks(access: TokenAccess, isolated: Path, mocker: MockerFixture):
     existing(isolated)
     ask = answers(mocker)

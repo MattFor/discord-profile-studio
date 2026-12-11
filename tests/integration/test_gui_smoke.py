@@ -613,6 +613,50 @@ def test_a_second_launch_waits_for_an_open_dialog_and_the_newest_wins(
     assert application.pending is None
 
 
+def test_a_sample_picker_holds_back_a_second_launch_and_quitting(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    tmp_path: Path,
+    mocker: MockerFixture,
+):
+    repository.add(favourite)
+    target = application.state_store.current
+    quit_app = mocker.Mock()
+    application.on_quit = quit_app
+    sample = tmp_path / "sample.json"
+    sample.write_text(
+        json.dumps({"data": {"dynamic": [{"name": "rank", "type": 1, "value": "Gold"}]}}),
+        encoding="utf-8",
+    )
+
+    def pick(**_: object) -> str:
+        application.handle_request("Coding")
+        application.request_quit()
+        return str(sample)
+
+    mocker.patch.object(filedialog, "askopenfilename", side_effect=pick)
+    mocker.patch.object(messagebox, "askyesnocancel", return_value=False)
+    section = application.editor.sections[Section.WIDGETS]
+    assert isinstance(section, WidgetsSection)
+    section.application.variable.set("555")
+
+    section.add_sample()
+
+    quit_app.assert_not_called()
+    assert application.state_store.current is target
+    assert [widget.application_id for widget in target.widgets] == ["555"]
+    pump(application, lambda: application.state_store.current.name == "Coding")
+
+
+def test_an_unexpected_error_never_shows_the_token_it_quotes(application: Application):
+    secret = "abcdefgh\u200bijklmnop"
+
+    application.fail(UnicodeEncodeError("ascii", secret, 8, 9, "ordinal not in range(128)"))
+
+    assert application.message.get() == "Unexpected error: UnicodeEncodeError"
+
+
 def test_accelerators_do_nothing_while_a_dialog_is_open(
     application: Application,
     mocker: MockerFixture,

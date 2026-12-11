@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from discord_profile_studio.auth.redaction import scrub
 from discord_profile_studio.auth.store import TokenStore
 from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.core.exceptions import StudioError, TokenNotFoundError, WidgetError
@@ -14,6 +13,7 @@ from discord_profile_studio.gui.components.scrollable import ScrollableFrame
 from discord_profile_studio.gui.components.tooltip import Tooltip
 from discord_profile_studio.gui.editor.fields import LabelledEntry
 from discord_profile_studio.gui.editor.sections.base import EditorSection
+from discord_profile_studio.gui.errors import unexpected
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.models.favourite import Favourite
 from discord_profile_studio.models.widget import Widget, WidgetField
@@ -35,6 +35,8 @@ EMPTY = (
     "that has a widget, then choose Add widget."
 )
 NO_DATA = "The widget shows no user data, there is nothing to fill in"
+REFUSED = "Discord rejected the request: 401"
+UNUSABLE = "That is not a bot token, it has a space or an invisible or non-English character"
 DRAFT = "Its widget config is a draft, only the app's developers can see it"
 
 type Control = ttk.Button | ttk.Menubutton
@@ -68,7 +70,27 @@ def _describe(error: Exception) -> str:
     if isinstance(error, StudioError):
         return str(error)
 
-    return f"Unexpected error: {scrub(repr(error))}"
+    return unexpected(error)
+
+
+def _refused(error: Exception) -> bool:
+    return isinstance(error, WidgetError) and str(error).startswith(REFUSED)
+
+
+# The config is the first thing a push asks for, so a revoked token is always caught here
+class _StoredApi(WidgetApi):
+    def config(self, application_id: str) -> WidgetConfig:
+        try:
+            return super().config(application_id)
+        except WidgetError as e:
+            if not _refused(e):
+                raise
+
+            msg = (
+                f"Discord refused the bot token of application {application_id}, "
+                "store a new one with Bot token > Replace"
+            )
+            raise WidgetError(msg) from e
 
 
 def _title(widget: Widget) -> str:
@@ -221,8 +243,8 @@ class WidgetsSection(EditorSection):
         if self.busy:
             return
 
-        typed = application_id is None
-        wanted = (self.application.variable.get() if typed else application_id or "").strip()
+        typed = self.application.variable.get()
+        wanted = (typed if application_id is None else application_id).strip()
 
         if not _snowflake(wanted):
             self.status.set("Enter the numeric ID of the widget's application")
@@ -237,7 +259,7 @@ class WidgetsSection(EditorSection):
         self._run(
             f"Fetching application {wanted}...",
             lambda: _stored(store, wanted),
-            lambda token: self._fetch_with(store, wanted, token, target, typed=typed),
+            lambda token: self._fetch_with(store, wanted, token, target),
         )
 
     def push(self) -> None:
@@ -273,7 +295,7 @@ class WidgetsSection(EditorSection):
                 )
                 raise WidgetError(msg)
 
-            return WidgetApi(token)
+            return _StoredApi(token)
 
         def work() -> int:
             push_all(widgets, api_for)
@@ -321,11 +343,15 @@ class WidgetsSection(EditorSection):
         widget = self.cards[index].widget
         title = _title(widget)
 
-        if not messagebox.askyesno(
-            "Forget bot token",
-            f"Forget the stored bot token of {title}? Every favourite with this widget uses it.",
-            parent=self,
-        ):
+        with self.guard():
+            sure = messagebox.askyesno(
+                "Forget bot token",
+                f"Forget the stored bot token of {title}? "
+                "Every favourite with this widget uses it.",
+                parent=self,
+            )
+
+        if not sure:
             return
 
         store = self._store()
@@ -362,16 +388,10 @@ class WidgetsSection(EditorSection):
             self.status.set("Enter the numeric ID of the widget's application")
             return
 
-        chosen = filedialog.askopenfilename(
-            parent=self,
-            title="Sample data of the widget",
-            filetypes=[("JSON", "*.json"), ("All files", "*")],
-        )
+        path = self._pick_sample()
 
-        if not chosen:
+        if path is None:
             return
-
-        path = Path(chosen)
 
         try:
             sample = from_payload(json.loads(path.read_text(encoding="utf-8-sig")))
@@ -405,19 +425,38 @@ class WidgetsSection(EditorSection):
             + (f", {missing} value(s) to fill in" if missing else "")
         )
 
+    # None when cancelled, or when the sample was meant for a favourite no longer loaded
+    def _pick_sample(self) -> Path | None:
+        target = self.state_store.current
+
+        with self.guard():
+            chosen = filedialog.askopenfilename(
+                parent=self,
+                title="Sample data of the widget",
+                filetypes=[("JSON", "*.json"), ("All files", "*")],
+            )
+
+        if not chosen:
+            return None
+
+        if self.state_store.current is not target:
+            self.status.set("Another favourite was loaded meanwhile, add the sample again")
+            return None
+
+        return Path(chosen)
+
     def _fetch_with(
         self,
         store: TokenStore,
         application_id: str,
         stored: Token | None,
         target: Favourite,
-        *,
-        typed: bool,
+        problem: str = "",
     ) -> None:
-        token = stored or self._ask_token(application_id)
+        token = stored or self._ask_token(application_id, problem)
 
         if token is None:
-            self.status.set("")
+            self.status.set(problem)
             return
 
         def work() -> tuple[str, WidgetConfig]:
@@ -433,10 +472,20 @@ class WidgetsSection(EditorSection):
 
             return application.name, api.config(application_id)
 
+        def ask_again() -> None:
+            self._fetch_with(
+                store,
+                application_id,
+                None,
+                target,
+                "Discord refused the stored bot token, enter a new one",
+            )
+
         self._run(
             f"Fetching application {application_id}...",
             work,
-            lambda result: self._fetched(application_id, *result, target, typed=typed),
+            lambda result: self._fetched(application_id, *result, target),
+            None if stored is None else ask_again,
         )
 
     def _fetched(
@@ -445,8 +494,6 @@ class WidgetsSection(EditorSection):
         name: str,
         config: WidgetConfig,
         target: Favourite,
-        *,
-        typed: bool,
     ) -> None:
         if self.state_store.current is not target:
             self.status.set("Another favourite was loaded while fetching, add the widget again")
@@ -465,7 +512,8 @@ class WidgetsSection(EditorSection):
         self._place(index, widget)
         self.write()
 
-        if typed:
+        # Another ID typed meanwhile stays
+        if self.application.variable.get().strip() == application_id:
             self.application.variable.set("")
 
         missing = len(problems(widget.fields, config.fields))
@@ -611,7 +659,14 @@ class WidgetsSection(EditorSection):
 
         return False
 
-    def _run[T](self, message: str, work: Callable[[], T], done: Callable[[T], None]) -> None:
+    # refused runs instead of showing the error when Discord does not accept the bot token
+    def _run[T](
+        self,
+        message: str,
+        work: Callable[[], T],
+        done: Callable[[T], None],
+        refused: Callable[[], None] | None = None,
+    ) -> None:
         self.busy = True
         self.status.set(message)
         self._controls()
@@ -620,7 +675,9 @@ class WidgetsSection(EditorSection):
             self.busy = False
             self._controls()
 
-            if isinstance(result, Exception):
+            if refused is not None and isinstance(result, Exception) and _refused(result):
+                refused()
+            elif isinstance(result, Exception):
                 self._say(_describe(result))
             else:
                 done(result)
@@ -642,15 +699,25 @@ class WidgetsSection(EditorSection):
             self.status.set(_describe(e))
             return None
 
-    def _ask_token(self, application_id: str) -> Token | None:
-        secret = simpledialog.askstring(
-            "Bot token",
-            f"Bot token of application {application_id}",
-            show="*",
-            parent=self,
-        )
+    def _ask_token(self, application_id: str, problem: str = "") -> Token | None:
+        prompt = f"Bot token of application {application_id}"
 
-        if not secret or not secret.strip():
-            return None
+        while True:
+            with self.guard():
+                secret = simpledialog.askstring(
+                    "Bot token",
+                    f"{problem}\n\n{prompt}" if problem else prompt,
+                    show="*",
+                    parent=self,
+                )
 
-        return Token(kind=TokenKind.BOT, access_token=secret.strip())
+            secret = (secret or "").strip()
+
+            if not secret:
+                return None
+
+            # A header takes nothing else, and the error it raises would quote the token
+            if secret.isascii() and secret.isprintable() and " " not in secret:
+                return Token(kind=TokenKind.BOT, access_token=secret)
+
+            problem = UNUSABLE
