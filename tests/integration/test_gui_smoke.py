@@ -23,6 +23,7 @@ from discord_profile_studio.rpc.background import BackgroundPresence
 from discord_profile_studio.rpc.control import Message
 from discord_profile_studio.storage.document import from_text
 from discord_profile_studio.storage.repository import FavouriteRepository
+from discord_profile_studio.system import monitors
 
 pytestmark = pytest.mark.gui
 
@@ -724,9 +725,10 @@ def test_hiding_a_maximised_window_to_tray_keeps_maximised_on_quit_and_reveal(
     maximise.assert_called_once()
 
 
-@pytest.mark.windows
-def test_windows_monitor_discovery_returns_connected_displays(application: Application):
-    monitors = application._monitors()  # pyright: ignore[reportPrivateUsage]
+def test_unknown_monitors_fall_back_to_the_primary_screen(
+    application: Application, mocker: MockerFixture
+):
+    mocker.patch.object(monitors, "connected", return_value=[])
+    primary = (0, 0, application.winfo_screenwidth(), application.winfo_screenheight())
 
-    assert monitors
-    assert all(right > left and bottom > top for left, top, right, bottom in monitors)
+    assert application._monitors() == [primary]  # pyright: ignore[reportPrivateUsage]

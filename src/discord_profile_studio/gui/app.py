@@ -1,14 +1,11 @@
 import importlib
 import re
-import shutil
-import subprocess
 import sys
 import tkinter as tk
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
-from typing import Any
 
 from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import ConfigError, StudioError
@@ -29,6 +26,7 @@ from discord_profile_studio.models.favourite import Favourite
 from discord_profile_studio.rpc.background import Shown, Status
 from discord_profile_studio.storage.document import free_name
 from discord_profile_studio.storage.repository import FavouriteRepository
+from discord_profile_studio.system import monitors
 
 TITLE = "Discord Profile Studio"
 NEW_NAME = "New favourite"
@@ -49,115 +47,6 @@ def file_name(name: str) -> str:
 
 def describe(error: Exception) -> str:
     return str(error) if isinstance(error, StudioError) else f"Unexpected error: {error!r}"
-
-
-XRANDR_MONITOR = re.compile(r"(\d+)/\d+x(\d+)/\d+([+-]\d+)([+-]\d+)")
-MACOS_MAX_DISPLAYS = 32
-
-
-def parse_xrandr_monitors(output: str) -> list[layout.Rect]:
-    rects: list[layout.Rect] = []
-
-    for match in XRANDR_MONITOR.finditer(output):
-        width, height, x, y = map(int, match.groups())
-        rects.append((x, y, x + width, y + height))
-
-    return rects
-
-
-def _x11_monitors() -> list[layout.Rect]:
-    xrandr = shutil.which("xrandr")
-
-    if xrandr is None:
-        return []
-
-    try:
-        result = subprocess.run(  # noqa: S603
-            [xrandr, "--listmonitors"],
-            capture_output=True,
-            text=True,
-            timeout=2.0,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return []
-
-    return parse_xrandr_monitors(result.stdout) if result.returncode == 0 else []
-
-
-def _macos_monitors() -> list[layout.Rect]:
-    if sys.platform != "darwin":
-        return []
-
-    import ctypes  # noqa: PLC0415
-
-    class CGPoint(ctypes.Structure):
-        _fields_ = (("x", ctypes.c_double), ("y", ctypes.c_double))
-
-    class CGSize(ctypes.Structure):
-        _fields_ = (("width", ctypes.c_double), ("height", ctypes.c_double))
-
-    class CGRect(ctypes.Structure):
-        _fields_ = (("origin", CGPoint), ("size", CGSize))
-
-    try:
-        cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
-    except OSError:
-        return []
-
-    displays = (ctypes.c_uint32 * MACOS_MAX_DISPLAYS)()
-    count = ctypes.c_uint32(0)
-    get_list = cg.CGGetActiveDisplayList
-    get_list.argtypes = [
-        ctypes.c_uint32,
-        ctypes.POINTER(ctypes.c_uint32),
-        ctypes.POINTER(ctypes.c_uint32),
-    ]
-    get_list.restype = ctypes.c_int32
-
-    if get_list(MACOS_MAX_DISPLAYS, displays, ctypes.byref(count)) != 0:
-        return []
-
-    bounds = cg.CGDisplayBounds
-    bounds.argtypes = [ctypes.c_uint32]
-    bounds.restype = CGRect
-
-    rects: list[layout.Rect] = []
-
-    for index in range(count.value):
-        rect = bounds(displays[index])
-        left, top = int(rect.origin.x), int(rect.origin.y)
-        rects.append((left, top, left + int(rect.size.width), top + int(rect.size.height)))
-
-    return rects
-
-
-def _windows_monitors() -> list[layout.Rect]:
-    if sys.platform != "win32":
-        return []
-
-    import ctypes  # noqa: PLC0415
-    from ctypes import wintypes  # noqa: PLC0415
-
-    rects: list[layout.Rect] = []
-    callback_type = ctypes.WINFUNCTYPE(
-        wintypes.BOOL,
-        wintypes.HMONITOR,
-        wintypes.HDC,
-        ctypes.POINTER(wintypes.RECT),
-        wintypes.LPARAM,
-    )
-
-    def collect(_monitor: object, _hdc: object, rect: Any, _data: object) -> bool:
-        area = rect.contents
-        rects.append((int(area.left), int(area.top), int(area.right), int(area.bottom)))
-        return True
-
-    enum_monitors = ctypes.windll.user32.EnumDisplayMonitors
-    enum_monitors.argtypes = [wintypes.HDC, ctypes.c_void_p, callback_type, wintypes.LPARAM]
-    enum_monitors.restype = wintypes.BOOL
-    enum_monitors(None, None, callback_type(collect), 0)
-    return rects
 
 
 class Application(tk.Tk):
@@ -908,14 +797,7 @@ class Application(tk.Tk):
         self.paned.sashpos(1, second)
 
     def _monitors(self) -> list[layout.Rect]:
-        rects: list[layout.Rect] = []
-
-        if sys.platform == "win32":
-            rects = _windows_monitors()
-        elif sys.platform == "darwin":
-            rects = _macos_monitors()
-        elif str(self.tk.call("tk", "windowingsystem")) == "x11":
-            rects = _x11_monitors()
+        rects = monitors.connected()
 
         if rects:
             return rects

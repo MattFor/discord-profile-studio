@@ -6,6 +6,7 @@ from typing import Any, Final, cast
 
 from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.paths import write_private
+from discord_profile_studio.system.monitors import Rect
 
 PADDING: Final[int] = 8
 SASH: Final[int] = 6
@@ -25,7 +26,6 @@ ON_SCREEN: Final[int] = 100
 log = get(__name__)
 
 type Minimums = tuple[int, int, int]
-type Rect = tuple[int, int, int, int]
 
 
 def min_width(minimums: Minimums, sash: int = SASH) -> int:

@@ -146,18 +146,6 @@ def test_geometry_keeps_a_position_on_any_connected_monitor():
     )
 
 
-def test_parse_xrandr_monitors_reads_positive_and_negative_offsets():
-    from discord_profile_studio.gui.app import parse_xrandr_monitors  # noqa: PLC0415
-
-    output = (
-        "Monitors: 2\n"
-        " 0: +*DP-1 1920/527x1080/296+0+0  DP-1\n"
-        " 1: +HDMI-1 2560/597x1440/336-2560-360  HDMI-1\n"
-    )
-
-    assert parse_xrandr_monitors(output) == [(0, 0, 1920, 1080), (-2560, -360, 0, 1080)]
-
-
 def test_the_layout_round_trips(tmp_path: Path):
     path = tmp_path / "window.json"
     saved = layout.WindowLayout(1500, 900, -20, 30, maximised=True, favourites=250, preview=400)
