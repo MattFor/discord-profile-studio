@@ -33,7 +33,7 @@ class PreviewPanel(ttk.Frame):
         self.state_store: AppState = state
         self.cards: list[WidgetCard] = []
         # The editor tab that is open, it decides which part the preview scrolls to
-        self.section: Section = Section.WIDGETS
+        self.section: Section = Section.RPC
         # Where the widget cards start, below the presence card
         self.widgets_top: int = MARGIN
         # Of what was drawn, and of the canvas when it was drawn

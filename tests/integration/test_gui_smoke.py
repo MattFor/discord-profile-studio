@@ -3,6 +3,7 @@ import sys
 import time
 import tkinter as tk
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from pathlib import Path
 from tkinter import TclError, filedialog, messagebox
 from typing import Any
@@ -15,10 +16,20 @@ from discord_profile_studio.core.config import Settings
 from discord_profile_studio.gui import app as app_module, layout, theme
 from discord_profile_studio.gui.app import TITLE, Application, file_name
 from discord_profile_studio.gui.controller import StudioController
+from discord_profile_studio.gui.editor.sections.rpc import RpcSection
 from discord_profile_studio.gui.editor.sections.widgets import WidgetsSection
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
-from discord_profile_studio.models import Favourite
+from discord_profile_studio.models import (
+    ActivityType,
+    Asset,
+    Button,
+    Favourite,
+    Party,
+    Presence,
+    TimestampMode,
+    Timestamps,
+)
 from discord_profile_studio.rpc.background import BackgroundPresence
 from discord_profile_studio.rpc.control import Message
 from discord_profile_studio.storage.document import from_text
@@ -28,6 +39,7 @@ from discord_profile_studio.system import monitors
 pytestmark = pytest.mark.gui
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "customrp"
+CLIENT_ID = "123456789012345678"
 
 
 class FakeRunner:
@@ -134,13 +146,20 @@ def menu_labels(application: Application, index: int) -> list[str]:
     return [str(menu.entrycget(i, "label")) for i in range(last + 1) if menu.type(i) != "separator"]
 
 
-def test_window_builds_with_the_widgets_and_account_tabs(application: Application):
-    assert list(application.editor.sections) == [Section.WIDGETS, Section.ACCOUNT]
+def test_window_opens_on_the_presence_tab_before_widgets_and_account(application: Application):
+    notebook = application.editor.notebook
+
+    assert [notebook.tab(tab, "text") for tab in notebook.tabs()] == [
+        "Presence",
+        "Widgets",
+        "Account",
+    ]
+    assert notebook.index("current") == 0
 
 
 def test_the_preview_follows_the_selected_editor_tab(application: Application):
     editor = application.editor
-    assert application.preview.section is Section.WIDGETS
+    assert application.preview.section is Section.RPC
 
     editor.notebook.select(editor.sections[Section.ACCOUNT])
     application.update()
@@ -371,6 +390,90 @@ def test_save_updates_a_loaded_favourite(
 
     assert repository.get("Coding").updated_at > favourite.updated_at
     assert application.message.get() == "Saved Coding"
+
+
+def presence_section(application: Application) -> RpcSection:
+    section = application.editor.sections[Section.RPC]
+    assert isinstance(section, RpcSection)
+    return section
+
+
+def type_details(application: Application, value: str) -> RpcSection:
+    section = presence_section(application)
+    section.fields["details"].variable.set(value)
+    return section
+
+
+def test_a_presence_filled_in_the_window_comes_back_after_saving(
+    application: Application,
+    repository: FavouriteRepository,
+    mocker: MockerFixture,
+):
+    start = datetime(2026, 1, 31, 18, 30, 5).astimezone()
+    expected = Presence(
+        client_id=CLIENT_ID,
+        name="Studio",
+        activity_type=ActivityType.LISTENING,
+        details="Writing tests",
+        large_image=Asset("logo", "Logo"),
+        party=Party(2, 5),
+        timestamps=Timestamps(TimestampMode.CUSTOM, start=int(start.timestamp())),
+        buttons=[Button("Repo", "https://example.com")],
+    )
+    typed = {
+        "client_id": CLIENT_ID,
+        "name": "Studio",
+        "activity_type": "Listening to",
+        "details": "Writing tests",
+        "large_image.key": "logo",
+        "large_image.text": "Logo",
+        "party.size": "2",
+        "party.maximum": "5",
+        "timestamps.mode": "Custom",
+        "timestamps.start": "2026-01-31 18:30:05",
+        "buttons.0.label": "Repo",
+        "buttons.0.url": "https://example.com",
+    }
+    named(mocker, "Fresh")
+    section = presence_section(application)
+
+    for path, text in typed.items():
+        section.fields[path].variable.set(text)
+
+    assert application.save()
+    application.new()
+    assert section.to_model() == Presence()
+    application.load("Fresh")
+
+    assert repository.get("Fresh").presence == expected
+    assert section.to_model() == expected
+    assert {path: section.fields[path].variable.get() for path in typed} == typed
+    assert not application.state_store.dirty
+
+
+@pytest.mark.parametrize("answer", [False, True])
+def test_saving_asks_before_overwriting_a_presence_changed_on_both_sides(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    mocker: MockerFixture,
+    answer: bool,  # noqa: FBT001
+):
+    repository.add(favourite)
+    application.load("Coding")
+    outside = repository.get("Coding")
+    outside.presence.details = "From outside"
+    repository.update(outside)
+    section = type_details(application, "From the window")
+    ask = mocker.patch.object(messagebox, "askyesno", return_value=answer)
+
+    assert application.save() is answer
+
+    ask.assert_called_once()
+    kept = "From the window" if answer else "From outside"
+    assert repository.get("Coding").presence.details == kept
+    assert section.fields["details"].variable.get() == "From the window"
+    assert application.state_store.dirty is not answer
 
 
 def type_level(application: Application, value: str) -> WidgetsSection:
@@ -682,7 +785,7 @@ def test_show_and_stop_go_through_the_background_presence(
     favourite: Favourite,
     runner: FakeRunner,
 ):
-    favourite.presence.client_id = "123"
+    favourite.presence.client_id = CLIENT_ID
     repository.add(favourite)
     application = make(presence=True)
     application.load("Coding")
@@ -826,7 +929,7 @@ def test_a_failed_check_after_a_stop_neither_revives_the_presence_nor_hides_a_la
     runner: FakeRunner,
     caplog: pytest.LogCaptureFixture,
 ):
-    favourite.presence.client_id = "123"
+    favourite.presence.client_id = CLIENT_ID
     repository.add(favourite)
     runner.replies["status"] = {"name": "Coding", "connected": True}
     application = make(presence=True)

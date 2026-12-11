@@ -178,7 +178,6 @@ class Application(tk.Tk):
             self.stop_button, f"Stop the presence running in the background ({self._shift()}F5)"
         )
 
-        # ponytail: the presence card draws inside the preview once it is built
         self.preview = PreviewPanel(pane, self.state_store)
         self.preview.build()
         self.preview.pack(fill="both", expand=True)
