@@ -9,11 +9,15 @@ def _midnight(now: int) -> int:
     return int(today.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
 
 
-def _timestamps(presence: Presence, moments: dict[TimestampMode, int]) -> dict[str, int]:
+def _timestamps(presence: Presence, moments: dict[TimestampMode, int], now: int) -> dict[str, int]:
     timestamps = presence.timestamps
 
     if timestamps.mode is TimestampMode.CUSTOM:
-        span = {"start": timestamps.start, "end": timestamps.end}
+        start, end = timestamps.start, timestamps.end
+        if start is not None and start > now and end is None:
+            return {"start": now, "end": start}
+
+        span = {"start": start, "end": end}
         return {key: value for key, value in span.items() if value is not None}
 
     start = moments.get(timestamps.mode)
@@ -42,7 +46,7 @@ def to_payload(
         "details_url": presence.details_url,
         "state": presence.state,
         "state_url": presence.state_url,
-        "timestamps": _timestamps(presence, moments),
+        "timestamps": _timestamps(presence, moments, now),
         "assets": {
             key: value
             for key, value in {

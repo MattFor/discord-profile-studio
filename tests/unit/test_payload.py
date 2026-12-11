@@ -76,6 +76,13 @@ def test_a_custom_start_that_is_not_in_the_future_is_sent_alone(start: int):
     assert payload(presence)["timestamps"] == {"start": start}
 
 
+def test_a_future_custom_start_without_an_end_counts_down_to_it():
+    now = MOMENTS["now"]
+    presence = Presence(timestamps=Timestamps(mode=TimestampMode.CUSTOM, start=now + 60))
+
+    assert payload(presence)["timestamps"] == {"start": now, "end": now + 60}
+
+
 @pytest.mark.parametrize("start", [500, MOMENTS["now"] + 60])
 def test_a_custom_start_with_an_end_is_sent_unchanged(start: int):
     end = start + 60
