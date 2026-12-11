@@ -351,7 +351,9 @@ def test_long_text_ends_in_an_ellipsis_inside_the_card(card: PresenceCard, image
     card.draw(presence, 0, 0, NOW)
 
     _, name, details, state, _, label = texts(card)
-    assert all(text.endswith(ELLIPSIS) for text in (name, details, state, label))
+    assert all(text.endswith(ELLIPSIS) for text in (name, details, label))
+    assert state.startswith("lorem ipsum")
+    assert state.endswith(f"{ELLIPSIS} (2 of 5)")
     spans = [card.canvas.bbox(item) for item in items(card, "text")]
     assert min(left for left, *_ in spans) >= PADDING - 2
     assert max(right for _, _, right, _ in spans) <= WIDTH - PADDING + 2

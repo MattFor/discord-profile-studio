@@ -105,7 +105,10 @@ class PresenceCard:
 
         if "party" in activity:
             size, maximum = activity["party"]["size"]
-            state = f"{state} ({size} of {maximum})"
+            party = f" ({size} of {maximum})"
+            # Only the state is cut, the party after it stays readable
+            room = width - tkfont.nametofont(VALUE_INK.font, root=self.canvas).measure(party)
+            state = paint.fit(state, VALUE_INK.font, room, 1)[0] + party
 
         for line in (activity.get("details", ""), state):
             if line.strip():
