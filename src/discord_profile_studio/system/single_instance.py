@@ -25,6 +25,8 @@ TIMEOUT = 2.0
 # is either taken and answered or dropped before the sender retries
 ACK_TIMEOUT = TIMEOUT / 2
 ACK = b"taken"
+# Seconds between accepts while the listener fails, so a broken one never spins
+RETRY = 0.05
 
 
 # A message from a second launch, answered once the window's thread takes it
@@ -64,7 +66,8 @@ def _serve(listener: Listener, handle: Callable[[Request], None], stopped: Event
         except (AuthenticationError, EOFError, ConnectionError):
             continue  # A peer with the wrong key or one that hung up mid-handshake
         except OSError:
-            return  # Listener closed
+            stopped.wait(RETRY)
+            continue
 
         with connection:
             if stopped.is_set():

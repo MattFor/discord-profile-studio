@@ -429,6 +429,19 @@ def test_stop_reports_the_name_or_none(controller: StudioController, runner: Fak
     assert controller.stop() == "Coding"
 
 
+@pytest.mark.parametrize("command", ["clear", "status"])
+def test_stop_and_status_raise_when_the_runner_replies_with_an_error(
+    presence: BackgroundPresence,
+    runner: FakeRunner,
+    command: str,
+):
+    runner.replies[command] = {"error": "the running presence did not answer"}
+    call = presence.stop if command == "clear" else presence.status
+
+    with pytest.raises(RpcError, match="did not answer"):
+        call()
+
+
 def test_presence_status_reads_the_runner_and_reaps_ended_children(
     controller: StudioController,
     presence: BackgroundPresence,

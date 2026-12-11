@@ -6,6 +6,7 @@ import threading
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
+from multiprocessing.connection import Client
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,7 @@ from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import AlreadyRunningError
 from discord_profile_studio.models import Favourite
 from discord_profile_studio.rpc import control
-from discord_profile_studio.rpc.background import BackgroundPresence
+from discord_profile_studio.rpc.background import BackgroundPresence, spawn
 from discord_profile_studio.rpc.control import Message
 from discord_profile_studio.storage.repository import FavouriteRepository
 from tests.conftest import DiscordIpc
@@ -47,6 +48,28 @@ def saved(repository: FavouriteRepository, favourite: Favourite) -> Favourite:
 def channel(sock_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(control, "runtime_dir", lambda: sock_dir)
     return sock_dir
+
+
+@pytest.fixture
+def broken_listener(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    accepts: list[float] = []
+
+    class BrokenListener:
+        address = "broken"
+
+        def __init__(self, *_: object, **__: object) -> None:
+            pass
+
+        def accept(self) -> None:
+            accepts.append(time.monotonic())
+            msg = "broken listener"
+            raise OSError(msg)
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(control, "Listener", BrokenListener)
+    return accepts
 
 
 @pytest.fixture
@@ -183,6 +206,58 @@ def test_status_and_clear_talk_to_the_runner():
 
     assert "Showing '[x] Coding', waiting for Discord" in status.output
     assert "Cleared '[x] Coding'" in clear.output
+
+
+@pytest.mark.usefixtures("channel")
+@pytest.mark.parametrize("command", ["status", "clear"])
+def test_status_and_clear_fail_when_the_runner_replies_with_an_error(command: str):
+    with control.listen(lambda _: {"error": "the running presence did not answer"}):
+        result = dps("presence", command)
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "the running presence did not answer" in result.output
+
+
+@pytest.mark.usefixtures("channel")
+def test_an_oversized_handshake_does_not_stop_the_runner_listener():
+    replies: list[Message | None] = []
+    asker = threading.Thread(
+        target=lambda: replies.append(control.ask({"cmd": "status"})),
+        daemon=True,
+    )
+
+    with (
+        control.listen(lambda _: {"name": "Coding", "connected": True}),
+        Client(control.address()) as malformed,
+    ):
+        malformed.send_bytes(b"x" * 300)
+        asker.start()
+        asker.join(5)
+
+    assert replies == [{"name": "Coding", "connected": True}]
+
+
+@pytest.mark.usefixtures("channel")
+def test_a_broken_runner_listener_is_retried_without_spinning(broken_listener: list[float]):
+    with control.listen(lambda _: {}):
+        time.sleep(0.5)
+
+    assert 2 <= len(broken_listener) <= 20
+
+
+@pytest.mark.windows
+def test_the_background_runner_is_spawned_without_a_console_window(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    options: dict[str, Any] = {}
+    monkeypatch.setattr(subprocess, "Popen", lambda _, **given: options.update(given))
+
+    spawn("Coding")
+
+    assert options["creationflags"] == (
+        subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    )
 
 
 @pytest.mark.usefixtures("channel", "no_discord")

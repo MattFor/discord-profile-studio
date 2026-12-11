@@ -188,6 +188,9 @@ def clear() -> None:
         console.print("No presence is running")
         return
 
+    if "error" in reply:
+        fail(reply["error"])
+
     success(f"Cleared {reply['name']!r}")
 
 
@@ -199,6 +202,9 @@ def status() -> None:
         discord = "running" if is_discord_running() else "not running"
         console.print(f"No presence is running, Discord is {discord}")
         return
+
+    if "error" in reply:
+        fail(reply["error"])
 
     link = "connected to Discord" if reply["connected"] else "waiting for Discord"
     console.print(f"Showing {escape(repr(reply['name']))}, {link}")

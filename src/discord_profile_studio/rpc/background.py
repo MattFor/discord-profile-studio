@@ -21,8 +21,9 @@ def spawn(name: str) -> subprocess.Popen[Any]:
     # "--" so a name that starts with a dash is not read as an option
     command = [sys.executable, "-m", "discord_profile_studio", "presence", "run", "--", name]
     quiet = subprocess.DEVNULL
+    # A detached venv launcher would give the real interpreter a visible console
     detach: dict[str, Any] = (
-        {"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
+        {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
         if sys.platform == "win32"
         else {"start_new_session": True}
     )
@@ -63,6 +64,9 @@ class BackgroundPresence:
 
         if reply is None:
             return None
+
+        if "error" in reply:
+            raise RpcError(str(reply["error"]))
 
         return Status(str(reply.get("name", "")), bool(reply.get("connected")))
 
@@ -112,7 +116,13 @@ class BackgroundPresence:
         reply = self.ask({"cmd": "clear"})
         self.reap()
 
-        return None if reply is None else str(reply.get("name", ""))
+        if reply is None:
+            return None
+
+        if "error" in reply:
+            raise RpcError(str(reply["error"]))
+
+        return str(reply.get("name", ""))
 
     # A runner that ended stays a zombie until its parent waits for it
     def reap(self) -> None:

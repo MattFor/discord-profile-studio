@@ -18,6 +18,9 @@ from discord_profile_studio.core.paths import FILE_MODE, ensure_private, runtime
 
 type Message = dict[str, Any]
 
+# Seconds between accepts while the listener fails, so a broken one never spins
+RETRY = 0.05
+
 
 def address() -> str:
     if sys.platform == "win32":
@@ -109,7 +112,8 @@ def _serve(listener: Listener, handle: Callable[[Message], Message], stopped: Ev
         except (AuthenticationError, EOFError, ConnectionError):
             continue
         except OSError:
-            return  # Listener closed
+            stopped.wait(RETRY)
+            continue
 
         with connection:
             if stopped.is_set():

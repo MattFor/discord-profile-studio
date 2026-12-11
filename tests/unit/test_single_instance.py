@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterator
+from multiprocessing.connection import Client
 from pathlib import Path
 
 import pytest
@@ -179,6 +180,45 @@ def test_a_wrong_key_is_refused_and_the_listener_keeps_serving(
 
     assert SingleInstance(lock).notify_existing({"favourite": None})
     assert taken == [{"favourite": None}]
+
+
+def test_an_oversized_handshake_does_not_stop_the_listener(
+    first: SingleInstance,
+    taken: list[Message],
+    lock: Path,
+):
+    with Client(first.address) as malformed:
+        malformed.send_bytes(b"x" * 300)
+
+        assert SingleInstance(lock).notify_existing({"favourite": "Coding"})
+
+    assert taken == [{"favourite": "Coding"}]
+
+
+def test_a_broken_listener_is_retried_without_spinning(
+    lock: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    accepts: list[float] = []
+
+    class BrokenListener:
+        def __init__(self, *_: object, **__: object) -> None:
+            pass
+
+        def accept(self) -> None:
+            accepts.append(time.monotonic())
+            msg = "broken listener"
+            raise OSError(msg)
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(single_instance, "Listener", BrokenListener)
+
+    with SingleInstance(lock):
+        time.sleep(0.5)
+
+    assert 2 <= len(accepts) <= 20
 
 
 def test_release_frees_the_lock_and_the_key(first: SingleInstance, lock: Path):
