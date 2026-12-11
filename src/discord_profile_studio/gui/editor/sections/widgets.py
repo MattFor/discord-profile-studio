@@ -18,6 +18,7 @@ from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.models.favourite import Favourite
 from discord_profile_studio.models.widget import Widget, WidgetField
 from discord_profile_studio.widgets.api import (
+    UNSENDABLE,
     WidgetApi,
     WidgetConfig,
     check_ready,
@@ -74,7 +75,7 @@ def _describe(error: Exception) -> str:
 
 
 def _refused(error: Exception) -> bool:
-    return isinstance(error, WidgetError) and str(error).startswith(REFUSED)
+    return isinstance(error, WidgetError) and str(error).startswith((REFUSED, UNSENDABLE))
 
 
 # The config is the first thing a push asks for, so a revoked token is always caught here
@@ -87,7 +88,7 @@ class _StoredApi(WidgetApi):
                 raise
 
             msg = (
-                f"Discord refused the bot token of application {application_id}, "
+                f"Discord does not accept the bot token of application {application_id}, "
                 "store a new one with Bot token > Replace"
             )
             raise WidgetError(msg) from e
@@ -478,7 +479,7 @@ class WidgetsSection(EditorSection):
                 application_id,
                 None,
                 target,
-                "Discord refused the stored bot token, enter a new one",
+                "Discord does not accept the stored bot token, enter a new one",
             )
 
         self._run(

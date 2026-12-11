@@ -26,6 +26,7 @@ from tests.conftest import WIDGET_APP, WIDGET_TOKEN, FakeDiscord, MemoryStore
 pytestmark = pytest.mark.gui
 
 CONFIG_URL = f"{API}/applications/{WIDGET_APP}/widget-configs"
+UNSENDABLE_SECRET = "abcdefgh\u200bijklmnop"
 
 
 class Store(MemoryStore):
@@ -697,23 +698,54 @@ def test_unexpected_errors_never_show_a_secret(
     assert section.status.get() == "Unexpected error: RuntimeError"
 
 
-def test_a_stored_token_no_header_can_carry_never_shows(
+@pytest.fixture
+def unsendable(tokens: Store) -> None:
+    token = Token(kind=TokenKind.BOT, access_token=UNSENDABLE_SECRET)
+    tokens.tokens[token_account(WIDGET_APP)] = token
+
+
+@pytest.mark.usefixtures("unsendable")
+def test_a_stored_token_no_header_can_carry_is_replaced_without_being_shown(
     root: tk.Tk,
     section: WidgetsSection,
     tokens: Store,
-    monkeypatch: pytest.MonkeyPatch,
+    discord: FakeDiscord,
+    mocker: MockerFixture,
 ):
-    def encode(*_: object, headers: dict[str, str], **__: object) -> None:
-        headers["Authorization"].encode("ascii")
-
-    monkeypatch.setattr(httpx, "request", encode)
-    secret = "abcdefgh\u200bijklmnop"
-    tokens.tokens[token_account(WIDGET_APP)] = Token(kind=TokenKind.BOT, access_token=secret)
+    ask = mocker.patch.object(simpledialog, "askstring", side_effect=[None, "new-token"])
 
     section.fetch(WIDGET_APP)
     settle(root, section)
 
-    assert section.status.get() == "Unexpected error: UnicodeEncodeError"
+    assert "Discord does not accept the stored bot token" in ask.call_args.args[1]
+    assert UNSENDABLE_SECRET not in ask.call_args.args[1]
+    assert UNSENDABLE_SECRET not in section.status.get()
+    assert discord.calls == []
+
+    section.fetch(WIDGET_APP)
+    settle(root, section)
+
+    assert tokens.tokens[token_account(WIDGET_APP)].access_token == "new-token"
+
+
+@pytest.mark.usefixtures("unsendable")
+def test_pushing_with_a_token_no_header_can_carry_names_the_command_that_replaces_it(
+    root: tk.Tk,
+    section: WidgetsSection,
+    state: AppState,
+    discord: FakeDiscord,
+):
+    filled(state)
+    section.read()
+
+    section.push()
+    settle(root, section)
+
+    assert section.status.get() == (
+        f"Discord does not accept the bot token of application {WIDGET_APP}, "
+        "store a new one with Bot token > Replace"
+    )
+    assert discord.calls == []
 
 
 @pytest.mark.parametrize("secret", ["bad\u200btoken", "bad\ntoken", "bad token"])
@@ -762,7 +794,7 @@ def test_adding_with_a_revoked_token_asks_for_a_new_one_and_stores_it(
     settle(root, section)
 
     ask.assert_called_once()
-    assert "Discord refused the stored bot token" in ask.call_args.args[1]
+    assert "Discord does not accept the stored bot token" in ask.call_args.args[1]
     assert tokens.tokens[token_account(WIDGET_APP)].access_token == "new-token"
     assert [widget.name for widget in state.current.widgets] == ["Stats"]
 
@@ -780,7 +812,7 @@ def test_a_revoked_token_stays_stored_when_no_new_one_is_given(
     settle(root, section)
 
     assert tokens.tokens[token_account(WIDGET_APP)] is WIDGET_TOKEN
-    assert section.status.get().startswith("Discord refused the stored bot token")
+    assert section.status.get().startswith("Discord does not accept the stored bot token")
 
 
 @pytest.mark.usefixtures("revoked")
@@ -796,7 +828,7 @@ def test_pushing_with_a_revoked_token_names_the_command_that_replaces_it(
     settle(root, section)
 
     assert section.status.get() == (
-        f"Discord refused the bot token of application {WIDGET_APP}, "
+        f"Discord does not accept the bot token of application {WIDGET_APP}, "
         "store a new one with Bot token > Replace"
     )
 

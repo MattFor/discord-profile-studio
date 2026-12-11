@@ -21,6 +21,7 @@ USER_AGENT = f"DiscordBot (https://github.com/MattFor/discord-profile-studio, {_
 TIMEOUT = 15.0
 IDENTITY_SCOPE = "sdk.social_layer_presence"
 NOT_AUTHORIZED = 50025
+UNSENDABLE = "the bot token has a character that tokens never contain, copy it again"
 
 
 def token_account(application_id: str) -> str:
@@ -108,8 +109,7 @@ class WidgetApi:
         header = self._headers["Authorization"]
 
         if not (header.isascii() and header.isprintable()):
-            msg = "the bot token has a character that tokens never contain, copy it again"
-            raise WidgetError(msg)
+            raise WidgetError(UNSENDABLE)
 
         try:
             response = httpx.request(
