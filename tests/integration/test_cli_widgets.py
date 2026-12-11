@@ -205,3 +205,95 @@ def test_remove_drops_the_widget(repository: FavouriteRepository):
 
     assert result.exit_code == 0, result.output
     assert repository.get("Coding").widgets == []
+
+
+def test_add_keeps_edits_made_while_it_waits_for_discord(
+    repository: FavouriteRepository,
+    discord: FakeDiscord,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    with_widget(repository, rank="Gold")
+
+    def edit_then_answer(
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str],
+        json: object,
+        **kwargs: object,
+    ) -> httpx.Response:
+        edited = repository.get("Coding")
+        edited.tags = ["edited"]
+        edited.widgets[0].fields[0].value = "Platinum"
+        repository.update(edited)
+        return discord(method, url, headers=headers, json=json, **kwargs)
+
+    monkeypatch.setattr(httpx, "request", edit_then_answer)
+
+    result = dps("add", "Coding", WIDGET_APP)
+
+    assert result.exit_code == 0, result.output
+    assert repository.get("Coding").tags == ["edited"]
+    assert values(repository)["rank"] == "Platinum"
+
+
+def config_fields(discord: FakeDiscord, *fields: dict[str, str]) -> None:
+    discord.routes["GET", f"{API}/applications/{WIDGET_APP}/widget-configs"] = httpx.Response(
+        200,
+        json=[{"config_id": "99", "status": "draft", "fields": list(fields)}],
+    )
+
+
+def test_add_refuses_a_config_without_fields_that_would_wipe_stored_values(
+    repository: FavouriteRepository,
+    discord: FakeDiscord,
+):
+    with_widget(repository, rank="Gold", level="7")
+    config_fields(discord)
+
+    result = dps("add", "Coding", WIDGET_APP)
+
+    assert result.exit_code == 1
+    assert "has no data fields" in result.output
+    assert "rank, level" in result.output
+    assert values(repository) == {"rank": "Gold", "level": "7", "cover": ""}
+
+
+def test_add_names_the_stored_values_it_drops(
+    repository: FavouriteRepository,
+    discord: FakeDiscord,
+):
+    with_widget(repository, rank="Gold", level="7")
+    config_fields(
+        discord,
+        {"value_type": "data", "value": "rank", "presentation_type": "text"},
+        {"value_type": "data", "value": "level", "presentation_type": "text"},
+    )
+
+    result = dps("add", "Coding", WIDGET_APP)
+
+    assert result.exit_code == 0, result.output
+    assert "dropped stored values that no longer fit the config: level\n" in result.output
+    assert values(repository) == {"rank": "Gold", "level": ""}
+
+
+@pytest.mark.parametrize("value", ["-5", "-1.5", "-.5", "-1e3"])
+def test_set_accepts_a_negative_number(repository: FavouriteRepository, value: str):
+    with_widget(repository)
+
+    result = dps("set", "Coding", WIDGET_APP, "level", value)
+
+    assert result.exit_code == 0, result.output
+    assert values(repository)["level"] == value
+
+
+def test_set_still_refuses_unknown_options_and_shows_help(repository: FavouriteRepository):
+    with_widget(repository)
+
+    unknown = dps("set", "Coding", WIDGET_APP, "rank", "--typo")
+    helped = dps("set", "Coding", WIDGET_APP, "level", "-5", "--help")
+
+    assert unknown.exit_code == 2
+    assert helped.exit_code == 0
+    assert "Usage" in helped.output
+    assert values(repository) == {"rank": "", "level": "", "cover": ""}

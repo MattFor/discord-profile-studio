@@ -104,6 +104,13 @@ class WidgetApi:
         payload: object = None,
         hints: Mapping[int, str] | None = None,
     ) -> object:
+        # Checked here because httpx puts the whole header, token included, in its own errors
+        header = self._headers["Authorization"]
+
+        if not (header.isascii() and header.isprintable()):
+            msg = "the bot token has a character that tokens never contain, copy it again"
+            raise WidgetError(msg)
+
         try:
             response = httpx.request(
                 method,
@@ -115,8 +122,11 @@ class WidgetApi:
         except httpx.HTTPError as e:
             msg = f"could not reach Discord: {scrub(str(e))}"
             raise WidgetError(msg) from e
+        except httpx.InvalidURL as e:
+            msg = f"could not build the Discord address, check the application ID: {e}"
+            raise WidgetError(msg) from e
 
-        if response.is_error:
+        if not response.is_success:
             raise WidgetError(_explain(response, hints or {}))
 
         if not response.content:
@@ -129,10 +139,14 @@ class WidgetApi:
             raise WidgetError(msg) from e
 
 
+# A widget added offline has no name until Discord is asked
+def _label(widget: Widget) -> str:
+    return widget.name or f"Widget {widget.application_id}"
+
+
 def check_ready(layouts: Iterable[tuple[Widget, Spec]]) -> None:
-    # A widget added offline has no name until Discord is asked
     issues = [
-        f"{widget.name or f'Widget {widget.application_id}'}: {problem}"
+        f"{_label(widget)}: {problem}"
         for widget, wanted in layouts
         for problem in problems(widget.fields, wanted)
     ]
@@ -159,8 +173,19 @@ def push_all(widgets: list[Widget], api_for: Callable[[str], WidgetApi]) -> None
 
     check_ready(layouts)
 
+    pushed: list[str] = []
+
     for widget, api, owner_id, fields in ready:
-        api.push(widget.application_id, owner_id, fields)
+        try:
+            api.push(widget.application_id, owner_id, fields)
+        except WidgetError as e:
+            if not pushed:
+                raise
+
+            msg = f"{_label(widget)}: {e}\nalready pushed: {', '.join(pushed)}"
+            raise WidgetError(msg) from e
+
+        pushed.append(_label(widget))
 
 
 def _explain(response: httpx.Response, hints: Mapping[int, str]) -> str:

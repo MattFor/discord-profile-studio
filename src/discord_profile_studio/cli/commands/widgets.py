@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any, override
 
 import typer
 from rich.markup import escape
@@ -7,7 +8,16 @@ from rich.markup import escape
 from discord_profile_studio.auth.store import TokenStore
 from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.cli.commands.auth import unlocked_store
-from discord_profile_studio.cli.console import ask, console, fail, line, print_json, success, table
+from discord_profile_studio.cli.console import (
+    ask,
+    console,
+    fail,
+    line,
+    print_json,
+    success,
+    table,
+    warning,
+)
 from discord_profile_studio.cli.options import (
     APPLICATION_ID,
     BACKEND,
@@ -16,7 +26,7 @@ from discord_profile_studio.cli.options import (
     Command,
     complete_field,
 )
-from discord_profile_studio.core.exceptions import StorageError, TokenNotFoundError
+from discord_profile_studio.core.exceptions import StorageError, TokenNotFoundError, WidgetError
 from discord_profile_studio.core.paths import favourites_file
 from discord_profile_studio.models.favourite import Favourite
 from discord_profile_studio.models.widget import Widget, WidgetField
@@ -29,13 +39,23 @@ from discord_profile_studio.widgets.api import (
     push_all,
     token_account,
 )
-from discord_profile_studio.widgets.spec import Spec, fit, from_payload, problems
+from discord_profile_studio.widgets.spec import Spec, fit, from_payload, number, problems
 
 app = typer.Typer(
     no_args_is_help=True,
     help="Fill in the profile widgets of your Developer Portal apps and push them to your "
     "profile. Each app's bot token is stored once and serves every favourite.",
 )
+
+
+# Lets -5 through as a value; without a negative number, unknown options are still refused
+class _NumberCommand(Command):
+    @override
+    def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
+        ctx.ignore_unknown_options = any(
+            arg.startswith("-") and number(arg) is not None for arg in args
+        )
+        return super().parse_args(ctx, args)
 
 
 def _repository() -> FavouriteRepository:
@@ -214,20 +234,40 @@ def add(
         raise typer.BadParameter(msg, param_hint="'--offline'")
 
     repository = _repository()
-    stored = repository.get(favourite)
-    current = next((w for w in stored.widgets if w.application_id == application_id), None)
-    # Later entries win in fit, so the sample's values replace the stored ones
-    known = [*(current.fields if current else []), *(_sample(sample) if sample else [])]
+    repository.get(favourite)
+    given = _sample(sample) if sample else []
+    wanted: Spec = {}
+    name = ""
 
-    if offline:
-        wanted = _layout(current.fields if current else known)
-        name = current.name if current else ""
-    else:
+    if not offline:
         api = _api(unlocked_store(backend), application_id)
         wanted = api.config(application_id).fields
         name = api.application().name
 
-    widget = Widget(application_id, name, fit(known, wanted))
+    # Read again after the prompts and requests, so edits made meanwhile are kept
+    stored = repository.get(favourite)
+    current = next((w for w in stored.widgets if w.application_id == application_id), None)
+    held = current.fields if current else []
+
+    if offline:
+        wanted = _layout(held if current else given)
+        name = current.name if current else ""
+
+    dropped = ", ".join(
+        field.name
+        for field in held
+        if field.value.strip() and wanted.get(field.name) is not field.kind
+    )
+
+    if dropped and not wanted:
+        msg = (
+            f"the widget config of {application_id} has no data fields, updating would delete "
+            f"the stored values of: {dropped}; to drop them, use: dps widget remove"
+        )
+        raise WidgetError(msg)
+
+    # Later entries win in fit, so the sample's values replace the stored ones
+    widget = Widget(application_id, name, fit([*held, *given], wanted))
 
     if current is None:
         stored.widgets.append(widget)
@@ -237,13 +277,16 @@ def add(
     repository.update(stored)
     success(f"{'Updated' if current else 'Added'} {_label(widget)} on {favourite!r}")
 
+    if dropped:
+        warning(f"dropped stored values that no longer fit the config: {dropped}")
+
     for problem in problems(widget.fields, wanted):
         console.print(f"  {escape(problem)}")
 
 
 @app.command(
     "set",
-    cls=Command,
+    cls=_NumberCommand,
     help="Set the value of one field of a widget. It is checked against the field's type.",
 )
 def set_(
