@@ -361,6 +361,32 @@ def test_an_invalid_time_is_marked_and_the_last_valid_one_stays(section: RpcSect
     assert marks(section) == {"timestamps.end": BAD_TIME[:1].upper() + BAD_TIME[1:]}
 
 
+def test_only_edited_texts_that_are_no_values_are_left_out(section: RpcSection):
+    party = Party(10**20, 10**20)
+    section.from_model(
+        Presence(party=party, timestamps=Timestamps(TimestampMode.CUSTOM, MILLISECONDS))
+    )
+    assert not section.left_out()
+
+    put(section, "party.size", "12a")
+    put(section, "timestamps.end", "2027-")
+    assert section.left_out() == {
+        section.fields["party.size"]: "12a",
+        section.fields["timestamps.end"]: "2027-",
+    }
+
+    put(section, "timestamps.mode", MODES[TimestampMode.NONE])
+    assert section.left_out() == {section.fields["party.size"]: "12a"}
+
+
+def test_typing_back_a_loaded_number_too_long_to_edit_restores_it(section: RpcSection):
+    section.from_model(Presence(party=Party(1, 10**18)))
+    put(section, "party.maximum", "1" + "0" * 17)
+    put(section, "party.maximum", "1" + "0" * 18)
+
+    assert section.to_model().party == Party(1, 10**18)
+
+
 def test_emptied_numbers_and_times_give_zero_and_none(section: RpcSection):
     section.from_model(full())
 

@@ -460,6 +460,124 @@ def test_a_presence_filled_in_the_window_comes_back_after_saving(
     assert not application.state_store.dirty
 
 
+def type_invalid_start(application: Application) -> RpcSection:
+    section = type_details(application, "Edited")
+    section.fields["timestamps.mode"].variable.set("Custom")
+    section.fields["timestamps.start"].variable.set("2026-12-11 18:30")
+    return section
+
+
+@pytest.mark.parametrize("save_as", [False, True])
+def test_saving_names_the_fields_it_left_out_and_keeps_their_text(
+    mocker: MockerFixture,
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    *,
+    save_as: bool,
+):
+    repository.add(favourite)
+    application.load("Coding")
+    section = type_invalid_start(application)
+    named(mocker, "Copy")
+
+    if save_as:
+        application.save_as()
+    else:
+        application.save()
+
+    saved = "Saved as Copy" if save_as else "Saved Coding"
+    start = section.fields["timestamps.start"]
+    assert application.message.get() == f"{saved}, but Custom start is not valid and was not saved"
+    assert application.status.error
+    assert repository.get("Copy" if save_as else "Coding").presence.details == "Edited"
+    assert start.variable.get() == "2026-12-11 18:30"
+    assert start.problem.get()
+    assert application.state_store.dirty
+
+    section.fields["party.size"].variable.set("12a")
+    application.save()
+    assert application.message.get().endswith(
+        "but Size and Custom start are not valid and were not saved"
+    )
+
+    start.variable.set("2026-12-11 18:30:00")
+    section.fields["party.size"].variable.set("")
+    application.save()
+    assert not application.status.error
+    assert not application.state_store.dirty
+
+
+def test_saving_ignores_an_invalid_custom_time_while_it_is_disabled(
+    application: Application, repository: FavouriteRepository, favourite: Favourite
+):
+    repository.add(favourite)
+    application.load("Coding")
+    type_invalid_start(application).fields["timestamps.mode"].variable.set("None")
+
+    application.save()
+
+    assert application.message.get() == "Saved Coding"
+    assert not application.status.error
+    assert not application.state_store.dirty
+
+
+def test_an_invalid_text_stays_when_saving_brings_in_stored_changes(
+    application: Application, repository: FavouriteRepository, favourite: Favourite
+):
+    repository.add(favourite)
+    application.load("Coding")
+    section = type_invalid_start(application)
+    stored = repository.get("Coding")
+    stored.widgets = []
+    repository.update(stored)
+
+    application.save()
+
+    assert application.state_store.current.widgets == []
+    assert section.fields["timestamps.start"].variable.get() == "2026-12-11 18:30"
+    assert section.fields["timestamps.start"].problem.get()
+    assert application.status.error
+
+
+@pytest.mark.parametrize("leaving", ["load", "new", "quit"])
+def test_leaving_an_invalid_text_stays_after_save_and_goes_after_discard(
+    mocker: MockerFixture,
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    leaving: str,
+):
+    repository.add(favourite)
+    repository.add(Favourite(name="Gaming"))
+    application.load("Coding")
+    section = type_invalid_start(application)
+    left = mocker.Mock()
+    application.on_quit = left
+    ask = mocker.patch.object(messagebox, "askyesnocancel", return_value=True)
+    leave = {
+        "load": lambda: application.load("Gaming"),
+        "new": application.new,
+        "quit": application.request_quit,
+    }[leaving]
+
+    for asked in (1, 2):
+        leave()
+
+        assert ask.call_count == asked
+        assert application.state_store.current.name == "Coding"
+        assert section.fields["timestamps.start"].variable.get() == "2026-12-11 18:30"
+        assert application.status.error
+        left.assert_not_called()
+
+    ask.return_value = False
+    leave()
+
+    assert ask.call_count == 3
+    assert left.called is (leaving == "quit")
+    assert (application.state_store.current.name == "Coding") is (leaving == "quit")
+
+
 @pytest.mark.parametrize("answer", [False, True])
 def test_saving_asks_before_overwriting_a_presence_changed_on_both_sides(
     application: Application,

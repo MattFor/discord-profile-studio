@@ -174,6 +174,18 @@ class RpcSection(EditorSection):
     def to_model(self) -> Presence:
         return deepcopy(self._presence)
 
+    # Edited fields whose text is not a value, with that text: saving leaves them out
+    def left_out(self) -> dict[LabelledField, str]:
+        custom = self._presence.timestamps.mode is TimestampMode.CUSTOM
+
+        return {
+            field: text
+            for path, field in self.fields.items()
+            if path in self._broken
+            and (text := field.variable.get()) != self._opened[path][0]
+            and (custom or path not in CUSTOM_TIMES)
+        }
+
     def from_model(self, presence: Presence) -> None:
         self._presence = deepcopy(presence)
         self._broken.clear()
@@ -296,10 +308,13 @@ class RpcSection(EditorSection):
         text = self.fields[path].variable.get()
         value = self._parse(path, text)
 
-        if path not in self._broken:
-            shown, opened = self._opened[path]
-            # Not every value survives its text, e.g. the hour repeated when summer time ends
-            self._store(path, opened if text == shown else value)
+        shown, opened = self._opened[path]
+
+        # Not every value survives its text, e.g. the hour repeated when summer time ends
+        if text == shown:
+            self._store(path, opened)
+        elif path not in self._broken:
+            self._store(path, value)
 
         if self._presence.client_id != client_id:
             for picker in self.pickers:

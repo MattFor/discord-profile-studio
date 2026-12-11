@@ -2,7 +2,7 @@ import importlib
 import re
 import sys
 import tkinter as tk
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -22,6 +22,7 @@ from discord_profile_studio.gui.controller import (
     StudioController,
     differing,
 )
+from discord_profile_studio.gui.editor.fields import LabelledField
 from discord_profile_studio.gui.editor.panel import EditorPanel
 from discord_profile_studio.gui.editor.sections.rpc import RpcSection
 from discord_profile_studio.gui.errors import unexpected
@@ -362,7 +363,7 @@ class Application(tk.Tk):
         self.favourites.select("")
         self.report("")
 
-    # False when nothing was saved, so a question that asked for it can stop too
+    # False when anything was not saved, so a question that asked for it can stop too
     def save(self) -> bool:
         name = None
 
@@ -391,14 +392,36 @@ class Application(tk.Tk):
                 self.fail(e)
                 return False
 
+        left_out = self._left_out()
+
         # Only when stored changes came in, rebuilding the fields loses the keyboard focus
         if differing(saved, edited):
             self.editor.read()
 
-        self.report(f"Saved {saved.name}")
+            for field, text in left_out.items():
+                field.variable.set(text)
+
+        self._report_saved(f"Saved {saved.name}", left_out)
         self.list_favourites()
         self.favourites.select(saved.name)
-        return True
+        return not left_out
+
+    def _left_out(self) -> dict[LabelledField, str]:
+        presence = self.editor.sections[Section.RPC]
+        return presence.left_out() if isinstance(presence, RpcSection) else {}
+
+    def _report_saved(self, text: str, left_out: Collection[LabelledField]) -> None:
+        if not left_out:
+            self.report(text)
+            return
+
+        # What was typed is still only in the form, so leaving it has to ask
+        self.state_store.dirty = True
+        labels = " and ".join(field.label for field in left_out)
+        verbs = ("is", "was") if len(left_out) == 1 else ("are", "were")
+        self.report(
+            f"{text}, but {labels} {verbs[0]} not valid and {verbs[1]} not saved", error=True
+        )
 
     def _confirm_overwrite(self, conflict: FavouriteConflictError) -> bool:
         parts = " and ".join(conflict.parts)
@@ -432,7 +455,7 @@ class Application(tk.Tk):
             self.fail(e)
             return
 
-        self.report(f"Saved as {name}")
+        self._report_saved(f"Saved as {name}", self._left_out())
         self.list_favourites()
         self.favourites.select(name)
 
