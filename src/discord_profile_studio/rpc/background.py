@@ -1,0 +1,129 @@
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from discord_profile_studio.core.exceptions import RpcError
+from discord_profile_studio.rpc import control
+from discord_profile_studio.rpc.control import Message
+
+# Seconds a new runner must stay up to count as started
+STARTUP = 2.0
+RETRY = 0.05
+
+type Ask = Callable[[Message], Message | None]
+type Spawn = Callable[[str], subprocess.Popen[Any]]
+
+
+def spawn(name: str) -> subprocess.Popen[Any]:
+    # "--" so a name that starts with a dash is not read as an option
+    command = [sys.executable, "-m", "discord_profile_studio", "presence", "run", "--", name]
+    quiet = subprocess.DEVNULL
+    # A detached venv launcher would give the real interpreter a visible console
+    detach: dict[str, Any] = (
+        {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
+        if sys.platform == "win32"
+        else {"start_new_session": True}
+    )
+
+    return subprocess.Popen(command, stdin=quiet, stdout=quiet, stderr=quiet, **detach)  # noqa: S603
+
+
+@dataclass(frozen=True, slots=True)
+class Status:
+    name: str
+    connected: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Shown:
+    name: str
+    # Set when Discord is not running yet, the runner shows it once Discord starts
+    warning: str = ""
+    started: bool = False
+
+
+# The detached `dps presence run` process, seen from another process
+class BackgroundPresence:
+    def __init__(
+        self,
+        ask: Ask = control.ask,
+        start: Spawn = spawn,
+        startup: float = STARTUP,
+    ) -> None:
+        self.ask: Ask = ask
+        self.start: Spawn = start
+        self.startup: float = startup
+        self.children: list[subprocess.Popen[Any]] = []
+
+    def status(self) -> Status | None:
+        self.reap()
+        reply = self.ask({"cmd": "status"})
+
+        if reply is None:
+            return None
+
+        if "error" in reply:
+            raise RpcError(str(reply["error"]))
+
+        return Status(str(reply.get("name", "")), bool(reply.get("connected")))
+
+    # Hands the name to a running presence, or starts one in the background
+    def show(self, name: str) -> Shown:
+        reply = self.ask({"cmd": "apply", "name": name})
+
+        if reply is not None:
+            if "error" in reply:
+                raise RpcError(str(reply["error"]))
+
+            return Shown(str(reply.get("name", name)), str(reply.get("warning", "")))
+
+        child = self.start(name)
+
+        try:
+            child.wait(timeout=self.startup)
+        except subprocess.TimeoutExpired:
+            self.children.append(child)
+            return Shown(name, started=True)
+
+        # Another caller may have won the startup race while our child exited on the lock
+        reply = self._handoff(name)
+
+        if reply is not None:
+            if "error" in reply:
+                raise RpcError(str(reply["error"]))
+
+            return Shown(str(reply.get("name", name)), str(reply.get("warning", "")))
+
+        msg = f"the presence stopped right away, see why with: dps presence run {name!r}"
+        raise RpcError(msg)
+
+    def _handoff(self, name: str) -> Message | None:
+        deadline = time.monotonic() + self.startup
+
+        while True:
+            reply = self.ask({"cmd": "apply", "name": name})
+
+            if reply is not None or not control.running() or time.monotonic() >= deadline:
+                return reply
+
+            time.sleep(RETRY)
+
+    # The name it showed, None when no presence was running
+    def stop(self) -> str | None:
+        reply = self.ask({"cmd": "clear"})
+        self.reap()
+
+        if reply is None:
+            return None
+
+        if "error" in reply:
+            raise RpcError(str(reply["error"]))
+
+        return str(reply.get("name", ""))
+
+    # A runner that ended stays a zombie until its parent waits for it
+    def reap(self) -> None:
+        self.children = [child for child in self.children if child.poll() is None]

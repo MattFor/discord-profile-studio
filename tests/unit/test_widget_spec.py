@@ -6,7 +6,15 @@ import pytest
 
 from discord_profile_studio.core.exceptions import WidgetError
 from discord_profile_studio.models import FieldType, WidgetField
-from discord_profile_studio.widgets.spec import fit, from_payload, problems, spec, to_payload
+from discord_profile_studio.widgets.spec import (
+    fit,
+    from_payload,
+    image_url,
+    problem,
+    problems,
+    spec,
+    to_payload,
+)
 from tests.conftest import WIDGET_CONFIG
 
 TEXT, NUMBER, IMAGE = FieldType.TEXT, FieldType.NUMBER, FieldType.IMAGE
@@ -77,6 +85,41 @@ def test_fit_lets_a_later_value_win():
     fields = [WidgetField("rank", TEXT, "stored"), WidgetField("rank", TEXT, "sample")]
 
     assert fit(fields, {"rank": TEXT}) == [WidgetField("rank", TEXT, "sample")]
+
+
+def test_fit_ignores_a_later_value_of_the_wrong_kind():
+    fields = [WidgetField("level", NUMBER, "7"), WidgetField("level", TEXT, "seven")]
+
+    assert fit(fields, {"level": NUMBER}) == [WidgetField("level", NUMBER, "7")]
+
+
+@pytest.mark.parametrize(
+    ("kind", "value", "expected"),
+    [
+        (TEXT, "Gold", None),
+        (TEXT, " ", "no value yet"),
+        (NUMBER, "1e3", None),
+        (NUMBER, "12²", "expected a number"),
+        (IMAGE, "http://127.0.0.1:8765/a.png", None),
+        (IMAGE, "cdn.example.com/a.png", "expected an image URL"),
+    ],
+)
+def test_problem_checks_one_value(kind: FieldType, value: str, expected: str | None):
+    assert problem(kind, value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("https://example.com/a.png", True),
+        ("https://", False),
+        ("https:///a.png", False),
+        ("https://[", False),
+        ("data:image/png;base64,AAAA", False),
+    ],
+)
+def test_image_url_needs_a_web_scheme_and_a_host(value: str, *, expected: bool):
+    assert image_url(value) is expected
 
 
 def test_problems_is_empty_when_every_field_fits():

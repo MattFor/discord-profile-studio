@@ -1,23 +1,210 @@
+import subprocess
+import time
+from queue import Empty, Queue
+
 import typer
+from rich.markup import escape
 
-app = typer.Typer(no_args_is_help=True)
+from discord_profile_studio.cli.console import console, fail, success, warning
+from discord_profile_studio.cli.options import NAME, Command
+from discord_profile_studio.core.exceptions import (
+    AlreadyRunningError,
+    DiscordUnavailableError,
+    StudioError,
+    ValidationError,
+)
+from discord_profile_studio.core.logging import get
+from discord_profile_studio.core.paths import favourites_file
+from discord_profile_studio.models.favourite import Favourite
+from discord_profile_studio.rpc import PresenceClient, PresenceSession, control
+from discord_profile_studio.rpc.background import spawn as _spawn
+from discord_profile_studio.rpc.control import Message
+from discord_profile_studio.rpc.ipc import is_discord_running
+from discord_profile_studio.storage.repository import FavouriteRepository
+
+app = typer.Typer(
+    no_args_is_help=True,
+    help="Show a favourite as your Rich Presence. The Discord desktop app must be running.",
+)
+
+log = get(__name__)
+
+TICK = 1.0  # Short waits so Ctrl+C lands promptly on Windows too
+REPLY_TIMEOUT = 10.0
+STARTUP = 2.0
+RETRY = 0.05
+
+type Inbox = Queue[tuple[Message, Queue[Message]]]
 
 
-@app.command()
-def apply(name: str) -> None:
-    raise NotImplementedError
+def _load(name: str) -> Favourite:
+    favourite = FavouriteRepository(favourites_file()).get(name)
+
+    if not favourite.presence.client_id:
+        msg = f"{name!r} has no client ID, set one with: dps fav save {name!r} --client-id ID"
+        raise ValidationError(msg)
+
+    return favourite
 
 
-@app.command()
-def run(name: str) -> None:
-    raise NotImplementedError
+def _apply(session: PresenceSession, name: str) -> Message:
+    try:
+        session.apply(_load(name).presence)
+    except DiscordUnavailableError as e:
+        return {"name": name, "warning": f"{e}; it shows once Discord is running"}
+    except StudioError as e:
+        return {"error": str(e)}
+
+    return {"name": name}
 
 
-@app.command()
+def _report(reply: Message) -> None:
+    if "error" in reply:
+        fail(reply["error"])
+
+    if "warning" in reply:
+        warning(reply["warning"])
+    else:
+        success(f"Showing {reply['name']!r}")
+
+
+def _relay(inbox: Inbox, message: Message) -> Message:
+    reply: Queue[Message] = Queue(maxsize=1)
+    inbox.put((message, reply))
+
+    try:
+        return reply.get(timeout=REPLY_TIMEOUT)
+    except Empty:
+        return {"error": "the running presence did not answer"}
+
+
+def _hold(session: PresenceSession, inbox: Inbox, name: str) -> None:
+    refreshed = time.monotonic()
+
+    while True:
+        try:
+            message, reply = inbox.get(timeout=TICK)
+        except Empty:
+            if time.monotonic() - refreshed >= session.interval:
+                refreshed = time.monotonic()
+
+                try:
+                    session.refresh()
+                except StudioError as e:
+                    log.warning("%s", e)
+
+            continue
+
+        match message.get("cmd"):
+            case "apply":
+                answer = _apply(session, str(message.get("name")))
+                name = answer.get("name", name)
+                reply.put(answer)
+            case "status":
+                reply.put({"name": name, "connected": session.client.connected})
+            case "clear":
+                reply.put({"name": name})
+                return
+            case other:
+                reply.put({"error": f"unknown command {other!r}"})
+
+
+def _handoff(name: str) -> Message | None:
+    deadline = time.monotonic() + STARTUP
+
+    while True:
+        reply = control.ask({"cmd": "apply", "name": name})
+
+        if reply is not None or not control.running() or time.monotonic() >= deadline:
+            return reply
+
+        time.sleep(RETRY)
+
+
+@app.command(
+    cls=Command,
+    help="Show a favourite as your presence in this terminal, until Ctrl+C or dps presence clear.",
+)
+def run(name: str = NAME) -> None:
+    inbox: Inbox = Queue()
+    session = PresenceSession(PresenceClient(""))
+
+    try:
+        listener = control.listen(lambda message: _relay(inbox, message))
+    except AlreadyRunningError:
+        fail(f"a presence is already running, switch it with: dps presence apply {name}")
+    except OSError as e:
+        fail(f"could not listen for other dps commands: {e}")
+
+    try:
+        _report(_apply(session, name))
+        console.print("Press Ctrl+C to stop")
+        _hold(session, inbox, name)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        listener.close()
+        session.stop()
+
+
+@app.command(
+    cls=Command,
+    help="Show a favourite as your presence in the background. "
+    "A presence that already runs switches to it.",
+)
+def apply(name: str = NAME) -> None:
+    reply = control.ask({"cmd": "apply", "name": name})
+
+    if reply is not None:
+        _report(reply)
+        return
+
+    try:
+        _load(name)
+    except StudioError as e:
+        fail(str(e))
+
+    try:
+        _spawn(name).wait(timeout=STARTUP)
+    except subprocess.TimeoutExpired:
+        success(f"Showing {name!r} in the background, stop it with: dps presence clear")
+        return
+
+    # Another caller may have won the startup race while our child exited on the lock
+    reply = _handoff(name)
+
+    if reply is not None:
+        _report(reply)
+        return
+
+    fail(f"the presence stopped right away, see why with: dps presence run {name!r}")
+
+
+@app.command(cls=Command, help="Stop the running presence and clear it from your profile.")
 def clear() -> None:
-    raise NotImplementedError
+    reply = control.ask({"cmd": "clear"})
+
+    if reply is None:
+        console.print("No presence is running")
+        return
+
+    if "error" in reply:
+        fail(reply["error"])
+
+    success(f"Cleared {reply['name']!r}")
 
 
-@app.command()
+@app.command(cls=Command, help="Show which favourite the presence shows and if Discord has it.")
 def status() -> None:
-    raise NotImplementedError
+    reply = control.ask({"cmd": "status"})
+
+    if reply is None:
+        discord = "running" if is_discord_running() else "not running"
+        console.print(f"No presence is running, Discord is {discord}")
+        return
+
+    if "error" in reply:
+        fail(reply["error"])
+
+    link = "connected to Discord" if reply["connected"] else "waiting for Discord"
+    console.print(f"Showing {escape(repr(reply['name']))}, {link}")

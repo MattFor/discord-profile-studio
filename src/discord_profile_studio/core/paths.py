@@ -1,4 +1,6 @@
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 from platformdirs import (
@@ -32,6 +34,10 @@ def runtime_dir() -> Path:
 
 def settings_file() -> Path:
     return config_dir() / "settings.json"
+
+
+def window_file() -> Path:
+    return config_dir() / "window.json"
 
 
 def favourites_file() -> Path:
@@ -70,21 +76,24 @@ def ensure_private(path: Path) -> Path:
 def write_private(path: Path, data: str | bytes) -> Path:
     ensure_private(path)  # Make sure it has correct perms + exists
 
-    # Temporary file first so target file isn't overwrittten
-    temporary = path.with_name(path.name + ".tmp")
+    # Unique temp file (owner only on POSIX), so the target is never half written or shared
+    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
+    os.close(descriptor)
+    temporary = Path(name)
 
-    # Temporary file with restricted perms
-    temporary.touch(mode=FILE_MODE)
-    restrict(temporary, FILE_MODE)
+    try:
+        # Text / Bin
+        if isinstance(data, str):
+            temporary.write_text(data, encoding="utf-8", newline="\n")
+        else:
+            temporary.write_bytes(data)
 
-    # Text / Bin
-    if isinstance(data, str):
-        temporary.write_text(data, encoding="utf-8", newline="\n")
-    else:
-        temporary.write_bytes(data)
+        # Replace og file with the temporary one
+        temporary.replace(path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
 
-    # Replace og file with the temporary one
-    temporary.replace(path)
     restrict(path, FILE_MODE)
 
     return path

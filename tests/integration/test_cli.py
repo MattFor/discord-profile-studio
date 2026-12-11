@@ -22,8 +22,8 @@ def repository(store: Path, monkeypatch: pytest.MonkeyPatch) -> FavouriteReposit
     return FavouriteRepository(store)
 
 
-def dps(*args: str) -> Result:
-    return runner.invoke(app, list(args))
+def dps(*args: str, prompt: str | None = None) -> Result:
+    return runner.invoke(app, list(args), input=prompt)
 
 
 def names(repository: FavouriteRepository) -> list[str]:
@@ -95,14 +95,27 @@ def test_show_prints_the_favourite_as_json():
     assert (shown["name"], shown["presence"]["details"]) == ("Coding", "Writing")
 
 
-def test_delete_removes_only_that_favourite(repository: FavouriteRepository):
+def test_delete_asks_before_removing_and_accepts_yes_flag(repository: FavouriteRepository):
     dps("fav", "save", "Coding")
     dps("fav", "save", "Gaming")
 
-    result = dps("fav", "delete", "Coding")
+    refused = dps("fav", "delete", "Coding", prompt="")
+    assert refused.exit_code == 1
+    assert "--yes" in refused.output
+    assert names(repository) == ["Coding", "Gaming"]
 
-    assert result.exit_code == 0, result.output
+    declined = dps("fav", "delete", "Coding", prompt="n\n")
+    assert declined.exit_code == 0, declined.output
+    assert "Cancelled" in declined.output
+    assert names(repository) == ["Coding", "Gaming"]
+
+    confirmed = dps("fav", "delete", "Coding", prompt="y\n")
+    assert confirmed.exit_code == 0, confirmed.output
     assert names(repository) == ["Gaming"]
+
+    forced = dps("fav", "delete", "Gaming", "--yes")
+    assert forced.exit_code == 0, forced.output
+    assert names(repository) == []
 
 
 def test_missing_favourite_fails_with_a_message():

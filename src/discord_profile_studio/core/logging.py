@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import sys
 import time
 from typing import TYPE_CHECKING, Any, overload
 
@@ -17,26 +18,61 @@ class _ElapsedFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         elapsed = time.perf_counter() - self._started
         message = record.getMessage()
-        return f"[{elapsed:8.3f}s] {record.levelname:<7} {record.name}: {message}"
+        return _with_trace(
+            self, record, f"[{elapsed:8.3f}s] {record.levelname:<7} {record.name}: {message}"
+        )
+
+
+# A quiet run shows only problems, worded like the CLI's own "warning ..." and "error ..." lines
+class _PlainFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        return _with_trace(self, record, f"{record.levelname.lower()} {record.getMessage()}")
+
+
+def _with_trace(formatter: logging.Formatter, record: logging.LogRecord, text: str) -> str:
+    if record.exc_info:
+        return f"{text}\n{formatter.formatException(record.exc_info)}"
+
+    return text
+
+
+# Looks sys.stderr up per record, so a stream swapped after start-up still gets the lines
+class _StderrHandler(logging.Handler):
+    def emit(self, record: logging.LogRecord) -> None:
+        stream = sys.stderr
+
+        if stream is None:  # pythonw
+            return
+
+        try:
+            stream.write(self.format(record) + "\n")
+            stream.flush()
+        except Exception:
+            self.handleError(record)
 
 
 class _LoggerManager:
     def __init__(self) -> None:
         self.started = time.perf_counter()
-        self.verbose = False
+        self.verbose = 0
         self.initialized = False
         self._handler: logging.Handler | None = None
 
-    def setup(self, *, verbose: bool = False) -> None:
+    # 0 shows warnings and errors, 1 (-v) adds info, 2 (-vv) adds debug
+    def setup(self, *, verbose: int = 0) -> None:
         self.verbose = verbose
 
         root = logging.getLogger()
-        root.setLevel(logging.DEBUG if verbose else logging.INFO)
+        root.setLevel(
+            logging.DEBUG if verbose > 1 else logging.INFO if verbose else logging.WARNING,
+        )
 
         if self._handler is None:
-            handler = logging.StreamHandler()
-            handler.setFormatter(_ElapsedFormatter(self.started))
-            self._handler = handler
+            self._handler = _StderrHandler()
+
+        self._handler.setFormatter(
+            _ElapsedFormatter(self.started) if verbose else _PlainFormatter(),
+        )
 
         if self._handler not in root.handlers:
             root.addHandler(self._handler)
@@ -53,7 +89,7 @@ class _LoggerManager:
 _manager = _LoggerManager()
 
 
-def setup(*, verbose: bool = False) -> None:
+def setup(*, verbose: int = 0) -> None:
     _manager.setup(verbose=verbose)
 
 

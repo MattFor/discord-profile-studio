@@ -150,6 +150,12 @@ def test_from_response_rejects_a_non_record(data: object):
         Token.from_response(data)
 
 
+@pytest.mark.parametrize("lifetime", ["soon", [1], float("nan"), 10**30])
+def test_from_response_rejects_a_broken_lifetime(lifetime: object):
+    with pytest.raises(AuthError, match="invalid token lifetime"):
+        Token.from_response({"access_token": ACCESS, "expires_in": lifetime})
+
+
 def test_repr_hides_the_secrets():
     text = repr(make_token())
 

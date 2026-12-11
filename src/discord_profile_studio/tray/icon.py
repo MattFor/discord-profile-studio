@@ -16,6 +16,11 @@ class TrayIcon:
         self.backend = backend
         self.running = False
 
+        self._lifecycle = threading.Lock()
+        self._lock = threading.Lock()
+        self._stopping = False
+        self._in_backend = False
+        self._generation = 0
         self._thread: threading.Thread | None = None
 
         self._tooltip = APP_NAME
@@ -23,38 +28,52 @@ class TrayIcon:
         self._activate: Callable[[], None] | None = None
 
     def start(self) -> None:
-        if self.running:
-            return
+        with self._lifecycle:
+            with self._lock:
+                if self.running or (self._thread is not None and self._thread.is_alive()):
+                    return
 
-        if self.backend is None:
-            self.backend = select()
+                if self.backend is None:
+                    self.backend = select()
 
-        backend = self.backend
+                backend = self.backend
+                self._generation += 1
+                generation = self._generation
+                self.running = True
+                self._stopping = False
+                self._in_backend = False
+                self._thread = threading.Thread(
+                    target=self._run,
+                    args=(backend, generation),
+                    name="tray_icon",
+                    daemon=True,
+                )
+                thread = self._thread
 
-        self.running = True
-
-        self._thread = threading.Thread(
-            target=self._run,
-            args=(backend,),
-            name="tray_icon",
-            daemon=True,
-        )
-        self._thread.start()
+            thread.start()
 
     def stop(self) -> None:
-        if not self.running:
-            return
+        with self._lifecycle:
+            with self._lock:
+                if not self.running:
+                    return
 
-        self.running = False
+                self.running = False
+                self._stopping = True
+                in_backend = self._in_backend
+                backend = self.backend
+                thread = self._thread
 
-        if self.backend is not None:
-            self.backend.stop()
+            if in_backend and backend is not None:
+                backend.stop()
 
-        thread = self._thread
-        self._thread = None
+            if thread is not None:
+                thread.join(timeout=STOP_TIMEOUT)
 
-        if thread is not None:
-            thread.join(timeout=STOP_TIMEOUT)
+                if not thread.is_alive():
+                    with self._lock:
+                        if self._thread is thread:
+                            self._thread = None
 
     def set_tooltip(self, text: str) -> None:
         if text == self._tooltip:
@@ -74,11 +93,24 @@ class TrayIcon:
         self._activate = callback
         self._refresh()
 
-    def _run(self, backend: TrayBackend) -> None:
+    def _run(self, backend: TrayBackend, generation: int) -> None:
+        with self._lock:
+            if self._stopping or generation != self._generation:
+                if generation == self._generation:
+                    self.running = False
+                    self._thread = None
+                return
+
+            self._in_backend = True
+
         try:
             backend.run(self._compose(), tray_icon(connected=self._connected), self._tooltip)
         finally:
-            self.running = False
+            with self._lock:
+                if generation == self._generation:
+                    self._in_backend = False
+                    self.running = False
+                    self._thread = None
 
     def _refresh(self) -> None:
         backend = self.backend

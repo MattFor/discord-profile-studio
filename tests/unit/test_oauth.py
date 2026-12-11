@@ -235,6 +235,17 @@ def test_a_rejected_request_does_not_leak_the_code(
     assert CODE not in str(caught.value)
 
 
+def test_a_rejection_page_is_cut_short(flow: OAuthFlow, monkeypatch: pytest.MonkeyPatch):
+    page = "<html>" + "rate limited " * 1_000 + "</html>"
+    monkeypatch.setattr(oauth.httpx, "post", Recorder(status=429, text=page))
+
+    with pytest.raises(AuthError) as caught:
+        flow.exchange(CODE)
+
+    assert str(caught.value).startswith("Discord rejected the request: 429 <html>rate limited")
+    assert len(str(caught.value)) <= len("Discord rejected the request: 429 ") + oauth.BODY_LIMIT
+
+
 def test_a_network_failure_becomes_an_auth_error(flow: OAuthFlow, monkeypatch: pytest.MonkeyPatch):
     def explode(_url: str, **_kwargs: object) -> httpx.Response:
         message = "connection refused"

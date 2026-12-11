@@ -7,11 +7,12 @@ from typing import TYPE_CHECKING, final
 import keyring
 import pytest
 from keyring.backend import KeyringBackend
-from keyring.errors import PasswordDeleteError
+from keyring.backends import null
+from keyring.errors import KeyringLocked, PasswordDeleteError
 
 from discord_profile_studio.auth import encrypted_store, store as store_module
 from discord_profile_studio.auth.encrypted_store import EncryptedFileStore
-from discord_profile_studio.auth.keyring_store import INDEX_KEY, KeyringStore
+from discord_profile_studio.auth.keyring_store import INDEX_KEY, SERVICE, KeyringStore
 from discord_profile_studio.auth.store import (
     AUTO,
     ENCRYPTED_FILE,
@@ -40,14 +41,26 @@ class MemoryKeyring(KeyringBackend):
     def __init__(self) -> None:
         super().__init__()
         self.entries: dict[tuple[str, str], str] = {}
+        self.read_error: Exception | None = None
+        self.write_error: Exception | None = None
+        self.delete_error: Exception | None = None
 
     def get_password(self, service: str, username: str) -> str | None:
+        if self.read_error is not None:
+            raise self.read_error
+
         return self.entries.get((service, username))
 
     def set_password(self, service: str, username: str, password: str) -> None:
+        if self.write_error is not None:
+            raise self.write_error
+
         self.entries[(service, username)] = password
 
     def delete_password(self, service: str, username: str) -> None:
+        if self.delete_error is not None:
+            raise self.delete_error
+
         if (service, username) not in self.entries:
             raise PasswordDeleteError(username)
 
@@ -139,6 +152,73 @@ def test_keyring_rejects_the_reserved_account_name(keyring_store: KeyringStore):
         keyring_store.set(INDEX_KEY, make_token())
 
 
+@pytest.fixture
+def memory(keyring_store: KeyringStore) -> MemoryKeyring:
+    assert keyring_store
+    backend = keyring.get_keyring()
+    assert isinstance(backend, MemoryKeyring)
+    return backend
+
+
+def test_a_disabled_keyring_is_not_available(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(keyring.core, "_keyring_backend", null.Keyring())
+
+    assert not KeyringStore().available()
+
+
+def test_a_locked_keyring_still_counts_as_available(
+    keyring_store: KeyringStore, memory: MemoryKeyring
+):
+    memory.read_error = KeyringLocked("Failed to unlock the collection!")
+
+    assert keyring_store.available()
+
+    with pytest.raises(AuthError, match="Failed to unlock the collection"):
+        keyring_store.accounts()
+
+
+def test_a_backend_error_becomes_an_auth_error_without_the_secret(
+    keyring_store: KeyringStore, memory: MemoryKeyring
+):
+    memory.read_error = RuntimeError(f"the bus went away while sending token={ACCESS}")
+    memory.write_error = OSError(f"CredWrite failed, access_token={ACCESS}")
+
+    with pytest.raises(AuthError) as reading:
+        keyring_store.get("main")
+
+    with pytest.raises(AuthError) as writing:
+        keyring_store.set("main", make_token())
+
+    assert ACCESS not in str(reading.value)
+    assert ACCESS not in str(writing.value)
+    assert str(writing.value).startswith("Could not write to the keyring")
+
+
+def test_deleting_a_token_removed_outside_the_app_clears_the_index(
+    keyring_store: KeyringStore, memory: MemoryKeyring
+):
+    keyring_store.set("main", make_token())
+    del memory.entries[(SERVICE, "main")]
+
+    with pytest.raises(TokenNotFoundError):
+        keyring_store.delete("main")
+
+    assert keyring_store.accounts() == []
+
+
+def test_a_refused_delete_keeps_the_token_listed(
+    keyring_store: KeyringStore, memory: MemoryKeyring
+):
+    keyring_store.set("main", make_token())
+    memory.delete_error = PasswordDeleteError("Can't delete password in keychain: denied")
+
+    with pytest.raises(AuthError, match="Could not remove the keyring entry") as caught:
+        keyring_store.delete("main")
+
+    assert not isinstance(caught.value, TokenNotFoundError)
+    assert keyring_store.accounts() == ["main"]
+
+
 @pytest.mark.posix
 def test_encrypted_file_permissions(file_store: EncryptedFileStore, token_path: Path):
     file_store.set("main", make_token())
@@ -226,6 +306,14 @@ def test_encrypted_store_rejects_a_corrupted_file(file_store: EncryptedFileStore
         file_store.accounts()
 
 
+def test_encrypted_store_rejects_a_binary_file(file_store: EncryptedFileStore, token_path: Path):
+    token_path.parent.mkdir(parents=True)
+    token_path.write_bytes(b"\xff\xfe\x00garbage")
+
+    with pytest.raises(AuthError, match="Could not read the token store"):
+        file_store.accounts()
+
+
 def test_locked_store_raises(token_path: Path):
     locked = EncryptedFileStore(token_path)
 
@@ -251,6 +339,33 @@ def test_locking_forgets_the_passphrase(file_store: EncryptedFileStore):
     file_store.unlock(PASSPHRASE)
 
     assert file_store.accounts() == ["main"]
+
+
+def test_a_store_unlocked_early_reads_a_file_written_by_another_process(token_path: Path):
+    window = EncryptedFileStore(token_path)
+    window.unlock(PASSPHRASE)
+    EncryptedFileStore(token_path, PASSPHRASE).set("main", make_token())
+
+    assert window.accounts() == ["main"]
+
+    window.set("other", make_token())
+
+    reopened = EncryptedFileStore(token_path)
+    reopened.unlock(PASSPHRASE)
+    assert reopened.accounts() == ["main", "other"]
+
+
+def test_a_store_unlocked_early_never_overwrites_a_file_with_another_passphrase(
+    token_path: Path,
+):
+    window = EncryptedFileStore(token_path)
+    window.unlock(PASSPHRASE)
+    EncryptedFileStore(token_path, OTHER_PASSPHRASE).set("main", make_token())
+
+    with pytest.raises(AuthError):
+        window.set("other", make_token())
+
+    assert EncryptedFileStore(token_path, OTHER_PASSPHRASE).accounts() == ["main"]
 
 
 def test_store_is_uninitialized_until_it_is_written(file_store: EncryptedFileStore):

@@ -1,4 +1,4 @@
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 from urllib.parse import urlencode
@@ -21,6 +21,7 @@ USER_AGENT = f"DiscordBot (https://github.com/MattFor/discord-profile-studio, {_
 TIMEOUT = 15.0
 IDENTITY_SCOPE = "sdk.social_layer_presence"
 NOT_AUTHORIZED = 50025
+UNSENDABLE = "the bot token has a character that tokens never contain, copy it again"
 
 
 def token_account(application_id: str) -> str:
@@ -104,6 +105,12 @@ class WidgetApi:
         payload: object = None,
         hints: Mapping[int, str] | None = None,
     ) -> object:
+        # Checked here because httpx puts the whole header, token included, in its own errors
+        header = self._headers["Authorization"]
+
+        if not (header.isascii() and header.isprintable()):
+            raise WidgetError(UNSENDABLE)
+
         try:
             response = httpx.request(
                 method,
@@ -115,8 +122,11 @@ class WidgetApi:
         except httpx.HTTPError as e:
             msg = f"could not reach Discord: {scrub(str(e))}"
             raise WidgetError(msg) from e
+        except httpx.InvalidURL as e:
+            msg = f"could not build the Discord address, check the application ID: {e}"
+            raise WidgetError(msg) from e
 
-        if response.is_error:
+        if not response.is_success:
             raise WidgetError(_explain(response, hints or {}))
 
         if not response.content:
@@ -129,24 +139,53 @@ class WidgetApi:
             raise WidgetError(msg) from e
 
 
-def push_all(widgets: list[Widget], api_for: Callable[[str], WidgetApi]) -> None:
-    ready: list[tuple[Widget, WidgetApi, list[WidgetField]]] = []
-    issues: list[str] = []
+# A widget added offline has no name until Discord is asked
+def _label(widget: Widget) -> str:
+    return widget.name or f"Widget {widget.application_id}"
 
-    # Check every widget before sending any, so a favourite never goes out half applied
-    for widget in widgets:
-        api = api_for(widget.application_id)
-        wanted = api.config(widget.application_id).fields
 
-        issues += [f"{widget.name}: {problem}" for problem in problems(widget.fields, wanted)]
-        ready.append((widget, api, [field for field in widget.fields if field.name in wanted]))
+def check_ready(layouts: Iterable[tuple[Widget, Spec]]) -> None:
+    issues = [
+        f"{_label(widget)}: {problem}"
+        for widget, wanted in layouts
+        for problem in problems(widget.fields, wanted)
+    ]
 
     if issues:
         msg = "not pushed, fix these first:\n" + "\n".join(issues)
         raise WidgetError(msg)
 
-    for widget, api, fields in ready:
-        api.push(widget.application_id, api.application().owner_id, fields)
+
+def push_all(widgets: list[Widget], api_for: Callable[[str], WidgetApi]) -> None:
+    ready: list[tuple[Widget, WidgetApi, str, list[WidgetField]]] = []
+    layouts: list[tuple[Widget, Spec]] = []
+
+    # Check every widget and fetch its owner before sending any, so a favourite is not half applied
+    for widget in widgets:
+        api = api_for(widget.application_id)
+        wanted = api.config(widget.application_id).fields
+        owner_id = api.application().owner_id
+
+        layouts.append((widget, wanted))
+        ready.append(
+            (widget, api, owner_id, [field for field in widget.fields if field.name in wanted])
+        )
+
+    check_ready(layouts)
+
+    pushed: list[str] = []
+
+    for widget, api, owner_id, fields in ready:
+        try:
+            api.push(widget.application_id, owner_id, fields)
+        except WidgetError as e:
+            if not pushed:
+                raise
+
+            msg = f"{_label(widget)}: {e}\nalready pushed: {', '.join(pushed)}"
+            raise WidgetError(msg) from e
+
+        pushed.append(_label(widget))
 
 
 def _explain(response: httpx.Response, hints: Mapping[int, str]) -> str:

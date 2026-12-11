@@ -1,7 +1,10 @@
+import sys
 import threading
 import time
+import types
+from collections.abc import Callable
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import pytest
 
@@ -328,3 +331,202 @@ def test_on_activate_updates_a_running_icon(icon: TrayIcon, backend: FakeBackend
     icon.on_activate(lambda: None)
 
     assert labels(updates(backend)[-1].menu) == (APP_NAME, "Show", "Quit")
+
+
+def test_stop_before_worker_enters_backend_skips_run_and_allows_restart(
+    menu: TrayMenu, backend: FakeBackend
+) -> None:
+    gate = threading.Event()
+    original = TrayIcon._run  # pyright: ignore[reportPrivateUsage]
+
+    class DelayedIcon(TrayIcon):
+        def _run(self, backend: TrayBackend, generation: int) -> None:
+            gate.wait(timeout=WAIT)
+            original(self, backend, generation)
+
+    tray = DelayedIcon(menu, backend)
+    tray.start()
+    stopper = threading.Thread(target=tray.stop)
+    stopper.start()
+    time.sleep(0.05)
+    gate.set()
+    stopper.join(timeout=WAIT)
+
+    assert not stopper.is_alive()
+    assert tray.running is False
+    assert backend.calls == []
+
+    launch(tray, backend)
+    tray.stop()
+    assert kinds(backend) == ["run", "stop"]
+
+
+def test_pystray_backend_stop_racing_startup_never_leaves_an_icon_running(
+    menu: TrayMenu, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup_ready = threading.Event()
+    allow_setup = threading.Event()
+    stopped = threading.Event()
+
+    class FakeMenu:
+        SEPARATOR = object()
+
+        def __init__(self, *_items: object) -> None:
+            pass
+
+    class FakeMenuItem:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+    class FakePystrayIcon:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            self.visible = False
+
+        def run(self, setup: Callable[[Any], None] | None = None) -> None:
+            setup_ready.set()
+            allow_setup.wait(timeout=WAIT)
+            if setup is not None:
+                setup(self)
+            stopped.wait(timeout=WAIT)
+
+        def stop(self) -> None:
+            stopped.set()
+
+    fake_pystray: Any = types.ModuleType("pystray")
+    fake_pystray.Icon = FakePystrayIcon
+    fake_pystray.Menu = FakeMenu
+    fake_pystray.MenuItem = FakeMenuItem
+    monkeypatch.setitem(sys.modules, "pystray", fake_pystray)
+    monkeypatch.delitem(sys.modules, "discord_profile_studio.tray.backends._pystray", raising=False)
+
+    from discord_profile_studio.tray.backends._pystray import PystrayBackend  # noqa: PLC0415
+
+    class TestPystray(PystrayBackend):
+        name = "test"
+
+        def available(self) -> bool:
+            return True
+
+    backend = TestPystray()
+    tray = TrayIcon(menu, backend)
+
+    tray.start()
+    assert setup_ready.wait(timeout=WAIT)
+    stopper = threading.Thread(target=tray.stop)
+    stopper.start()
+    time.sleep(0.05)
+    allow_setup.set()
+    stopper.join(timeout=WAIT)
+
+    assert not stopper.is_alive()
+    assert stopped.is_set()
+    assert tray.running is False
+
+
+def test_start_waits_for_a_concurrent_stop_to_finish_before_restarting(menu: TrayMenu) -> None:
+    first_started = threading.Event()
+    stopping = threading.Event()
+    finish_stop = threading.Event()
+    second_started = threading.Event()
+    second_stop = threading.Event()
+    active_runs = 0
+    max_concurrent = 0
+    runs = 0
+
+    class SlowStopBackend(TrayBackend):
+        name = "slow"
+
+        def available(self) -> bool:
+            return True
+
+        def run(self, menu: TrayMenu, icon_path: Path, tooltip: str) -> None:
+            del menu, icon_path, tooltip
+            nonlocal active_runs, max_concurrent, runs
+            active_runs += 1
+            max_concurrent = max(max_concurrent, active_runs)
+            runs += 1
+            if runs == 1:
+                first_started.set()
+                stopping.wait(timeout=WAIT)
+                finish_stop.wait(timeout=WAIT)
+            else:
+                second_started.set()
+                second_stop.wait(timeout=WAIT)
+            active_runs -= 1
+
+        def update(self, menu: TrayMenu, icon_path: Path, tooltip: str) -> None:
+            del menu, icon_path, tooltip
+
+        def stop(self) -> None:
+            if runs <= 1:
+                stopping.set()
+            else:
+                second_stop.set()
+
+    tray = TrayIcon(menu, SlowStopBackend())
+    tray.start()
+    assert first_started.wait(timeout=WAIT)
+    stopper = threading.Thread(target=tray.stop)
+    stopper.start()
+    assert stopping.wait(timeout=WAIT)
+
+    restarter = threading.Thread(target=tray.start)
+    restarter.start()
+    time.sleep(0.05)
+    assert not second_started.is_set()
+
+    finish_stop.set()
+    stopper.join(timeout=WAIT)
+    restarter.join(timeout=WAIT)
+    assert second_started.wait(timeout=WAIT)
+    assert max_concurrent == 1
+    tray.stop()
+
+
+def test_start_refuses_to_overlap_after_a_timed_out_stop(
+    menu: TrayMenu, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started = threading.Event()
+    release = threading.Event()
+    runs = 0
+
+    class StuckBackend(TrayBackend):
+        name = "stuck"
+
+        def available(self) -> bool:
+            return True
+
+        def run(self, menu: TrayMenu, icon_path: Path, tooltip: str) -> None:
+            del menu, icon_path, tooltip
+            nonlocal runs
+            runs += 1
+            started.set()
+            release.wait(timeout=WAIT)
+
+        def update(self, menu: TrayMenu, icon_path: Path, tooltip: str) -> None:
+            del menu, icon_path, tooltip
+
+        def stop(self) -> None:
+            pass
+
+    monkeypatch.setattr("discord_profile_studio.tray.icon.STOP_TIMEOUT", 0.05)
+    tray = TrayIcon(menu, StuckBackend())
+    tray.start()
+    assert started.wait(timeout=WAIT)
+
+    tray.stop()
+    tray.start()
+    assert runs == 1
+    assert tray.running is False
+
+    release.set()
+    deadline = time.monotonic() + WAIT
+    while tray._thread is not None and tray._thread.is_alive() and time.monotonic() < deadline:  # pyright: ignore[reportPrivateUsage]
+        time.sleep(POLL)
+
+    started.clear()
+    tray.start()
+    assert started.wait(timeout=WAIT)
+    assert runs == 2
+    release.set()
+    tray.stop()

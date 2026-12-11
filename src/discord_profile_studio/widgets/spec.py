@@ -3,6 +3,7 @@ import reprlib
 from collections.abc import Iterable, Iterator
 from contextlib import suppress
 from typing import Any, NoReturn, cast
+from urllib.parse import urlsplit
 
 from discord_profile_studio.core.exceptions import WidgetError
 from discord_profile_studio.models.widget import FieldType, WidgetField
@@ -41,13 +42,10 @@ def spec(config: object) -> Spec:
 
 
 def fit(fields: list[WidgetField], wanted: Spec) -> list[WidgetField]:
-    # Later entries win, so a sample listed after stored values overrides them
-    known = {field.name: field for field in fields}
+    # Later entries of the right type win, so a sample listed after stored values overrides them
+    known = {field.name: field for field in fields if wanted.get(field.name) is field.kind}
 
-    return [
-        known[name] if name in known and known[name].kind is kind else WidgetField(name, kind)
-        for name, kind in wanted.items()
-    ]
+    return [known.get(name) or WidgetField(name, kind) for name, kind in wanted.items()]
 
 
 def problems(fields: list[WidgetField], wanted: Spec) -> list[str]:
@@ -61,14 +59,37 @@ def problems(fields: list[WidgetField], wanted: Spec) -> list[str]:
             found.append(f"{name}: missing, the widget shows {_word(kind)} here")
         elif field.kind is not kind:
             found.append(f"{name}: the widget shows {_word(kind)}, this is {_word(field.kind)}")
-        elif not field.value.strip():
-            found.append(f"{name}: no value yet")
-        elif kind is FieldType.NUMBER and number(field.value) is None:
-            found.append(f"{name}: expected a number, got {field.value!r}")
-        elif kind is FieldType.IMAGE and not field.value.strip().startswith(IMAGE_SCHEMES):
-            found.append(f"{name}: expected an image URL, got {field.value!r}")
+        elif (issue := problem(kind, field.value)) is not None:
+            got = f", got {field.value!r}" if field.value.strip() else ""
+            found.append(f"{name}: {issue}{got}")
 
     return found
+
+
+# What is wrong with one value, the same words the CLI prints after the field name
+def problem(kind: FieldType, value: str) -> str | None:
+    if not value.strip():
+        return "no value yet"
+
+    if kind is FieldType.NUMBER and number(value) is None:
+        return "expected a number"
+
+    if kind is FieldType.IMAGE and not image_url(value):
+        return "expected an image URL"
+
+    return None
+
+
+def image_url(value: str) -> bool:
+    url = value.strip()
+
+    # Half-typed values like "https://[" make urlsplit raise
+    try:
+        host = urlsplit(url).hostname
+    except ValueError:
+        return False
+
+    return url.startswith(IMAGE_SCHEMES) and bool(host)
 
 
 def number(text: str) -> int | float | None:

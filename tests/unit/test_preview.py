@@ -1,0 +1,847 @@
+import gc
+import io
+import threading
+import time
+import tkinter as tk
+from collections.abc import Iterator
+from pathlib import Path
+from tkinter import font as tkfont
+
+import pytest
+from PIL import EpsImagePlugin, Image
+from pytest_mock import MockerFixture
+
+from discord_profile_studio.gui.preview import images as images_module, panel as panel_module
+from discord_profile_studio.gui.preview.images import ImageStore
+from discord_profile_studio.gui.preview.panel import EMPTY, MARGIN, PreviewPanel
+from discord_profile_studio.gui.preview.renderer import ELLIPSIS
+from discord_profile_studio.gui.preview.widget_card import (
+    BODY,
+    ERROR,
+    FAILED,
+    LOADING,
+    MUTED,
+    PADDING,
+    RADIUS,
+    TEXT_LINES,
+    TILE,
+    TILE_HEIGHT,
+    WIDTH,
+    WidgetCard,
+    shown_number,
+)
+from discord_profile_studio.gui.sections import Section
+from discord_profile_studio.gui.state import AppState
+from discord_profile_studio.models import Favourite, FieldType, Widget, WidgetField
+from tests.conftest import FakeWeb
+
+pytestmark = [pytest.mark.gui, pytest.mark.usefixtures("web")]
+
+URL = "https://cdn.example.com/a.png"
+LONG = " ".join(["lorem ipsum dolor sit amet"] * 20)
+
+STATS = Widget(
+    "1",
+    "Stats",
+    [
+        WidgetField("rank", FieldType.TEXT, "Gold"),
+        WidgetField("level", FieldType.NUMBER, "7"),
+        WidgetField("cover", FieldType.IMAGE, URL),
+    ],
+)
+ART = Widget("1", "Art", [WidgetField("cover", FieldType.IMAGE, URL)])
+
+
+@pytest.fixture(autouse=True)
+def cache(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(panel_module, "cache_dir", lambda: tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def collected() -> Iterator[None]:
+    gc.collect()
+    gc.disable()
+    yield
+    gc.enable()
+    gc.collect()
+
+
+@pytest.fixture(autouse=True)
+def quick(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(images_module, "DEBOUNCE_MS", 1)
+
+
+@pytest.fixture
+def canvas(root: tk.Tk) -> tk.Canvas:
+    return tk.Canvas(root)
+
+
+@pytest.fixture
+def changes() -> list[None]:
+    return []
+
+
+@pytest.fixture
+def images(root: tk.Tk, tmp_path: Path, changes: list[None]) -> ImageStore:
+    return ImageStore(tmp_path, root, lambda: changes.append(None))
+
+
+@pytest.fixture
+def panel(root: tk.Tk, state: AppState) -> PreviewPanel:
+    panel = PreviewPanel(root, state)
+    panel.build()
+    return panel
+
+
+def option(canvas: tk.Canvas, item: int, name: str) -> str:
+    return canvas.itemcget(item, name)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+
+
+def items_of(canvas: tk.Canvas, kind: str, tag: str = "all") -> list[int]:
+    return [
+        item
+        for item in canvas.find_withtag(tag)
+        if canvas.type(item) == kind  # pyright: ignore[reportUnnecessaryComparison]
+    ]
+
+
+def texts(canvas: tk.Canvas, tag: str = "all") -> list[str]:
+    return [option(canvas, item, "text") for item in items_of(canvas, "text", tag)]
+
+
+def fill_of(canvas: tk.Canvas, text: str) -> str:
+    return next(
+        option(canvas, item, "fill")
+        for item in items_of(canvas, "text")
+        if option(canvas, item, "text") == text
+    )
+
+
+def image_items(canvas: tk.Canvas) -> list[int]:
+    return items_of(canvas, "image")
+
+
+def png(width: int = 64, height: int = 64) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (width, height), "red").save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+def cached(images: ImageStore, data: bytes) -> Path:
+    path = images.cache.path_for(URL)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return path
+
+
+def settle(root: tk.Tk, images: ImageStore) -> None:
+    deadline = time.monotonic() + 5
+
+    while images.timer is not None or images.pending:
+        assert time.monotonic() < deadline, "the download never finished"
+        root.update()
+        time.sleep(0.01)
+
+
+def transparent(root: tk.Tk, image: object, x: int, y: int) -> bool:
+    return bool(root.tk.call(str(image), "transparency", "get", x, y))
+
+
+def colour(root: tk.Tk, image: object, x: int, y: int) -> tuple[int, int, int]:
+    red, green, blue = root.tk.call(str(image), "get", x, y)
+    return int(red), int(green), int(blue)
+
+
+def one(kind: FieldType, value: str, name: str = "value") -> Widget:
+    return Widget("1", "Stats", [WidgetField(name, kind, value)])
+
+
+def test_card_shows_the_app_name_and_every_field(canvas: tk.Canvas, images: ImageStore):
+    WidgetCard(canvas, images).draw(STATS, 0, 0)
+
+    assert texts(canvas) == [
+        "Stats",
+        "rank",
+        "Gold",
+        "level",
+        "7",
+        "cover",
+        "cdn.example.com",
+        LOADING,
+    ]
+
+
+def test_card_returns_the_height_it_covers(canvas: tk.Canvas, images: ImageStore):
+    card = WidgetCard(canvas, images)
+
+    height = card.draw(STATS, 10, 20)
+
+    left, top, right, bottom = canvas.bbox(card.tag)
+    assert (left, top, right, bottom) == pytest.approx((10, 20, 10 + WIDTH, 20 + height), abs=2)
+    assert height > WidgetCard(canvas, images).draw(Widget("2", "Clock"), 0, 0)
+
+
+def test_card_marks_missing_values_with_the_editors_words(canvas: tk.Canvas, images: ImageStore):
+    fields = [WidgetField("rank"), WidgetField("cover", FieldType.IMAGE)]
+
+    WidgetCard(canvas, images).draw(Widget("1", "", fields), 0, 0)
+
+    assert texts(canvas) == ["Widget (1)", "rank", "No value yet", "cover", "No value yet"]
+    assert [
+        option(canvas, item, "fill")
+        for item in items_of(canvas, "text")
+        if option(canvas, item, "text") == "No value yet"
+    ] == [ERROR, ERROR]
+    assert images.wanted == set()
+
+
+def test_card_shows_an_invalid_number_as_typed_and_marks_it(
+    canvas: tk.Canvas,
+    images: ImageStore,
+):
+    WidgetCard(canvas, images).draw(one(FieldType.NUMBER, "lots"), 0, 0)
+
+    assert texts(canvas) == ["Stats", "value", "lots", "Expected a number"]
+    assert fill_of(canvas, "Expected a number") == ERROR
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://[",
+        "https://example.com\N{FULLWIDTH COLON}443/a.png",
+        "a.png",
+        "https://",
+        "ftp://x.com/a.png",
+    ],
+)
+def test_card_marks_an_image_value_that_is_no_url(
+    canvas: tk.Canvas,
+    images: ImageStore,
+    value: str,
+):
+    card = WidgetCard(canvas, images)
+
+    card.draw(one(FieldType.IMAGE, value, "cover"), 0, 0)
+
+    assert texts(canvas) == ["Stats", "cover", value, "Expected an image URL"]
+    assert TILE not in [option(canvas, item, "fill") for item in canvas.find_withtag(card.tag)]
+    assert images.wanted == set()
+
+
+def test_card_draws_an_image_as_a_tile_naming_its_host(canvas: tk.Canvas, images: ImageStore):
+    card = WidgetCard(canvas, images)
+
+    card.draw(ART, 0, 0)
+
+    assert TILE in [option(canvas, item, "fill") for item in canvas.find_withtag(card.tag)]
+    assert fill_of(canvas, LOADING) == MUTED
+
+
+@pytest.mark.parametrize(
+    ("typed", "shown"),
+    [
+        ("7", "7"),
+        (" 007 ", "7"),
+        ("+5", "5"),
+        ("-12", "-12"),
+        ("-0", "0"),
+        ("7.50", "7.5"),
+        ("1e3", "1000"),
+        ("1_000", "1000"),
+        ("0.000001", "0.000001"),
+        ("0.0000001", "1e-7"),
+        ("1.5e21", "1.5e+21"),
+        ("12345678901234567890", "12345678901234567000"),
+    ],
+)
+def test_card_shows_a_number_the_way_discord_parses_it(
+    canvas: tk.Canvas,
+    images: ImageStore,
+    typed: str,
+    shown: str,
+):
+    WidgetCard(canvas, images).draw(one(FieldType.NUMBER, typed), 0, 0)
+
+    assert texts(canvas) == ["Stats", "value", shown]
+
+
+def test_shown_number_writes_javascript_doubles():
+    assert [shown_number(value) for value in (0.1 + 0.2, 1e20, 1e21, 2**53 + 1)] == [
+        "0.30000000000000004",
+        "100000000000000000000",
+        "1e+21",
+        "9007199254740992",
+    ]
+
+
+def test_a_long_text_wraps_and_ends_in_an_ellipsis(
+    root: tk.Tk,
+    canvas: tk.Canvas,
+    images: ImageStore,
+):
+    WidgetCard(canvas, images).draw(one(FieldType.TEXT, LONG), 0, 0)
+
+    lines = texts(canvas)[2].split("\n")
+    measure = tkfont.nametofont(BODY, root=root).measure
+    assert len(lines) == TEXT_LINES
+    assert lines[-1].endswith(ELLIPSIS)
+    assert all(measure(line) <= WIDTH - 2 * PADDING for line in lines)
+
+
+def test_a_long_word_breaks_inside_the_card(root: tk.Tk, canvas: tk.Canvas, images: ImageStore):
+    WidgetCard(canvas, images).draw(one(FieldType.TEXT, "x" * 500), 0, 0)
+
+    lines = texts(canvas)[2].split("\n")
+    measure = tkfont.nametofont(BODY, root=root).measure
+    assert len(lines) == TEXT_LINES
+    assert lines[-1].endswith(ELLIPSIS)
+    assert all(measure(line) <= WIDTH - 2 * PADDING for line in lines)
+
+
+def test_a_long_title_and_field_name_stay_on_one_line(canvas: tk.Canvas, images: ImageStore):
+    widget = Widget("1", "A very long application name " * 4, [WidgetField("key " * 40, value="x")])
+
+    WidgetCard(canvas, images).draw(widget, 0, 0)
+
+    title, name, _ = texts(canvas)
+    assert "\n" not in title + name
+    assert title.endswith(ELLIPSIS)
+    assert name.endswith(ELLIPSIS)
+
+
+def test_spaces_and_line_breaks_collapse_like_on_a_web_page(
+    canvas: tk.Canvas,
+    images: ImageStore,
+):
+    WidgetCard(canvas, images).draw(one(FieldType.TEXT, "  Gold \n  rank  "), 0, 0)
+
+    assert texts(canvas)[2] == "Gold rank"
+
+
+def test_clear_removes_only_its_own_items(canvas: tk.Canvas, images: ImageStore):
+    canvas.create_text(0, 0, text="presence")
+    first, second = WidgetCard(canvas, images), WidgetCard(canvas, images)
+    first.draw(Widget("1", "Stats"), 0, 0)
+    second.draw(Widget("2", "Clock"), 0, 100)
+
+    first.clear()
+
+    assert canvas.find_withtag(first.tag) == ()
+    assert texts(canvas) == ["presence", "Clock"]
+
+
+def test_panel_draws_the_current_widgets(panel: PreviewPanel):
+    assert texts(panel.canvas) == ["Stats", "level", "42"]
+
+
+def test_panel_redraws_on_every_notify(panel: PreviewPanel, state: AppState):
+    state.current.widgets[0].fields[0].value = "43"
+    state.current.widgets.append(Widget("2", "Clock"))
+
+    state.notify()
+
+    assert texts(panel.canvas) == ["Stats", "level", "43", "Clock"]
+
+
+def test_panel_reuses_its_cards_across_redraws(panel: PreviewPanel, state: AppState):
+    tags = [card.tag for card in panel.cards]
+    state.current.widgets.append(Widget("2", "Clock"))
+    state.notify()
+    state.current.widgets.pop()
+
+    state.notify()
+
+    assert [card.tag for card in panel.cards][:1] == tags
+    assert texts(panel.canvas) == ["Stats", "level", "42"]
+
+
+def test_typing_fast_never_leaves_items_behind(panel: PreviewPanel, state: AppState):
+    field = state.current.widgets[0].fields[0]
+    state.notify()
+    drawn = len(panel.canvas.find_all())
+
+    for value in ["4", "42", "421", "4210", "lots", "", "7"]:
+        field.value = value
+        state.notify()
+
+    field.value = "42"
+    state.notify()
+
+    assert len(panel.canvas.find_all()) == drawn
+
+
+def test_panel_says_when_a_favourite_has_no_widgets(panel: PreviewPanel, state: AppState):
+    state.current.widgets = []
+    state.notify()
+
+    assert texts(panel.canvas) == [EMPTY]
+
+    state.current.widgets = [Widget("2", "Clock")]
+    state.notify()
+
+    assert texts(panel.canvas) == ["Clock"]
+
+
+def test_panel_previews_the_hovered_favourite_until_the_hover_ends(
+    panel: PreviewPanel,
+    state: AppState,
+):
+    state.set_hovered(Favourite(widgets=[Widget("2", "Clock")]))
+
+    assert texts(panel.canvas) == ["Clock"]
+
+    state.set_hovered(None)
+
+    assert texts(panel.canvas) == ["Stats", "level", "42"]
+
+
+def test_panel_unsubscribes_when_destroyed(root: tk.Tk, state: AppState, mocker: MockerFixture):
+    panel = PreviewPanel(root, state)
+    refresh = mocker.spy(panel, "refresh")
+    panel.build()
+
+    panel.destroy()
+    state.notify()
+
+    assert refresh.call_count == 1
+
+
+def test_the_scroll_region_covers_every_card(
+    root: tk.Tk,
+    panel: PreviewPanel,
+    state: AppState,
+):
+    state.current.widgets = [STATS] * 6
+    state.notify()
+    root.update()
+
+    region = [int(float(value)) for value in str(panel.canvas.cget("scrollregion")).split()]
+    assert region[3] == panel.height
+    assert region[3] >= panel.canvas.bbox("all")[3] + MARGIN - 2
+
+
+def test_the_wheel_scrolls_a_long_preview(root: tk.Tk, panel: PreviewPanel, state: AppState):
+    panel.pack(fill="both", expand=True)
+    root.geometry("360x300")
+    root.deiconify()
+    state.current.widgets = [STATS] * 6
+    state.notify()
+    root.update()
+
+    panel.canvas.event_generate("<MouseWheel>", delta=-120, x=10, y=10)
+    panel.canvas.event_generate("<MouseWheel>", delta=-120, x=10, y=10)
+    down = panel.canvas.yview()[0]
+    panel.canvas.event_generate("<MouseWheel>", delta=120, x=10, y=10)
+
+    assert down > 0
+    assert 0 < panel.canvas.yview()[0] < down
+
+    if str(panel.tk.call("tk", "windowingsystem")) == "x11":
+        before = panel.canvas.yview()[0]
+        panel.canvas.event_generate("<Button-5>", x=10, y=10)
+        further = panel.canvas.yview()[0]
+        panel.canvas.event_generate("<Button-4>", x=10, y=10)
+
+        assert further > before
+        assert panel.canvas.yview()[0] < further
+
+
+def test_the_wheel_leaves_a_short_preview_alone(root: tk.Tk, panel: PreviewPanel):
+    panel.pack(fill="both", expand=True)
+    root.geometry("360x600")
+    root.deiconify()
+    root.update()
+
+    panel.canvas.event_generate("<MouseWheel>", delta=-120, x=10, y=10)
+    if str(panel.tk.call("tk", "windowingsystem")) == "x11":
+        panel.canvas.event_generate("<Button-5>", x=10, y=10)
+
+    assert panel.canvas.yview()[0] == 0
+
+
+def test_the_scrollbar_shows_only_while_there_is_more_to_see(
+    root: tk.Tk,
+    panel: PreviewPanel,
+    state: AppState,
+):
+    panel.pack(fill="both", expand=True)
+    root.geometry("360x300")
+    root.deiconify()
+    root.update()
+    short = panel.scrollbar.cget("style")
+    state.current.widgets = [STATS] * 6
+    state.notify()
+    root.update()
+
+    assert (short, panel.scrollbar.cget("style")) == (
+        "Idle.Vertical.TScrollbar",
+        "Vertical.TScrollbar",
+    )
+
+
+@pytest.mark.parametrize("section", list(Section))
+def test_show_scrolls_to_the_part_the_open_tab_edits(
+    root: tk.Tk,
+    panel: PreviewPanel,
+    state: AppState,
+    section: Section,
+):
+    panel.pack(fill="both", expand=True)
+    root.geometry("360x300")
+    root.deiconify()
+    state.current.widgets = [STATS] * 6
+    state.notify()
+    root.update()
+    panel.canvas.yview_moveto(1)
+
+    panel.show(section)
+
+    assert panel.section is section
+    assert panel.canvas.yview()[0] == 0
+
+
+def test_cards_stay_centred_when_the_pane_is_wider(root: tk.Tk, panel: PreviewPanel):
+    panel.pack(fill="both", expand=True)
+    root.geometry("700x400")
+    root.deiconify()
+    root.update()
+
+    left, _, right, _ = panel.canvas.bbox(panel.cards[0].tag)
+
+    assert abs(left - (panel.canvas.winfo_width() - right)) <= 2
+
+
+def test_card_draws_the_image_once_it_has_downloaded(
+    root: tk.Tk,
+    canvas: tk.Canvas,
+    images: ImageStore,
+    web: FakeWeb,
+):
+    web.routes[URL] = png()
+    card = WidgetCard(canvas, images)
+    card.draw(ART, 0, 0)
+    tile = texts(canvas)
+
+    settle(root, images)
+    card.clear()
+    card.draw(ART, 0, 0)
+
+    assert tile == ["Art", "cover", "cdn.example.com", LOADING]
+    assert texts(canvas) == ["Art", "cover"]
+    assert len(image_items(canvas)) == 1
+
+
+def test_a_failed_download_says_so_and_waits_before_trying_again(
+    root: tk.Tk,
+    canvas: tk.Canvas,
+    images: ImageStore,
+    web: FakeWeb,
+    changes: list[None],
+):
+    card = WidgetCard(canvas, images)
+    card.draw(ART, 0, 0)
+
+    settle(root, images)
+    card.clear()
+    card.draw(ART, 0, 0)
+    settle(root, images)
+
+    assert texts(canvas) == ["Art", "cover", "cdn.example.com", FAILED]
+    assert image_items(canvas) == []
+    assert web.calls == [URL]
+    assert changes == [None]
+
+
+def test_a_failed_image_is_tried_again_after_a_while(
+    root: tk.Tk,
+    canvas: tk.Canvas,
+    images: ImageStore,
+    web: FakeWeb,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    card = WidgetCard(canvas, images)
+    card.draw(ART, 0, 0)
+    settle(root, images)
+    monkeypatch.setattr(images_module, "RETRY_S", 0)
+    web.routes[URL] = png()
+
+    card.clear()
+    card.draw(ART, 0, 0)
+    settle(root, images)
+    card.clear()
+    card.draw(ART, 0, 0)
+
+    assert web.calls == [URL, URL]
+    assert len(image_items(canvas)) == 1
+
+
+def test_a_load_that_never_ends_is_given_up(
+    root: tk.Tk,
+    images: ImageStore,
+    changes: list[None],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    release = threading.Event()
+
+    def hang(*_: object) -> Image.Image:
+        release.wait(5)
+        return Image.new("RGBA", (48, 48))
+
+    monkeypatch.setattr(images_module, "_rounded", hang)
+    monkeypatch.setattr(images_module, "GIVE_UP_S", 0.1)
+
+    images.rounded(URL, 48, 8)
+    settle(root, images)
+    release.set()
+    time.sleep(0.05)
+    root.update()
+    time.sleep(0.1)
+    root.update()
+
+    assert images.has_failed(URL, 48, 8)
+    assert images.rounded(URL, 48, 8) is None
+    assert changes == [None]
+
+
+def test_typing_a_url_downloads_nothing_invalid_or_unchanged(
+    root: tk.Tk,
+    canvas: tk.Canvas,
+    images: ImageStore,
+    web: FakeWeb,
+):
+    card = WidgetCard(canvas, images)
+
+    for value in ["h", "https://", "https://[", "cdn.example.com/a.png", URL, URL, f" {URL} "]:
+        card.clear()
+        card.draw(Widget("1", "Art", [WidgetField("cover", FieldType.IMAGE, value)]), 0, 0)
+
+    settle(root, images)
+
+    assert web.calls == [URL]
+
+
+def test_typing_a_url_fetches_only_where_the_typing_stops(
+    root: tk.Tk,
+    panel: PreviewPanel,
+    state: AppState,
+    web: FakeWeb,
+):
+    typed = f"{URL}?size=1024"
+    field = WidgetField("cover", FieldType.IMAGE)
+    state.current.widgets = [Widget("1", "Art", [field])]
+
+    for end in range(len("https://c"), len(typed) + 1):
+        field.value = typed[:end]
+        state.notify()
+
+    settle(root, panel.images)
+
+    assert web.calls == [typed]
+
+
+def test_downloads_and_decoding_never_run_on_the_tk_thread(
+    root: tk.Tk,
+    canvas: tk.Canvas,
+    images: ImageStore,
+    web: FakeWeb,
+    mocker: MockerFixture,
+):
+    web.routes[URL] = png()
+    decoders: list[threading.Thread] = []
+    real_open = Image.open
+
+    def recording_open(path: Path, formats: tuple[str, ...]) -> Image.Image:
+        decoders.append(threading.current_thread())
+        return real_open(path, formats=formats)
+
+    mocker.patch.object(Image, "open", recording_open)
+
+    WidgetCard(canvas, images).draw(ART, 0, 0)
+    settle(root, images)
+
+    assert web.threads
+    assert decoders
+    assert threading.main_thread() not in web.threads + decoders
+
+
+def test_panel_redraws_when_an_image_arrives(
+    root: tk.Tk,
+    panel: PreviewPanel,
+    state: AppState,
+    web: FakeWeb,
+):
+    web.routes[URL] = png()
+    state.current.widgets = [ART]
+    state.notify()
+
+    settle(root, panel.images)
+
+    assert len(image_items(panel.canvas)) == 1
+
+
+def test_panel_redraws_when_an_image_fails(root: tk.Tk, panel: PreviewPanel, state: AppState):
+    state.current.widgets = [ART]
+    state.notify()
+
+    settle(root, panel.images)
+
+    assert FAILED in texts(panel.canvas)
+
+
+def test_hovering_away_and_back_keeps_the_loaded_images(
+    root: tk.Tk,
+    panel: PreviewPanel,
+    state: AppState,
+    web: FakeWeb,
+):
+    web.routes[URL] = png()
+    state.current.widgets = [Widget("1", "Art", [WidgetField("cover", FieldType.IMAGE, URL)])]
+    state.notify()
+    settle(root, panel.images)
+
+    state.set_hovered(Favourite(name="Other"))
+    state.set_hovered(None)
+
+    assert list(panel.images.images) == [(URL, TILE_HEIGHT, RADIUS)]
+    assert len(image_items(panel.canvas)) == 1
+
+
+def test_the_panel_drops_the_oldest_images_past_the_cap(
+    root: tk.Tk,
+    panel: PreviewPanel,
+    state: AppState,
+    web: FakeWeb,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(images_module, "KEEP", 1)
+    web.routes[URL] = png()
+    web.routes[f"{URL}?v=2"] = png()
+    field = WidgetField("cover", FieldType.IMAGE, URL)
+    state.current.widgets = [Widget("1", "Art", [field])]
+    state.notify()
+    settle(root, panel.images)
+
+    field.value = f"{URL}?v=2"
+    state.notify()
+    settle(root, panel.images)
+
+    assert list(panel.images.images) == [(f"{URL}?v=2", TILE_HEIGHT, RADIUS)]
+
+
+def test_closing_stops_every_timer_and_frees_the_images(
+    root: tk.Tk,
+    panel: PreviewPanel,
+    state: AppState,
+    web: FakeWeb,
+):
+    web.routes[URL] = png()
+    field = WidgetField("cover", FieldType.IMAGE, URL)
+    state.current.widgets = [Widget("1", "Art", [field])]
+    state.notify()
+    settle(root, panel.images)
+    field.value = f"{URL}?2"
+    state.notify()
+    images = panel.images
+
+    panel.destroy()
+    images.rounded(f"{URL}?3", TILE_HEIGHT, RADIUS)
+
+    assert (images.timer, images.poller) == (None, None)
+    assert images.images == {}
+    assert images.closed
+
+
+def test_rounded_reads_the_cache_and_reuses_each_size(
+    root: tk.Tk,
+    images: ImageStore,
+    web: FakeWeb,
+):
+    cached(images, png(80, 40))
+
+    assert images.rounded(URL, 48, 8) is None
+    assert images.rounded(URL, 32, 16) is None
+    settle(root, images)
+    image = images.rounded(URL, 48, 8)
+
+    assert image is not None
+    assert (image.width(), image.height()) == (48, 48)
+    assert images.rounded(URL, 48, 8) is image
+    assert images.rounded(URL, 32, 16) not in (None, image)
+    assert transparent(root, image, 0, 0)
+    assert not transparent(root, image, 24, 24)
+    assert web.calls == []
+
+
+def test_a_one_pixel_image_fills_the_tile(root: tk.Tk, images: ImageStore):
+    cached(images, png(1, 1))
+
+    images.rounded(URL, 48, 8)
+    settle(root, images)
+    image = images.rounded(URL, 48, 8)
+
+    assert image is not None
+    assert (image.width(), image.height()) == (48, 48)
+    assert colour(root, image, 24, 24) == (255, 0, 0)
+
+
+def test_a_photo_is_turned_the_way_its_exif_says(root: tk.Tk, images: ImageStore):
+    photo = Image.new("RGB", (40, 20), "blue")
+    photo.paste((255, 0, 0), (0, 0, 20, 20))
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    buffer = io.BytesIO()
+    photo.save(buffer, "JPEG", exif=exif.tobytes(), quality=95)
+    cached(images, buffer.getvalue())
+
+    images.rounded(URL, 48, 8)
+    settle(root, images)
+    image = images.rounded(URL, 48, 8)
+
+    assert image is not None
+    red, _, blue = colour(root, image, 40, 8)
+    assert red > blue
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"not an image",
+        png()[:40],
+        png(5, 5),
+        b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>',
+        b"<!doctype html><title>Sign in</title>",
+    ],
+    ids=["junk", "cut", "huge", "svg", "html"],
+)
+def test_a_broken_or_huge_image_falls_back_without_downloading_again(
+    root: tk.Tk,
+    images: ImageStore,
+    web: FakeWeb,
+    monkeypatch: pytest.MonkeyPatch,
+    data: bytes,
+):
+    monkeypatch.setattr(images_module, "MAX_PIXELS", 16)
+    path = cached(images, data)
+
+    assert images.rounded(URL, 48, 8) is None
+    settle(root, images)
+    assert images.rounded(URL, 48, 8) is None
+    assert images.has_failed(URL, 48, 8)
+    assert not path.exists()
+    assert web.calls == []
+
+
+def test_an_eps_file_is_refused_without_running_ghostscript(
+    root: tk.Tk,
+    images: ImageStore,
+    mocker: MockerFixture,
+):
+    ghostscript = mocker.patch.object(EpsImagePlugin, "Ghostscript")
+    cached(images, b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 10 10\nshowpage\n%%EOF\n")
+
+    images.rounded(URL, 48, 8)
+    settle(root, images)
+
+    assert images.rounded(URL, 48, 8) is None
+    ghostscript.assert_not_called()

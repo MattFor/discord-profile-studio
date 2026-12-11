@@ -1,0 +1,710 @@
+import gc
+import json
+import threading
+import time
+import tkinter as tk
+import webbrowser
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from tkinter import messagebox, simpledialog, ttk
+from typing import final
+from unittest.mock import MagicMock
+from urllib.parse import parse_qs, urlparse
+
+import httpx
+import keyring.core
+import pytest
+from keyring.backend import KeyringBackend
+from keyring.backends import fail
+from keyring.errors import PasswordDeleteError
+from pytest_mock import MockerFixture
+
+from discord_profile_studio.auth import encrypted_store, store as store_module
+from discord_profile_studio.auth.encrypted_store import EncryptedFileStore
+from discord_profile_studio.auth.keyring_store import INDEX_KEY, SERVICE, KeyringStore
+from discord_profile_studio.auth.oauth import REVOKE_URL, TOKEN_URL
+from discord_profile_studio.auth.token import Token, TokenKind
+from discord_profile_studio.core import config
+from discord_profile_studio.core.config import Settings
+from discord_profile_studio.core.exceptions import AuthError
+from discord_profile_studio.gui import tokens as tokens_module
+from discord_profile_studio.gui.editor.account_dialogs import SignInDialog, SignOutDialog
+from discord_profile_studio.gui.editor.panel import EditorPanel
+from discord_profile_studio.gui.editor.sections import account as account_module
+from discord_profile_studio.gui.editor.sections.account import LOCKED, AccountSection
+from discord_profile_studio.gui.sections import Section
+from discord_profile_studio.gui.state import AppState
+from discord_profile_studio.widgets.api import token_account
+from tests.conftest import WIDGET_APP
+
+pytestmark = pytest.mark.gui
+
+ACCESS = "aBcDeFgHiJkLmNoPqRsTuVwXyZ012345"
+OLD_ACCESS = "zYxWvUtSrQpOnMlKjIhGfEdCbA987654"
+BOT = "bot-secret-token-wxyz"
+CLIENT_ID = "123456789012345678"
+CLIENT_SECRET = "vErYs3cr3tCl13ntS3cr3t"
+CODE = "n0tAr3alC0de"
+PASSPHRASE = "correct horse battery staple"
+NOW = datetime.now(UTC)
+
+
+@final
+class MemoryKeyring(KeyringBackend):
+    priority = 1  # pyright: ignore[reportAssignmentType]
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.entries: dict[tuple[str, str], str] = {}
+
+    def get_password(self, service: str, username: str) -> str | None:
+        return self.entries.get((service, username))
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        self.entries[(service, username)] = password
+
+    def delete_password(self, service: str, username: str) -> None:
+        if (service, username) not in self.entries:
+            raise PasswordDeleteError(username)
+
+        del self.entries[(service, username)]
+
+
+@final
+class Poster:
+    def __init__(self, status: int = 200) -> None:
+        self.status = status
+        self.calls: list[tuple[str, dict[str, str]]] = []
+
+    def __call__(self, url: str, *, data: dict[str, str], **_: object) -> httpx.Response:
+        self.calls.append((url, data))
+        payload = {"access_token": ACCESS, "refresh_token": "r" * 30, "expires_in": 604800}
+        body = {"error": "invalid_grant"} if self.status >= 400 else payload | {"scope": "identify"}
+
+        return httpx.Response(self.status, json=body, request=httpx.Request("POST", url))
+
+
+@pytest.fixture(autouse=True)
+def tk_garbage() -> Iterator[None]:
+    gc.collect()
+    gc.disable()
+    yield
+    gc.enable()
+    gc.collect()
+
+
+@pytest.fixture(autouse=True)
+def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    monkeypatch.setattr(keyring.core, "_keyring_backend", fail.Keyring())
+    monkeypatch.setattr(store_module, "token_file", lambda: tmp_path / "tokens.enc")
+    monkeypatch.setattr(account_module, "token_file", lambda: tmp_path / "tokens.enc")
+    monkeypatch.setattr(config, "settings_file", lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(encrypted_store, "KDF_ITERATIONS", 1_000)
+
+    def offline(url: str, **_: object) -> httpx.Response:
+        msg = f"unexpected request to {url}"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(httpx, "post", offline)
+    browser = MagicMock(return_value=True)
+    monkeypatch.setattr(webbrowser, "open", browser)
+    return browser
+
+
+@pytest.fixture
+def vault(monkeypatch: pytest.MonkeyPatch) -> MemoryKeyring:
+    memory = MemoryKeyring()
+    monkeypatch.setattr(keyring.core, "_keyring_backend", memory)
+    return memory
+
+
+@pytest.fixture
+def keyring_store(vault: MemoryKeyring) -> KeyringStore:
+    assert vault is keyring.core.get_keyring()
+    store = KeyringStore()
+    store.set(
+        "main",
+        Token(TokenKind.OAUTH, ACCESS, "r" * 30, ["identify", "rpc"], NOW + timedelta(days=6)),
+    )
+    store.set(
+        "old", Token(TokenKind.OAUTH, OLD_ACCESS, "s" * 30, ["identify"], NOW - timedelta(days=2))
+    )
+    store.set(token_account(WIDGET_APP), Token(TokenKind.BOT, BOT))
+    return store
+
+
+@pytest.fixture
+def poster(monkeypatch: pytest.MonkeyPatch) -> Poster:
+    recorder = Poster()
+    monkeypatch.setattr(httpx, "post", recorder)
+    return recorder
+
+
+@pytest.fixture
+def section(root: tk.Tk, state: AppState) -> Iterator[AccountSection]:
+    section = AccountSection(root, state)
+    section.build()
+    yield section
+    settle(root, section)
+
+
+def wait(root: tk.Tk, condition: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 5
+
+    while not condition():
+        assert time.monotonic() < deadline, "the background call never finished"
+        root.update()
+        time.sleep(0.01)
+
+
+def settle(root: tk.Tk, section: AccountSection) -> None:
+    wait(root, lambda: section.refresh_button.instate(["!disabled"]))
+
+
+def loaded(root: tk.Tk, section: AccountSection) -> list[list[str]]:
+    section.refresh()
+    settle(root, section)
+    return rows(section)
+
+
+def rows(section: AccountSection) -> list[list[str]]:
+    return [
+        [str(value) for value in section.tree.item(item, "values")]
+        for item in section.tree.get_children()
+    ]
+
+
+def select(section: AccountSection, account: str) -> None:
+    section.tree.selection_set(account)
+    section.tree.event_generate("<<TreeviewSelect>>")
+    section.update()
+
+
+def dialog_of[T](section: AccountSection, kind: type[T]) -> T:
+    assert isinstance(section.dialog, kind)
+    return section.dialog
+
+
+def finished(root: tk.Tk, dialog: tk.Toplevel) -> None:
+    wait(root, lambda: not dialog.winfo_exists() or not getattr(dialog, "busy", False))
+
+
+def save_backend(name: str) -> None:
+    config.save(Settings(token_backend=name))
+
+
+def test_build_read_and_write_leave_the_store_alone(
+    root: tk.Tk, state: AppState, monkeypatch: pytest.MonkeyPatch
+):
+    touched: list[str] = []
+    monkeypatch.setattr(tokens_module, "open_store", lambda: touched.append("open"))
+    monkeypatch.setattr(account_module, "availability", lambda: touched.append("availability"))
+
+    section = AccountSection(root, state)
+    section.build()
+    section.read()
+    section.write()
+    root.update()
+
+    assert touched == []
+    assert state.dirty is False
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_lists_every_token_masked(root: tk.Tk, section: AccountSection):
+    listed = loaded(root, section)
+
+    assert [row[0] for row in listed] == ["main", "old", f"Stats ({WIDGET_APP})"]
+    assert [row[1] for row in listed] == ["oauth", "oauth", "widget bot"]
+    assert listed[0][2] == "identify rpc"
+    assert listed[0][4] == "********2345"
+    assert listed[2][3] == "never"
+    assert section.status.get() == "3 token(s) in the keyring backend"
+    assert all(secret not in str(listed) for secret in (ACCESS, OLD_ACCESS, BOT))
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_later_refreshes_reuse_the_opened_store(
+    root: tk.Tk, section: AccountSection, monkeypatch: pytest.MonkeyPatch
+):
+    opened: list[KeyringStore] = []
+
+    def counting() -> KeyringStore:
+        opened.append(KeyringStore())
+        return opened[-1]
+
+    monkeypatch.setattr(tokens_module, "open_store", counting)
+    loaded(root, section)
+    loaded(root, section)
+
+    assert len(opened) == 1
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_a_failed_load_says_why_and_opens_the_store_again_next_time(
+    root: tk.Tk, section: AccountSection, monkeypatch: pytest.MonkeyPatch
+):
+    def broken(_store: KeyringStore) -> list[str]:
+        msg = f"Could not read from the keyring: token={ACCESS}"
+        raise AuthError(msg)
+
+    loaded(root, section)
+    first = section.tokens.opened()
+    monkeypatch.setattr(KeyringStore, "accounts", broken)
+
+    assert loaded(root, section) == []
+    assert section.status.get().startswith("Could not read from the keyring")
+    assert ACCESS not in section.status.get()
+    assert section.tokens.opened() is not first
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_marks_an_expired_token(root: tk.Tk, section: AccountSection):
+    listed = loaded(root, section)
+
+    assert listed[1][3].endswith("(expired)")
+    assert "expired" not in listed[0][3]
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_a_widget_of_an_unknown_favourite_still_reads_as_its_application(
+    root: tk.Tk, section: AccountSection, state: AppState
+):
+    state.current.widgets = []
+
+    assert loaded(root, section)[2][0] == f"Widget ({WIDGET_APP})"
+
+
+@pytest.mark.parametrize(
+    ("extra", "hidden"),
+    [(400, []), (-10, ["scopes"]), (-120, ["scopes", "token"])],
+)
+def test_a_narrow_list_hides_the_least_useful_columns_first(
+    section: AccountSection, extra: int, hidden: list[str]
+):
+    widths = section.widths
+    width = sum(widths.values()) + extra
+
+    section.fit_columns(width)
+
+    shown = list(section.tree.cget("displaycolumns"))
+    assert [column for column in widths if column not in shown] == hidden
+    assert sum(int(section.tree.column(column, "width")) for column in shown) == max(
+        width, sum(widths[column] for column in shown)
+    )
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_shows_the_backend_in_use_and_the_available_ones(root: tk.Tk, section: AccountSection):
+    loaded(root, section)
+
+    assert section.backend.get() == "keyring"
+    assert section.backend_info.get().startswith(
+        "In use: keyring. Available: keyring, encrypted-file."
+    )
+
+
+def test_an_index_entry_without_a_token_is_skipped(
+    root: tk.Tk, section: AccountSection, vault: MemoryKeyring
+):
+    vault.entries[(SERVICE, INDEX_KEY)] = json.dumps(["ghost"])
+
+    assert loaded(root, section) == []
+    assert section.status.get() == "No accounts are stored in the keyring backend"
+
+
+def test_an_unreadable_token_is_listed_with_its_problem(
+    root: tk.Tk, section: AccountSection, keyring_store: KeyringStore, vault: MemoryKeyring
+):
+    assert keyring_store
+    vault.entries[(SERVICE, "main")] = "{broken"
+
+    listed = loaded(root, section)
+
+    assert listed[0][:4] == ["main", "", "", "unreadable"]
+    assert "could not be read" in section.status.get()
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_the_tab_loads_when_it_is_first_shown(root: tk.Tk, section: AccountSection):
+    root.deiconify()
+    section.pack()
+
+    wait(root, lambda: len(rows(section)) == 3)
+
+
+def test_an_empty_encrypted_store_asks_for_nothing(
+    root: tk.Tk, section: AccountSection, mocker: MockerFixture
+):
+    ask = mocker.patch.object(simpledialog, "askstring")
+
+    assert loaded(root, section) == []
+    assert ask.call_count == 0
+    assert section.status.get() == "No accounts are stored in the encrypted-file backend"
+
+
+def test_a_locked_store_stays_locked_until_asked_again(
+    root: tk.Tk, section: AccountSection, tmp_path: Path, mocker: MockerFixture
+):
+    EncryptedFileStore(tmp_path / "tokens.enc", PASSPHRASE).set("main", Token(access_token=ACCESS))
+    ask = mocker.patch.object(simpledialog, "askstring", return_value=None)
+    root.deiconify()
+    section.pack()
+    wait(root, lambda: section.status.get() == LOCKED)
+
+    section.pack_forget()
+    root.update()
+    section.pack()
+    root.update()
+    settle(root, section)
+
+    assert ask.call_count == 1
+    assert section.refresh_button.cget("text") == "Unlock..."
+    assert "(locked)" in section.backend_info.get()
+
+    ask.return_value = PASSPHRASE
+    section.refresh()
+    settle(root, section)
+
+    assert rows(section)[0][0] == "main"
+    assert section.refresh_button.cget("text") == "Refresh"
+
+
+def test_switching_the_backend_saves_it_and_reopens_the_store(
+    root: tk.Tk, section: AccountSection, vault: MemoryKeyring
+):
+    assert vault
+    loaded(root, section)
+    section.backend.set("encrypted-file")
+
+    section.use_backend()
+    settle(root, section)
+
+    assert config.load().token_backend == "encrypted-file"
+    assert isinstance(section.tokens.opened(), EncryptedFileStore)
+    assert section.status.get() == "The token backend is now encrypted-file"
+
+
+def test_an_unavailable_keyring_is_refused_like_the_cli(root: tk.Tk, section: AccountSection):
+    save_backend("encrypted-file")
+    section.backend.set("keyring")
+
+    section.use_backend()
+    root.update()
+
+    assert "keyring is not available" in section.status.get()
+    assert config.load().token_backend == "encrypted-file"
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_the_buttons_follow_the_selection(root: tk.Tk, section: AccountSection):
+    loaded(root, section)
+
+    select(section, "main")
+    assert section.sign_out_button.instate(["!disabled"])
+    assert section.remove_button.instate(["disabled"])
+
+    select(section, token_account(WIDGET_APP))
+    assert section.sign_out_button.instate(["disabled"])
+    assert section.remove_button.instate(["!disabled"])
+
+
+def open_sign_in(section: AccountSection) -> SignInDialog:
+    section.sign_in()
+    dialog = dialog_of(section, SignInDialog)
+    dialog.account.set("laptop")
+    dialog.client_id.set(CLIENT_ID)
+    dialog.client_secret.set(CLIENT_SECRET)
+    return dialog
+
+
+def test_sign_in_stores_the_exchanged_token(
+    root: tk.Tk,
+    section: AccountSection,
+    keyring_store: KeyringStore,
+    poster: Poster,
+    isolated: MagicMock,
+):
+    dialog = open_sign_in(section)
+
+    dialog.open_browser()
+    url = str(isolated.call_args.args[0])
+    query = parse_qs(urlparse(url).query)
+    assert query["client_id"] == [CLIENT_ID]
+    assert dialog.link.get() == url
+
+    dialog.answer.set(f"{dialog.redirect_uri.get()}?code={CODE}&state={query['state'][0]}")
+    dialog.submit()
+    finished(root, dialog)
+    settle(root, section)
+
+    assert not dialog.winfo_exists()
+    assert poster.calls[0][0] == TOKEN_URL
+    assert poster.calls[0][1]["code"] == CODE
+    assert keyring_store.get("laptop").access_token == ACCESS
+    assert section.status.get() == "Stored a token for 'laptop' in the keyring backend"
+    assert "laptop" in [row[0] for row in rows(section)]
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_sign_in_keeps_the_dialog_open_when_discord_refuses(
+    root: tk.Tk, section: AccountSection, poster: Poster
+):
+    poster.status = 400
+    dialog = open_sign_in(section)
+    dialog.open_browser()
+    dialog.answer.set(CODE)
+
+    dialog.submit()
+    finished(root, dialog)
+
+    assert dialog.winfo_exists()
+    assert dialog.status.get().startswith("Discord rejected the request: 400")
+    assert dialog.sign_in_button.instate(["!disabled"])
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "message"),
+    [
+        ("account", "", "Enter a name for the account"),
+        ("account", "widget:1", "kept for widget bot tokens"),
+        ("client_secret", "", "client secret"),
+        ("client_id", "999", "Open the sign-in page first"),
+        ("answer", f"http://127.0.0.1:6420/callback?code={CODE}&state=x", "state"),
+    ],
+)
+@pytest.mark.usefixtures("vault")
+def test_sign_in_checks_its_fields_before_calling_discord(
+    section: AccountSection, name: str, value: str, message: str
+):
+    dialog = open_sign_in(section)
+    dialog.open_browser()
+    dialog.answer.set(CODE)
+
+    variable: tk.StringVar = getattr(dialog, name)
+    variable.set(value)
+    dialog.submit()
+
+    assert message in dialog.status.get()
+    assert not dialog.busy
+
+
+@pytest.mark.usefixtures("vault")
+def test_sign_in_never_shows_the_secret_or_the_code(section: AccountSection):
+    dialog = open_sign_in(section)
+
+    shown = [
+        child
+        for child in dialog.winfo_children()[0].winfo_children()
+        if isinstance(child, ttk.Entry) and child.cget("show") == "*"
+    ]
+
+    assert len(shown) == 2
+
+
+def test_a_cancelled_passphrase_opens_no_sign_in_dialog(
+    section: AccountSection, tmp_path: Path, mocker: MockerFixture
+):
+    EncryptedFileStore(tmp_path / "tokens.enc", PASSPHRASE).set("main", Token(access_token=ACCESS))
+    mocker.patch.object(simpledialog, "askstring", return_value=None)
+
+    section.sign_in()
+
+    assert section.dialog is None
+    assert section.status.get() == LOCKED
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_a_busy_dialog_cannot_be_closed(
+    root: tk.Tk, section: AccountSection, poster: Poster, monkeypatch: pytest.MonkeyPatch
+):
+    gate = threading.Event()
+
+    def slow(url: str, *, data: dict[str, str], **_: object) -> httpx.Response:
+        gate.wait(5)
+        return poster(url, data=data)
+
+    monkeypatch.setattr(httpx, "post", slow)
+    dialog = open_sign_in(section)
+    dialog.open_browser()
+    dialog.answer.set(CODE)
+    dialog.submit()
+
+    dialog.cancel()
+    root.update()
+    assert dialog.winfo_exists()
+
+    gate.set()
+    finished(root, dialog)
+    assert not dialog.winfo_exists()
+
+
+@pytest.mark.usefixtures("vault")
+def test_a_second_sign_in_raises_the_open_dialog(section: AccountSection):
+    section.sign_in()
+    first = section.dialog
+
+    section.sign_in()
+
+    assert section.dialog is first
+
+
+def test_sign_out_removes_the_token(
+    root: tk.Tk, section: AccountSection, keyring_store: KeyringStore
+):
+    loaded(root, section)
+    select(section, "main")
+
+    section.sign_out()
+    dialog = dialog_of(section, SignOutDialog)
+    dialog.submit()
+    finished(root, dialog)
+    settle(root, section)
+
+    assert "main" not in keyring_store.accounts()
+    assert section.status.get() == "Removed the token for 'main' from the keyring backend"
+
+
+def test_sign_out_can_revoke_first(
+    root: tk.Tk, section: AccountSection, keyring_store: KeyringStore, poster: Poster
+):
+    loaded(root, section)
+    select(section, "main")
+    section.sign_out()
+    dialog = dialog_of(section, SignOutDialog)
+    dialog.revoke.set(True)
+    dialog.client_id.set(CLIENT_ID)
+    dialog.client_secret.set(CLIENT_SECRET)
+
+    dialog.submit()
+    finished(root, dialog)
+
+    assert poster.calls == [
+        (
+            REVOKE_URL,
+            {
+                "token": ACCESS,
+                "token_type_hint": "access_token",
+                "client_id": CLIENT_ID,
+                "client_secret": CLIENT_SECRET,
+            },
+        )
+    ]
+    assert "main" not in keyring_store.accounts()
+
+
+def test_a_failed_revoke_keeps_the_token(
+    root: tk.Tk, section: AccountSection, keyring_store: KeyringStore, poster: Poster
+):
+    poster.status = 400
+    loaded(root, section)
+    select(section, "main")
+    section.sign_out()
+    dialog = dialog_of(section, SignOutDialog)
+    dialog.revoke.set(True)
+    dialog.client_id.set(CLIENT_ID)
+    dialog.client_secret.set(CLIENT_SECRET)
+
+    dialog.submit()
+    finished(root, dialog)
+
+    assert dialog.winfo_exists()
+    assert "Discord rejected the request" in dialog.status.get()
+    assert "main" in keyring_store.accounts()
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_revoking_needs_the_client_credentials(root: tk.Tk, section: AccountSection):
+    loaded(root, section)
+    select(section, "main")
+    section.sign_out()
+    dialog = dialog_of(section, SignOutDialog)
+    dialog.revoke.set(True)
+
+    dialog.submit()
+
+    assert "client ID and secret" in dialog.status.get()
+
+
+@pytest.mark.parametrize("record", ['{"kind": "bot", "access_token": "x"}', "{broken"])
+def test_a_token_without_oauth_signs_out_after_a_yes(
+    root: tk.Tk,
+    section: AccountSection,
+    vault: MemoryKeyring,
+    mocker: MockerFixture,
+    record: str,
+):
+    KeyringStore().set("legacy", Token(access_token=ACCESS))
+    vault.entries[(SERVICE, "legacy")] = record
+    asked = mocker.patch.object(messagebox, "askyesno", return_value=True)
+    loaded(root, section)
+    select(section, "legacy")
+
+    section.sign_out()
+    settle(root, section)
+
+    assert asked.call_count == 1
+    assert section.dialog is None
+    assert KeyringStore().accounts() == []
+
+
+def test_remove_drops_a_widget_bot_token(
+    root: tk.Tk, section: AccountSection, keyring_store: KeyringStore, mocker: MockerFixture
+):
+    mocker.patch.object(messagebox, "askyesno", return_value=True)
+    loaded(root, section)
+    select(section, token_account(WIDGET_APP))
+
+    section.remove()
+    settle(root, section)
+
+    assert token_account(WIDGET_APP) not in keyring_store.accounts()
+    assert section.status.get() == f"Removed the bot token of Stats ({WIDGET_APP})"
+
+
+def test_remove_can_be_called_off(
+    root: tk.Tk, section: AccountSection, keyring_store: KeyringStore, mocker: MockerFixture
+):
+    mocker.patch.object(messagebox, "askyesno", return_value=False)
+    loaded(root, section)
+    select(section, token_account(WIDGET_APP))
+
+    section.remove()
+    root.update()
+
+    assert token_account(WIDGET_APP) in keyring_store.accounts()
+
+
+@pytest.mark.usefixtures("keyring_store")
+@pytest.mark.parametrize("account", ["legacy", token_account(WIDGET_APP)])
+def test_every_question_is_held_open_by_the_guard(
+    root: tk.Tk, state: AppState, mocker: MockerFixture, account: str
+):
+    KeyringStore().set("legacy", Token(TokenKind.BOT, ACCESS))
+    guard = MagicMock()
+    seen: list[tuple[int, int]] = []
+
+    def answer(*_: object, **__: object) -> bool:
+        context = guard.return_value
+        seen.append((context.__enter__.call_count, context.__exit__.call_count))
+        return False
+
+    mocker.patch.object(messagebox, "askyesno", side_effect=answer)
+    section = AccountSection(root, state, guard=guard)
+    section.build()
+    loaded(root, section)
+    select(section, account)
+
+    (section.sign_out if account == "legacy" else section.remove)()
+
+    assert seen == [(1, 0)]
+    assert guard.return_value.__exit__.call_count == 1
+
+
+def test_the_editor_lists_the_account_tab_after_widgets(root: tk.Tk, state: AppState):
+    panel = EditorPanel(root, state)
+    panel.build()
+
+    assert list(panel.sections) == [Section.WIDGETS, Section.ACCOUNT]
+    assert panel.sections[Section.ACCOUNT].tokens is panel.tokens

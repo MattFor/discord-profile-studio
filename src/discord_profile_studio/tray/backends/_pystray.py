@@ -1,3 +1,4 @@
+import threading
 from abc import ABC
 from collections.abc import Callable
 from pathlib import Path
@@ -79,21 +80,41 @@ def _placeholder() -> Image.Image:
 
 class PystrayBackend(TrayBackend, ABC):
     def __init__(self) -> None:
+        self._lock = threading.Lock()
         self._icon: Any = None
+        self._stopped = False
 
     def run(self, menu: TrayMenu, icon_path: Path, tooltip: str) -> None:
-        icon = pystray.Icon(
-            APP_NAME,
-            icon=_image(icon_path),
-            title=tooltip,
-            menu=_convert(menu.items),
-        )
+        with self._lock:
+            if self._stopped:
+                self._stopped = False
+                return
 
-        self._icon = icon
-        icon.run()
+            icon = pystray.Icon(
+                APP_NAME,
+                icon=_image(icon_path),
+                title=tooltip,
+                menu=_convert(menu.items),
+            )
+            self._icon = icon
+
+        def on_ready(active: Any) -> None:
+            active.visible = True
+
+            with self._lock:
+                if self._stopped:
+                    active.stop()
+
+        try:
+            icon.run(setup=on_ready)
+        finally:
+            with self._lock:
+                self._icon = None
+                self._stopped = False
 
     def update(self, menu: TrayMenu, icon_path: Path, tooltip: str) -> None:
-        icon = self._icon
+        with self._lock:
+            icon = self._icon
 
         if icon is None:
             return
@@ -104,10 +125,10 @@ class PystrayBackend(TrayBackend, ABC):
         icon.update_menu()
 
     def stop(self) -> None:
-        icon = self._icon
+        with self._lock:
+            self._stopped = True
+            icon = self._icon
+            self._icon = None
 
-        if icon is None:
-            return
-
-        self._icon = None
-        icon.stop()
+        if icon is not None:
+            icon.stop()

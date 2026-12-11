@@ -1,18 +1,85 @@
 import typer
 
-app = typer.Typer(no_args_is_help=True)
+from discord_profile_studio.auth.store import canonical
+from discord_profile_studio.cli.console import fail, line, print_json, success
+from discord_profile_studio.cli.options import Command
+from discord_profile_studio.core import config
+from discord_profile_studio.core.exceptions import StudioError
+from discord_profile_studio.core.paths import settings_file
+
+app = typer.Typer(
+    no_args_is_help=True,
+    help="Show and change the settings that the window and the CLI share.",
+)
+
+BOOLEANS: dict[str, bool] = dict.fromkeys(("true", "yes", "on", "1"), True)
+BOOLEANS.update(dict.fromkeys(("false", "no", "off", "0"), False))
 
 
-@app.command()
+def _parse(key: str, value: str, like: object) -> object:
+    if isinstance(like, bool):
+        if value.lower() not in BOOLEANS:
+            fail(f"{key} takes true or false, got {value!r}")
+
+        return BOOLEANS[value.lower()]
+
+    if isinstance(like, int):
+        try:
+            return int(value)
+        except ValueError:
+            fail(f"{key} takes a whole number, got {value!r}")
+
+    return canonical(value) if key == "token_backend" else value
+
+
+def _complete_key(incomplete: str) -> list[str]:
+    return [key for key in config.to_dict(config.defaults()) if key.startswith(incomplete)]
+
+
+@app.command(cls=Command, help="Print the settings as JSON, defaults included.")
 def show() -> None:
-    raise NotImplementedError
+    try:
+        settings = config.load()
+    except StudioError as e:
+        fail(str(e))
+
+    print_json(config.to_dict(settings))
 
 
-@app.command("set")
-def set_(key: str, value: str) -> None:
-    raise NotImplementedError
+@app.command(
+    "set",
+    cls=Command,
+    help="Change one setting. Switches take true or false (also yes/no, on/off, 1/0).",
+)
+def set_(
+    key: str = typer.Argument(
+        ...,
+        metavar="KEY",
+        help="Name of the setting, as dps config show prints it.",
+        autocompletion=_complete_key,
+        show_default=False,
+    ),
+    value: str = typer.Argument(
+        ...,
+        metavar="VALUE",
+        help="New value: true or false, a whole number, or text, by the setting.",
+        show_default=False,
+    ),
+) -> None:
+    try:
+        current = config.to_dict(config.load())
+
+        if key not in current:
+            fail(f"unknown setting {key!r}, expected one of: {', '.join(current)}")
+
+        current[key] = _parse(key, value, current[key])
+        config.save(config.from_dict(current))
+    except StudioError as e:
+        fail(str(e))
+
+    success(f"Set {key} to {current[key]!r}")
 
 
-@app.command()
+@app.command(cls=Command, help="Print the path of the settings file.")
 def path() -> None:
-    raise NotImplementedError
+    line(str(settings_file()))

@@ -1,0 +1,499 @@
+import json
+import socket
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Generator
+from contextlib import contextmanager
+from multiprocessing.connection import Client
+from pathlib import Path
+from typing import Any
+
+import pytest
+from typer.testing import CliRunner, Result
+
+from discord_profile_studio.cli import app
+from discord_profile_studio.cli.commands import config as config_cli, presence as presence_cli
+from discord_profile_studio.core import config
+from discord_profile_studio.core.exceptions import AlreadyRunningError
+from discord_profile_studio.models import Favourite
+from discord_profile_studio.rpc import control
+from discord_profile_studio.rpc.background import BackgroundPresence, spawn
+from discord_profile_studio.rpc.control import Message
+from discord_profile_studio.storage.repository import FavouriteRepository
+from tests.conftest import DiscordIpc
+
+runner = CliRunner()
+
+
+def dps(*args: str) -> Result:
+    return runner.invoke(app, list(args))
+
+
+@pytest.fixture(autouse=True)
+def repository(store: Path, monkeypatch: pytest.MonkeyPatch) -> FavouriteRepository:
+    monkeypatch.setattr(presence_cli, "favourites_file", lambda: store)
+    return FavouriteRepository(store)
+
+
+@pytest.fixture
+def saved(repository: FavouriteRepository, favourite: Favourite) -> Favourite:
+    favourite.presence.client_id = "123"
+    repository.add(favourite)
+    return favourite
+
+
+@pytest.fixture
+def channel(sock_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(control, "runtime_dir", lambda: sock_dir)
+    return sock_dir
+
+
+@pytest.fixture
+def broken_listener(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    accepts: list[float] = []
+
+    class BrokenListener:
+        address = "broken"
+
+        def __init__(self, *_: object, **__: object) -> None:
+            pass
+
+        def accept(self) -> None:
+            accepts.append(time.monotonic())
+            msg = "broken listener"
+            raise OSError(msg)
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(control, "Listener", BrokenListener)
+    return accepts
+
+
+@pytest.fixture
+def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "settings.json"
+    monkeypatch.setattr(config, "settings_file", lambda: path)
+    monkeypatch.setattr(config_cli, "settings_file", lambda: path)
+    return path
+
+
+def wait_for_runner() -> Message:
+    for _ in range(100):
+        if (reply := control.ask({"cmd": "status"})) is not None:
+            return reply
+
+        time.sleep(0.05)
+
+    pytest.fail("the presence runner never answered")
+
+
+@contextmanager
+def runner_of(name: str) -> Generator[list[Result]]:
+    results: list[Result] = []
+    thread = threading.Thread(
+        target=lambda: results.append(dps("presence", "run", name)),
+        daemon=True,
+    )
+    thread.start()
+
+    try:
+        yield results
+    finally:
+        control.ask({"cmd": "clear"})
+        thread.join(5)
+
+
+@pytest.mark.posix
+@pytest.mark.usefixtures("channel", "saved")
+def test_run_shows_the_favourite_until_cleared(
+    discord_ipc: DiscordIpc,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+):
+    with runner_of("Coding") as results:
+        assert wait_for_runner() == {"name": "Coding", "connected": True}
+        assert discord_ipc.activities[-1]["details"] == "Writing tests"
+
+        favourite.name, favourite.presence.details = "Docs", "Writing docs"
+        repository.add(favourite)
+        assert control.ask({"cmd": "apply", "name": "Docs"}) == {"name": "Docs"}
+        assert discord_ipc.activities[-1]["details"] == "Writing docs"
+        assert control.ask({"cmd": "apply", "name": "Missing"}) == {
+            "error": "no favourite named 'Missing'",
+        }
+        assert control.ask({"cmd": "clear"}) == {"name": "Docs"}
+
+    assert results[0].exit_code == 0, results[0].output
+    assert control.ask({"cmd": "status"}) is None
+
+
+@pytest.mark.usefixtures("channel", "saved", "no_discord")
+def test_run_waits_for_discord():
+    with runner_of("Coding") as results:
+        assert wait_for_runner() == {"name": "Coding", "connected": False}
+
+    assert "it shows once Discord is running" in " ".join(results[0].output.split())
+
+
+@pytest.mark.usefixtures("channel", "no_discord")
+def test_run_fails_on_a_favourite_without_a_client_id(repository: FavouriteRepository):
+    repository.add(Favourite(name="Blank"))
+
+    result = dps("presence", "run", "Blank")
+
+    assert result.exit_code == 1
+    assert "has no client ID" in result.output
+    assert control.ask({"cmd": "status"}) is None
+
+
+@pytest.mark.usefixtures("channel")
+def test_run_refuses_a_second_runner_without_breaking_the_first():
+    listener = control.listen(lambda _: {"name": "Coding", "connected": True})
+    key = control.key_file().read_bytes()
+
+    try:
+        result = dps("presence", "run", "Coding")
+        assert control.key_file().read_bytes() == key
+        assert control.ask({"cmd": "status"}) == {"name": "Coding", "connected": True}
+    finally:
+        listener.close()
+
+    assert result.exit_code == 1
+    assert "already running" in result.output
+
+
+@pytest.mark.usefixtures("channel")
+def test_listen_refuses_concurrent_bind_and_preserves_existing_key():
+    with control.listen(lambda _: {"name": "Coding", "connected": True}):
+        key = control.key_file().read_bytes()
+
+        with pytest.raises(AlreadyRunningError):
+            control.listen(lambda _: {"name": "Other", "connected": False})
+
+        assert control.key_file().read_bytes() == key
+        assert control.ask({"cmd": "status"}) == {"name": "Coding", "connected": True}
+
+
+@pytest.mark.usefixtures("channel")
+def test_listen_binds_before_writing_the_key(monkeypatch: pytest.MonkeyPatch):
+    control.key_file().write_bytes(b"old-key")
+
+    def broken(*_: object, **__: object) -> object:
+        msg = "pipe busy"
+        raise OSError(msg)
+
+    monkeypatch.setattr(control, "Listener", broken)
+
+    with pytest.raises(OSError, match="pipe busy"):
+        control.listen(lambda _: {})
+
+    assert control.key_file().read_bytes() == b"old-key"
+    assert not control.running()
+
+
+@pytest.mark.usefixtures("channel")
+def test_status_and_clear_talk_to_the_runner():
+    listener = control.listen(lambda _: {"name": "[x] Coding", "connected": False})
+
+    try:
+        status = dps("presence", "status")
+        clear = dps("presence", "clear")
+    finally:
+        listener.close()
+
+    assert "Showing '[x] Coding', waiting for Discord" in status.output
+    assert "Cleared '[x] Coding'" in clear.output
+
+
+@pytest.mark.usefixtures("channel")
+@pytest.mark.parametrize("command", ["status", "clear"])
+def test_status_and_clear_fail_when_the_runner_replies_with_an_error(command: str):
+    with control.listen(lambda _: {"error": "the running presence did not answer"}):
+        result = dps("presence", command)
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "the running presence did not answer" in result.output
+
+
+@pytest.mark.usefixtures("channel")
+def test_an_oversized_handshake_does_not_stop_the_runner_listener():
+    replies: list[Message | None] = []
+    asker = threading.Thread(
+        target=lambda: replies.append(control.ask({"cmd": "status"})),
+        daemon=True,
+    )
+
+    with (
+        control.listen(lambda _: {"name": "Coding", "connected": True}),
+        Client(control.address()) as malformed,
+    ):
+        malformed.send_bytes(b"x" * 300)
+        asker.start()
+        asker.join(5)
+
+    assert replies == [{"name": "Coding", "connected": True}]
+
+
+@pytest.mark.usefixtures("channel")
+def test_a_broken_runner_listener_is_retried_without_spinning(broken_listener: list[float]):
+    with control.listen(lambda _: {}):
+        time.sleep(0.5)
+
+    assert 2 <= len(broken_listener) <= 20
+
+
+@pytest.mark.windows
+def test_the_background_runner_is_spawned_without_a_console_window(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    options: dict[str, Any] = {}
+    monkeypatch.setattr(subprocess, "Popen", lambda _, **given: options.update(given))
+
+    spawn("Coding")
+
+    assert options["creationflags"] == (
+        subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    )
+
+
+@pytest.mark.usefixtures("channel", "no_discord")
+def test_status_and_clear_without_a_runner():
+    assert "No presence is running, Discord is not running" in dps("presence", "status").output
+    assert "No presence is running" in dps("presence", "clear").output
+
+
+@pytest.mark.posix
+@pytest.mark.usefixtures("channel")
+def test_a_socket_left_by_a_crash_is_replaced(channel: Path):
+    stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    stale.bind(control.address())
+    stale.close()
+
+    listener = control.listen(lambda message: {"echo": message})
+
+    try:
+        assert control.ask({"cmd": "status"}) == {"echo": {"cmd": "status"}}
+    finally:
+        listener.close()
+
+    assert channel.is_dir()
+
+
+class FakeProcess:
+    def __init__(self, code: int | None) -> None:
+        self.code = code
+
+    def wait(self, timeout: float) -> int:
+        if self.code is None:
+            raise subprocess.TimeoutExpired(cmd=["dps"], timeout=timeout)
+
+        return self.code
+
+
+@pytest.mark.usefixtures("channel", "saved")
+@pytest.mark.parametrize(
+    ("code", "exit_code", "message"),
+    [(None, 0, "in the background"), (1, 1, "stopped right away")],
+)
+def test_apply_without_a_runner_starts_one(
+    monkeypatch: pytest.MonkeyPatch,
+    code: int | None,
+    exit_code: int,
+    message: str,
+):
+    spawned: list[str] = []
+
+    def spawn(name: str) -> FakeProcess:
+        spawned.append(name)
+        return FakeProcess(code)
+
+    monkeypatch.setattr(presence_cli, "_spawn", spawn)
+
+    result = dps("presence", "apply", "Coding")
+
+    assert result.exit_code == exit_code, result.output
+    assert message in result.output
+    assert spawned == ["Coding"]
+
+
+@pytest.mark.usefixtures("channel")
+def test_apply_does_not_start_a_runner_for_a_missing_favourite(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(presence_cli, "_spawn", pytest.fail)
+
+    result = dps("presence", "apply", "Missing")
+
+    assert result.exit_code == 1
+    assert "no favourite named 'Missing'" in result.output
+
+
+@pytest.mark.usefixtures("channel")
+def test_apply_hands_off_to_the_runner(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(presence_cli, "_spawn", pytest.fail)
+    listener = control.listen(lambda message: {"name": message["name"]})
+
+    try:
+        result = dps("presence", "apply", "Coding")
+    finally:
+        listener.close()
+
+    assert result.exit_code == 0, result.output
+    assert "Showing 'Coding'" in result.output
+
+
+@pytest.mark.usefixtures("channel", "saved")
+def test_concurrent_apply_hands_off_when_a_winning_runner_takes_the_lock(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    listener_holder: list[control.Server] = []
+
+    def spawn_loser(_name: str) -> FakeProcess:
+        listener_holder.append(control.listen(lambda message: {"name": message["name"]}))
+        return FakeProcess(1)
+
+    monkeypatch.setattr(presence_cli, "_spawn", spawn_loser)
+
+    try:
+        result = dps("presence", "apply", "Coding")
+    finally:
+        for server in listener_holder:
+            server.close()
+
+    assert result.exit_code == 0, result.output
+    assert "Showing 'Coding'" in result.output
+
+
+@pytest.mark.usefixtures("channel")
+def test_background_presence_hands_off_after_losing_startup_race():
+    listener_holder: list[control.Server] = []
+
+    def spawn_loser(_name: str) -> Any:
+        listener_holder.append(control.listen(lambda message: {"name": message["name"]}))
+        return FakeProcess(1)
+
+    background = BackgroundPresence(ask=control.ask, start=spawn_loser, startup=0.5)
+
+    try:
+        shown = background.show("Coding")
+    finally:
+        for server in listener_holder:
+            server.close()
+
+    assert shown.name == "Coding"
+    assert shown.started is False
+
+
+@pytest.mark.usefixtures("channel")
+def test_two_concurrent_runner_processes_leave_only_one_reachable_runner(channel: Path):
+    script = """
+import sys
+from pathlib import Path
+from threading import Event
+from discord_profile_studio.core.exceptions import AlreadyRunningError
+from discord_profile_studio.rpc import control
+
+runtime = Path(sys.argv[1])
+name = sys.argv[2]
+control.runtime_dir = lambda: runtime
+done = Event()
+
+def handle(message):
+    if message.get("cmd") == "clear":
+        done.set()
+        return {"name": name}
+    return {"name": name, "connected": False}
+
+try:
+    server = control.listen(handle)
+except AlreadyRunningError:
+    sys.exit(2)
+
+print("won", name, flush=True)
+try:
+    done.wait(15)
+finally:
+    server.close()
+"""
+    first = subprocess.Popen(  # noqa: S603
+        [sys.executable, "-c", script, str(channel), "First"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    second = subprocess.Popen(  # noqa: S603
+        [sys.executable, "-c", script, str(channel), "Second"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+    try:
+        status = wait_for_runner()
+        assert status["name"] in {"First", "Second"}
+        deadline = time.monotonic() + 5
+        while first.poll() is None and second.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+
+        codes = [first.poll(), second.poll()]
+        assert codes.count(2) == 1
+        assert codes.count(None) == 1
+        assert control.ask({"cmd": "clear"}) == {"name": status["name"]}
+        assert first.wait(5) in {0, 2}
+        assert second.wait(5) in {0, 2}
+        assert {first.returncode, second.returncode} == {0, 2}
+    finally:
+        for proc in (first, second):
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+    assert not control.running()
+    assert control.ask({"cmd": "status"}) is None
+
+
+def test_config_show_prints_the_defaults(settings: Path):
+    result = dps("config", "show")
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == config.to_dict(config.defaults())
+    assert not settings.exists()
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "stored"),
+    [
+        ("autostart", "yes", True),
+        ("close_to_tray", "OFF", False),
+        ("hover_preview_delay_ms", "250", 250),
+        ("theme", "light", "light"),
+    ],
+)
+def test_config_set_stores_typed_values(settings: Path, key: str, value: str, stored: object):
+    result = dps("config", "set", key, value)
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(settings.read_text())[key] == stored
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "message"),
+    [
+        ("colour", "red", "unknown setting 'colour'"),
+        ("autostart", "maybe", "takes true or false"),
+        ("hover_preview_delay_ms", "soon", "takes a whole number"),
+        ("token_backend", "floppy", "floppy"),
+    ],
+)
+def test_config_set_rejects_bad_input(settings: Path, key: str, value: str, message: str):
+    result = dps("config", "set", key, value)
+
+    assert result.exit_code == 1
+    assert message in result.output
+    assert not settings.exists()
+
+
+def test_config_path_prints_the_settings_file(settings: Path):
+    assert dps("config", "path").output.strip() == str(settings)
