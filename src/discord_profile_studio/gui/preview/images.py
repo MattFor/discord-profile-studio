@@ -8,6 +8,8 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageOps, ImageTk
 
+from discord_profile_studio.core.exceptions import RpcError
+from discord_profile_studio.rpc import assets as rpc_assets
 from discord_profile_studio.storage.assets import DEADLINE, TIMEOUT, AssetCache
 
 POLL_MS = 50
@@ -23,15 +25,18 @@ KEEP = 32
 FORMATS = ("PNG", "JPEG", "GIF", "WEBP")
 # A failed image is tried again once it is wanted after this long, the network may be back
 RETRY_S = 60.0
-# A load still running after the download's own limits is given up, a DNS lookup has no timeout
-GIVE_UP_S = DEADLINE + TIMEOUT + 5
+# A load still running after the limits of the name lookup and the download is given up,
+# a DNS lookup has no timeout
+GIVE_UP_S = rpc_assets.TIMEOUT + DEADLINE + TIMEOUT + 5
 # Images downloaded and decoded at once, so a favourite full of large ones cannot pile up memory
 WORKERS = 4
 
 _workers = threading.BoundedSemaphore(WORKERS)
 
-# URL, size, radius
-Name = tuple[str, int, int]
+# A URL, or the client id of an application and the name of its art asset
+Source = str | tuple[str, str]
+# Source, size, radius
+Name = tuple[Source, int, int]
 
 
 class ImageStore:
@@ -52,24 +57,25 @@ class ImageStore:
         self.poller: str | None = None
         self.closed: bool = False
 
-    # None until the image is downloaded and decoded, and while it has failed
-    def rounded(self, key: str, size: int, radius: int) -> ImageTk.PhotoImage | None:
-        name = (key, size, radius)
+    # None until the image is downloaded and decoded, and while it has failed.
+    # The key is a URL or the name of an art asset; a radius equal to the size gives a circle
+    def rounded(
+        self, key: str, size: int, radius: int, client_id: str = ""
+    ) -> ImageTk.PhotoImage | None:
+        name = _name(key, size, radius, client_id)
         self.wanted.add(name)
 
         if name in self.images:
             self.images[name] = self.images.pop(name)  # Most recently used last
             return self.images[name]
 
-        if name not in self.pending and not self.has_failed(key, size, radius):
+        if name not in self.pending and not self._failed_lately(name):
             self._debounce()
 
         return None
 
-    def has_failed(self, key: str, size: int, radius: int) -> bool:
-        failed = self.failed.get((key, size, radius))
-
-        return failed is not None and time.monotonic() - failed < RETRY_S
+    def has_failed(self, key: str, size: int, radius: int, client_id: str = "") -> bool:
+        return self._failed_lately(_name(key, size, radius, client_id))
 
     # Drops the least recently used images past KEEP, so typed-over variants don't pile up
     def prune(self) -> None:
@@ -91,6 +97,11 @@ class ImageStore:
         # Freed here, a garbage collection on a worker thread must never free Tk images
         self.images.clear()
 
+    def _failed_lately(self, name: Name) -> bool:
+        failed = self.failed.get(name)
+
+        return failed is not None and time.monotonic() - failed < RETRY_S
+
     def _debounce(self) -> None:
         if self.closed:
             return
@@ -104,7 +115,7 @@ class ImageStore:
         self.timer = None
 
         for name in self.wanted - self.images.keys() - self.pending.keys():
-            if not self.has_failed(*name):
+            if not self._failed_lately(name):
                 self._load(name)
 
     # Download and decode run off the Tk thread, one after() loop collects every result
@@ -161,8 +172,23 @@ class ImageStore:
             self.on_change()
 
 
-def _rounded(cache: AssetCache, key: str, size: int, radius: int) -> Image.Image:
-    path = cache.fetch(key)
+# A URL is the same image in every application, so typing a client id never reloads it
+def _name(key: str, size: int, radius: int, client_id: str) -> Name:
+    if not client_id or key.startswith(("https://", "http://")):
+        return (key, size, radius)
+
+    return ((client_id, key), size, radius)
+
+
+def _rounded(cache: AssetCache, source: Source, size: int, radius: int) -> Image.Image:
+    client_id, key = ("", source) if isinstance(source, str) else source
+    url = rpc_assets.icon_url(client_id, key)
+
+    if url is None:
+        msg = f"application {client_id or '(none)'} has no art asset named {key!r}"
+        raise RpcError(msg)
+
+    path = cache.fetch(url)
 
     try:
         image = _open(path, size)
