@@ -3,6 +3,7 @@ import sys
 import time
 import tkinter as tk
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from tkinter import TclError, filedialog, messagebox
@@ -665,6 +666,28 @@ def test_import_customrp_adds_the_chosen_presets(
 
     assert len(application.favourites.items) == 1
     assert application.message.get().startswith("Imported ")
+
+
+@pytest.mark.parametrize("file", ["preset.crp", "user.config"])
+def test_saving_an_imported_preset_without_edits_changes_only_its_update_time(
+    application: Application,
+    repository: FavouriteRepository,
+    mocker: MockerFixture,
+    file: str,
+):
+    mocker.patch.object(filedialog, "askopenfilenames", return_value=(str(FIXTURES / file),))
+    application.import_customrp()
+    (imported,) = repository.all()
+
+    application.load(imported.name)
+    application.update()
+    assert application.state_store.current == imported
+    assert not application.state_store.dirty
+    assert application.save()
+
+    (saved,) = repository.all()
+    assert saved.updated_at > imported.updated_at
+    assert replace(saved, updated_at=imported.updated_at) == imported
 
 
 def test_export_writes_the_saved_favourite_and_refuses_unsaved_changes(
