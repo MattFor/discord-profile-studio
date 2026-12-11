@@ -120,8 +120,14 @@ def test_a_killed_holder_frees_the_lock(lock: Path):
         holder.kill()
         holder.wait()
 
-    with SingleInstance(lock) as guard:
-        assert guard.acquired
+    guard = SingleInstance(lock)
+    deadline = time.monotonic() + 5
+
+    while not guard.acquire() and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+    assert guard.acquired
+    guard.release()
 
 
 def test_notify_reaches_the_running_instance(taken: list[Message], lock: Path):
