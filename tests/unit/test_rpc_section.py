@@ -262,12 +262,15 @@ def test_an_edit_updates_the_favourite_marks_it_unsaved_and_tells_the_preview_on
     assert heard == ["Edited"]
 
 
-def test_an_edit_leaves_the_loaded_copy_alone(section: RpcSection, state: AppState):
+def test_an_edit_leaves_the_given_presence_alone(section: RpcSection):
+    given = full()
+    section.from_model(given)
+
     put(section, "large_image.key", "other")
     put(section, "buttons.0.label", "Other")
 
-    assert state.loaded.presence.large_image.key == "logo"
-    assert state.loaded.presence.buttons[0].label == "Repo"
+    assert given == full()
+    assert section.to_model() != given
 
 
 def test_choosing_the_selected_entry_again_is_no_edit(section: RpcSection, state: AppState):
