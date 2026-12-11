@@ -92,6 +92,7 @@ class PreviewPanel(ttk.Frame):
         x = max(MARGIN, (self.canvas.winfo_width() - WIDTH) // 2)
         y = MARGIN
         y += self.presence.draw(favourite.presence, x, y, int(time.time())) + MARGIN
+        moved = y != self.widgets_top
         self.widgets_top = y
 
         if not favourite.widgets:
@@ -103,6 +104,10 @@ class PreviewPanel(ttk.Frame):
         self.images.prune()
         self.height = y
         self.canvas.configure(scrollregion=(0, 0, x + WIDTH + MARGIN, y))
+
+        # Any other redraw keeps the place the user scrolled to
+        if moved and self.section is Section.WIDGETS:
+            self.show(self.section)
 
     def retry_names(self) -> None:
         self.images.retry_names()

@@ -35,6 +35,7 @@ from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.models import (
     Asset,
+    Button,
     Favourite,
     FieldType,
     Presence,
@@ -601,6 +602,52 @@ def test_show_scrolls_to_the_part_the_open_tab_edits(
     assert panel.section is section
     assert 0 <= above <= MARGIN + SCROLL_STEP / 2
     assert (panel.canvas.yview()[0] == 0) is (section is not Section.WIDGETS)
+
+
+def test_the_widgets_stay_in_view_when_the_height_of_the_presence_changes(
+    root: tk.Tk, panel: PreviewPanel, state: AppState
+):
+    panel.pack(fill="both", expand=True)
+    root.geometry("360x300")
+    root.deiconify()
+    widgets = [STATS] * 6
+    state.set_current(Favourite(presence=Presence(name="Small"), widgets=widgets))
+    root.update()
+    panel.show(Section.WIDGETS)
+    small = panel.widgets_top
+    buttons = [Button("A", "https://example.com"), Button("B", "https://example.com")]
+    big = Presence(name="Big", details="Details", state="State", buttons=buttons)
+
+    def above() -> float:
+        return panel.canvas.bbox(panel.cards[0].tag)[1] - panel.canvas.canvasy(0)
+
+    state.set_hovered(Favourite(presence=big, widgets=widgets))
+    assert panel.widgets_top > small + SCROLL_STEP
+    assert 0 <= above() <= MARGIN + SCROLL_STEP / 2
+
+    state.set_hovered(None)
+    assert panel.widgets_top == small
+    assert 0 <= above() <= MARGIN + SCROLL_STEP / 2
+
+
+@pytest.mark.parametrize("section", [Section.RPC, Section.WIDGETS])
+def test_an_ordinary_redraw_keeps_the_place_scrolled_to(
+    root: tk.Tk, panel: PreviewPanel, state: AppState, section: Section
+):
+    panel.pack(fill="both", expand=True)
+    root.geometry("360x300")
+    root.deiconify()
+    state.current.widgets = [STATS] * 6
+    state.notify()
+    root.update()
+    panel.show(section)
+    panel.canvas.yview_scroll(5, "units")
+    place = panel.canvas.canvasy(0)
+
+    state.notify()
+
+    assert place > 0
+    assert panel.canvas.canvasy(0) == place
 
 
 def test_cards_stay_centred_when_the_pane_is_wider(root: tk.Tk, panel: PreviewPanel):
