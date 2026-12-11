@@ -1,8 +1,10 @@
 import ctypes
+import queue
 import sys
 import time
 import tkinter as tk
 from collections.abc import Callable
+from functools import partial
 
 import typer
 
@@ -35,15 +37,9 @@ ASFW_ANY = -1
 log = get(__name__)
 
 
-def _schedule(root: tk.Tk, action: Callable[[], None]) -> Callable[[], None]:
-    def invoke() -> None:
-        root.after(0, action)
-
-    return invoke
-
-
+# Menu actions run on the tray's thread, so they only queue work for the Tk thread
 def create_tray_icon(
-    root: tk.Tk,
+    actions: queue.Queue[Callable[[], None]],
     *,
     favourite: str | None,
     on_show: Callable[[], None],
@@ -53,12 +49,12 @@ def create_tray_icon(
         items=[
             TrayMenuItem(
                 label="Show",
-                action=_schedule(root, on_show),
+                action=partial(actions.put, on_show),
                 default=True,
             ),
             TrayMenuItem(
                 label="Quit",
-                action=_schedule(root, on_quit),
+                action=partial(actions.put, on_quit),
             ),
         ],
     )
@@ -118,10 +114,14 @@ def _window(state: AppState) -> Application:
     return root
 
 
-def _start_tray(root: Application, favourite: str | None) -> TrayIcon | None:
+def _start_tray(
+    root: Application,
+    actions: queue.Queue[Callable[[], None]],
+    favourite: str | None,
+) -> TrayIcon | None:
     try:
         icon = create_tray_icon(
-            root,
+            actions,
             favourite=favourite,
             on_show=root.reveal,
             on_quit=root.request_quit,
@@ -170,12 +170,18 @@ def _run(
     tray: bool,
 ) -> None:
     root = _window(state)
-    tray_icon = _start_tray(root, favourite) if tray else None
+    actions: queue.Queue[Callable[[], None]] = queue.Queue()
+    tray_icon = _start_tray(root, actions, favourite) if tray else None
+    closed = False
 
     def quit_app() -> None:
+        nonlocal closed
+
         if tray_icon is not None:
             tray_icon.stop()
 
+        closed = True
+        root.after_cancel(poll_job)
         root.destroy()
 
     # Closing hides to the tray; without a live one it quits, after the unsaved-changes question
@@ -187,8 +193,9 @@ def _run(
 
     # Only the Tk thread touches Tk, and a request sent before mainloop starts waits its turn
     def poll() -> None:
-        nonlocal tray_icon
-        root.after(POLL_MS, poll)  # Rescheduled first so one bad request cannot stop polling
+        nonlocal tray_icon, poll_job
+        # Rescheduled first so one bad request or action cannot stop polling
+        poll_job = root.after(POLL_MS, poll)
 
         if tray_icon is not None and not tray_icon.running:
             tray_icon = None
@@ -198,6 +205,14 @@ def _run(
 
         for request in guard.take_all():
             root.handle_request(request.get("favourite"))
+
+        while not closed:
+            try:
+                action = actions.get_nowait()
+            except queue.Empty:
+                return
+
+            action()
 
     root.on_quit = quit_app
     root.protocol("WM_DELETE_WINDOW", on_close)
@@ -209,7 +224,7 @@ def _run(
         else:
             root.iconify()
 
-    root.after(POLL_MS, poll)
+    poll_job = root.after(POLL_MS, poll)
     root.mainloop()
 
 

@@ -1,9 +1,11 @@
+import queue
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from tkinter import TclError
 from typing import Any
+from unittest.mock import call
 
 import pytest
 from pytest_mock import MockerFixture
@@ -20,6 +22,7 @@ from discord_profile_studio.rpc.background import BackgroundPresence
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.system.single_instance import Message, SingleInstance
 from discord_profile_studio.tray.icon import TrayIcon
+from discord_profile_studio.tray.menu import TrayMenu
 
 runner = CliRunner()
 
@@ -195,10 +198,9 @@ def test_the_window_gets_the_real_presence_layout_and_notifier(window: Any, tmp_
     assert controller.presence is not None
 
 
-def test_create_tray_icon_builds_a_tray_icon_instance(mocker: MockerFixture):
-    fake_root = mocker.Mock()
+def test_create_tray_icon_builds_a_tray_icon_instance():
     icon = gui_cli.create_tray_icon(
-        fake_root,
+        queue.Queue(),
         favourite="Coding",
         on_show=lambda: None,
         on_quit=lambda: None,
@@ -280,6 +282,152 @@ def test_a_tray_that_dies_after_start_reveals_the_window_and_quits_on_close(
     root.reveal.assert_called_once()
     root.request_quit.assert_called_once()
     root.hide.assert_not_called()
+
+
+class ClickableTray:
+    def __init__(self, menu: TrayMenu) -> None:
+        self.actions = {item.label: item.action for item in menu.items}
+        self.running = False
+        self.clicks_while_stopping: list[str] = []
+        self.blocked: list[str] = []
+
+    def set_tooltip(self, text: str) -> None:
+        pass
+
+    def start(self) -> None:
+        self.running = True
+
+    def stop(self) -> None:
+        self.running = False
+
+        for label in self.clicks_while_stopping:
+            self.click(label)
+
+    def click(self, label: str) -> None:
+        action = self.actions[label]
+        assert action is not None
+        thread = threading.Thread(target=action, daemon=True)
+        thread.start()
+        thread.join(2)
+
+        if thread.is_alive():
+            self.blocked.append(label)
+
+
+@pytest.fixture
+def clickable(monkeypatch: pytest.MonkeyPatch) -> list[ClickableTray]:
+    trays: list[ClickableTray] = []
+
+    def build(menu: TrayMenu) -> ClickableTray:
+        trays.append(ClickableTray(menu))
+        return trays[-1]
+
+    monkeypatch.setattr(gui_cli, "TrayIcon", build)
+    return trays
+
+
+def drive_window(root: Any, drive: Callable[[Callable[[], None]], None]) -> None:
+    root.mainloop.side_effect = lambda: drive(root.after.call_args.args[1])
+    result = runner.invoke(app, ["gui"])
+    assert result.exit_code == 0, result.exception
+
+
+@pytest.mark.parametrize(("label", "method"), [("Show", "reveal"), ("Quit", "request_quit")])
+def test_a_tray_click_makes_no_tk_call_until_the_window_polls(
+    window: Any,
+    clickable: list[ClickableTray],
+    label: str,
+    method: str,
+):
+    root = window.return_value
+
+    def drive(poll: Callable[[], None]) -> None:
+        root.reset_mock()
+        clickable[0].click(label)
+        assert root.mock_calls == []
+        poll()
+        getattr(root, method).assert_called_once_with()
+
+    drive_window(root, drive)
+
+
+def test_a_failing_tray_action_keeps_polling_and_later_actions(
+    window: Any,
+    clickable: list[ClickableTray],
+):
+    root = window.return_value
+    root.reveal.side_effect = RuntimeError("boom")
+
+    def drive(poll: Callable[[], None]) -> None:
+        root.after.reset_mock()
+        clickable[0].click("Show")
+        clickable[0].click("Quit")
+
+        with pytest.raises(RuntimeError, match="boom"):
+            poll()
+
+        root.after.assert_called_once_with(gui_cli.POLL_MS, poll)
+        poll()
+        root.request_quit.assert_called_once_with()
+
+    drive_window(root, drive)
+
+
+def test_quitting_from_the_tray_cancels_the_poll_and_makes_no_tk_call_after_destroy(
+    window: Any,
+    clickable: list[ClickableTray],
+):
+    root = window.return_value
+
+    def drive(poll: Callable[[], None]) -> None:
+        root.request_quit.side_effect = root.on_quit
+        root.after.return_value = "rescheduled"
+        clickable[0].clicks_while_stopping = ["Show"]
+        clickable[0].click("Quit")
+        poll()
+        root.after_cancel.assert_called_once_with("rescheduled")
+        root.reveal.assert_not_called()
+        assert root.mock_calls[-1] == call.destroy()
+
+    drive_window(root, drive)
+
+
+@pytest.mark.gui
+def test_tray_clicks_while_the_tray_stops_do_not_block_a_real_window_from_quitting(
+    lock: Path,
+    clickable: list[ClickableTray],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    assert lock
+    errors: list[object] = []
+    states: list[str] = []
+    mainloop = Application.mainloop
+
+    def drive(root: Application) -> None:
+        root.report_callback_exception = lambda *args: errors.append(args)
+        root.withdraw()
+        tray = clickable[0]
+        tray.clicks_while_stopping = ["Show", "Quit"]
+        tray.click("Show")
+
+        def quit_from_tray() -> None:
+            states.append(root.state())
+            tray.click("Quit")
+
+        root.after(gui_cli.POLL_MS * 3, quit_from_tray)
+        mainloop(root)
+
+    monkeypatch.setattr(Application, "mainloop", drive)
+
+    result = runner.invoke(app, ["gui"])
+
+    if "could not open the window" in result.output:
+        pytest.skip("no display server available")
+
+    assert result.exit_code == 0, result.exception
+    assert states == ["normal"]
+    assert errors == []
+    assert clickable[0].blocked == []
 
 
 @pytest.mark.gui
