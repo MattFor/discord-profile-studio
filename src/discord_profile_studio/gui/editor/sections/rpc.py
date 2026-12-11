@@ -101,6 +101,10 @@ def _parse_time(text: str) -> int | None:
     if not text:
         return None
 
+    # strptime() alone would also accept "18:30:4", a time that is still being typed
+    if re.fullmatch(r"[0-9]{4}(-[0-9]{2}){2} [0-9]{2}(:[0-9]{2}){2}", text) is None:
+        raise ValueError(BAD_TIME)
+
     try:
         return int(datetime.strptime(text, TIME_FORMAT).astimezone().timestamp())
     except (OSError, OverflowError, ValueError) as e:
