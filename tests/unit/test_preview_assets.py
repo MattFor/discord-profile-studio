@@ -174,6 +174,27 @@ def test_a_listing_that_fails_marks_the_image_failed(
     assert web.calls == []
 
 
+def test_failed_names_can_be_retried_at_once_but_failed_urls_wait(
+    root: tk.Tk, images: ImageStore, listing: FakeListing, web: FakeWeb
+):
+    broken = "https://cdn.example.com/missing.png"
+    images.rounded("new", 48, 8, CLIENT)
+    images.rounded(broken, 48, 8, CLIENT)
+    settle(root, images)
+    assert images.has_failed("new", 48, 8, CLIENT)
+    listing.assets[CLIENT]["new"] = "111"
+    forget_assets()
+
+    images.retry_names()
+
+    assert not images.has_failed("new", 48, 8, CLIENT)
+    assert images.has_failed(broken, 48, 8, CLIENT)
+    images.rounded("new", 48, 8, CLIENT)
+    settle(root, images)
+    assert images.rounded("new", 48, 8, CLIENT) is not None
+    assert web.calls.count(broken) == 1
+
+
 def test_one_name_in_two_applications_is_two_images(root: tk.Tk, images: ImageStore):
     images.rounded("logo", 48, 8, CLIENT)
     images.rounded("logo", 48, 8, OTHER_CLIENT)

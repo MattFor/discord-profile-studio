@@ -77,6 +77,10 @@ class ImageStore:
     def has_failed(self, key: str, size: int, radius: int, client_id: str = "") -> bool:
         return self._failed_lately(_name(key, size, radius, client_id))
 
+    # An image uploaded since may exist by now, a broken URL stays failed until RETRY_S
+    def retry_names(self) -> None:
+        self.failed = {name: at for name, at in self.failed.items() if isinstance(name[0], str)}
+
     # Drops the least recently used images past KEEP, so typed-over variants don't pile up
     def prune(self) -> None:
         unused = [name for name in self.images if name not in self.wanted]

@@ -16,8 +16,11 @@ from discord_profile_studio.core.config import Settings
 from discord_profile_studio.gui import app as app_module, layout, theme
 from discord_profile_studio.gui.app import TITLE, Application, file_name
 from discord_profile_studio.gui.controller import StudioController
+from discord_profile_studio.gui.editor import asset_picker
 from discord_profile_studio.gui.editor.sections.rpc import RpcSection
 from discord_profile_studio.gui.editor.sections.widgets import WidgetsSection
+from discord_profile_studio.gui.preview.images import ImageStore
+from discord_profile_studio.gui.preview.widget_card import FAILED, LOADING
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.models import (
@@ -75,6 +78,11 @@ def runner() -> FakeRunner:
 @pytest.fixture
 def notified() -> list[tuple[str, str]]:
     return []
+
+
+@pytest.fixture(autouse=True)
+def no_image_loads(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ImageStore, "_debounce", lambda _: None)
 
 
 @pytest.fixture
@@ -474,6 +482,35 @@ def test_saving_asks_before_overwriting_a_presence_changed_on_both_sides(
     assert repository.get("Coding").presence.details == kept
     assert section.fields["details"].variable.get() == "From the window"
     assert application.state_store.dirty is not answer
+
+
+def test_loading_the_image_names_retries_a_failed_name_in_the_preview(
+    application: Application, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(asset_picker, "application_assets", lambda _: {"logo": "1"})
+    monkeypatch.setattr(asset_picker, "forget_assets", lambda: None)
+    images = application.preview.images
+    section = presence_section(application)
+    section.fields["client_id"].variable.set(CLIENT_ID)
+    section.fields["large_image.key"].variable.set("logo")
+    canvas = application.preview.canvas
+
+    def shown() -> list[str]:
+        return [
+            " ".join(canvas.itemcget(item, "text").split())
+            for item in canvas.find_all()
+            if canvas.type(item) == "text"
+        ]
+
+    images.failed = dict.fromkeys(images.wanted, time.monotonic())
+    application.preview.refresh(application.state_store.previewed)
+    assert FAILED in shown()
+
+    section.pickers[0].load_button.invoke()
+    pump(application, lambda: section.pickers[0].notice.get() == "Image names loaded: 1")
+
+    assert images.failed == {}
+    assert LOADING in shown()
 
 
 def type_level(application: Application, value: str) -> WidgetsSection:

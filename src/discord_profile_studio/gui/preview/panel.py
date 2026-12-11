@@ -104,6 +104,10 @@ class PreviewPanel(ttk.Frame):
         self.height = y
         self.canvas.configure(scrollregion=(0, 0, x + WIDTH + MARGIN, y))
 
+    def retry_names(self) -> None:
+        self.images.retry_names()
+        self.refresh(self.state_store.previewed)
+
     # Hidden by colour like the editor's, so the cards never move when the preview starts to fit
     # Tk passes strings, the stubs say floats
     def _scrolled(self, first: float | str, last: float | str) -> None:

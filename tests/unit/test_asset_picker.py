@@ -112,6 +112,25 @@ def test_loading_names_lists_them_sorted_and_keeps_the_typed_key(
     assert listing.threads[0] is not threading.current_thread()
 
 
+@pytest.mark.parametrize(
+    ("result", "calls"), [({"logo": "1"}, 1), ("not found", 0), (RuntimeError("down"), 0)]
+)
+def test_only_loaded_names_are_announced(
+    root: tk.Tk,
+    picker: AssetPicker,
+    listing: FakeListing,
+    result: dict[str, str] | str | Exception,
+    calls: int,
+):
+    listed: list[None] = []
+    picker.on_listed = lambda: listed.append(None)
+    listing.result = result
+
+    browse(root, picker)
+
+    assert len(listed) == calls
+
+
 def test_loading_names_changes_no_field_variable(root: tk.Tk, picker: AssetPicker):
     changes: list[str] = []
 

@@ -23,10 +23,12 @@ from discord_profile_studio.gui.controller import (
     differing,
 )
 from discord_profile_studio.gui.editor.panel import EditorPanel
+from discord_profile_studio.gui.editor.sections.rpc import RpcSection
 from discord_profile_studio.gui.errors import unexpected
 from discord_profile_studio.gui.favourites.panel import FavouritesPanel
 from discord_profile_studio.gui.layout import WindowLayout
 from discord_profile_studio.gui.preview.panel import PreviewPanel
+from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.models.favourite import Favourite
 from discord_profile_studio.rpc.background import Shown, Status
@@ -136,6 +138,12 @@ class Application(tk.Tk):
         self.paned.add(self._build_editor(), weight=1)
         self.preview_pane = self._build_preview()
         self.paned.add(self.preview_pane, weight=0)
+        presence = self.editor.sections[Section.RPC]
+
+        if isinstance(presence, RpcSection):
+            for picker in presence.pickers:
+                picker.on_listed = self.preview.retry_names
+
         # The preview scrolls to what the selected editor tab edits
         self.editor.notebook.bind("<<NotebookTabChanged>>", lambda _: self.show_section(), add="+")
         self.show_section()

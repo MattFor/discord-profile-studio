@@ -34,6 +34,8 @@ class AssetPicker(ttk.Frame):
         super().__init__(master)
         self.label = label
         self.client_id = client_id
+        # Set by the window, called after image names were loaded
+        self.on_listed: Callable[[], None] = lambda: None
         self.key = LabelledCombo(self, label, editable=True)
         self.text = LabelledEntry(self, f"{label} text", limit=None)
         self.url = LabelledEntry(self, f"{label} link", limit=None)
@@ -120,6 +122,7 @@ class AssetPicker(ttk.Frame):
         else:
             self.key.set_values(sorted(result))
             self._notify(f"Image names loaded: {len(result)}")
+            self.on_listed()
 
     def _notify(self, text: str, *, error: bool = False) -> None:
         self.notice.set(text)
