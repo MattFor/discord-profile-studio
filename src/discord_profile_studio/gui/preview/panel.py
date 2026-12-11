@@ -1,9 +1,11 @@
+import time
 import tkinter as tk
 from collections.abc import Callable
 from tkinter import ttk
 
 from discord_profile_studio.core.paths import cache_dir
 from discord_profile_studio.gui.preview.images import ImageStore
+from discord_profile_studio.gui.preview.presence_card import PresenceCard
 from discord_profile_studio.gui.preview.renderer import Ink, Renderer
 from discord_profile_studio.gui.preview.widget_card import BODY, MUTED, WIDTH, WidgetCard
 from discord_profile_studio.gui.sections import Section
@@ -23,6 +25,7 @@ class PreviewPanel(ttk.Frame):
     canvas: tk.Canvas
     scrollbar: ttk.Scrollbar
     images: ImageStore
+    presence: PresenceCard
     empty: Renderer
 
     def __init__(self, master: tk.Misc, state: AppState) -> None:
@@ -31,7 +34,7 @@ class PreviewPanel(ttk.Frame):
         self.cards: list[WidgetCard] = []
         # The editor tab that is open, it decides which part the preview scrolls to
         self.section: Section = Section.WIDGETS
-        # Where the widget cards start, below the presence card once there is one
+        # Where the widget cards start, below the presence card
         self.widgets_top: int = MARGIN
         # Of what was drawn, and of the canvas when it was drawn
         self.height: int = 0
@@ -54,6 +57,7 @@ class PreviewPanel(ttk.Frame):
         self.images = ImageStore(
             cache_dir(), self, lambda: self.refresh(self.state_store.previewed)
         )
+        self.presence = PresenceCard(self.canvas, self.images)
 
         # Bound on the canvas, not on all, so the editor's scrolled list never unbinds it
         self.canvas.bind("<MouseWheel>", self._wheel)
@@ -74,6 +78,7 @@ class PreviewPanel(ttk.Frame):
 
     def refresh(self, favourite: Favourite) -> None:
         self.images.wanted.clear()
+        self.presence.clear()
         self.empty.clear()
 
         for card in self.cards:
@@ -86,8 +91,7 @@ class PreviewPanel(ttk.Frame):
         # Centred once the pane is dragged wider than a card
         x = max(MARGIN, (self.canvas.winfo_width() - WIDTH) // 2)
         y = MARGIN
-
-        # ponytail: the presence card draws here first once it is built, widget cards go below it
+        y += self.presence.draw(favourite.presence, x, y, int(time.time())) + MARGIN
         self.widgets_top = y
 
         if not favourite.widgets:
