@@ -701,16 +701,20 @@ class Application(tk.Tk):
     def _shown(self, result: Shown | Exception) -> None:
         if isinstance(result, Exception):
             self.fail(result)
-        elif result.warning:
-            self.report(result.warning)
-        else:
-            self.report(f"Showing {result.name}")
+            return
+
+        self.stopping = False
+        self.report(result.warning or f"Showing {result.name}")
 
     def _stopped(self, result: str | Exception | None) -> None:
         if isinstance(result, Exception):
             self.stopping = False
             self.fail(result)
-        elif result is None:
+            return
+
+        self.presence_status = None
+
+        if result is None:
             self.stopping = False
             self.report("No presence is running")
         else:
@@ -721,17 +725,17 @@ class Application(tk.Tk):
 
         if isinstance(result, Exception):
             log.warning("could not ask the presence for its status: %s", describe(result))
-            result = None
+        else:
+            previous, self.presence_status = self.presence_status, result
 
-        previous, self.presence_status = self.presence_status, result
+            if previous is not None and result is None and not self.stopping:
+                self._lost(previous.name)
 
-        if previous is not None and result is None and not self.stopping:
-            self._lost(previous.name)
+            if result is None:
+                self.stopping = False
 
-        if result is None:
-            self.stopping = False
+            self._presence_controls()
 
-        self._presence_controls()
         self.poll_job = self.after(PRESENCE_POLL_MS, self.poll_presence)
 
     # Stopped by something else: the CLI, a crash, the user logging out

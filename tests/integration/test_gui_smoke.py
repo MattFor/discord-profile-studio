@@ -739,6 +739,118 @@ def test_a_presence_lost_elsewhere_is_reported_and_notified(
     assert notified == [(TITLE, "The presence of Coding stopped")]
 
 
+def test_a_failed_status_check_keeps_the_presence_until_it_really_stops(
+    make: Callable[..., Application],
+    runner: FakeRunner,
+    notified: list[tuple[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    monkeypatch.setattr(app_module, "PRESENCE_POLL_MS", 10)
+    runner.replies["status"] = {"name": "Coding", "connected": True}
+    application = make(presence=True)
+    pump(application, lambda: application.presence_status is not None)
+    message = application.message.get()
+
+    runner.replies["status"] = {"error": "no answer"}
+    pump(application, lambda: caplog.text.count("no answer") >= 2)
+
+    assert application.status.presence.get() == "Showing Coding, connected to Discord"
+    assert application.stop_button.instate(["!disabled"])
+    assert application.presence_menu.entrycget(1, "state") == "normal"
+    assert application.message.get() == message
+    assert notified == []
+
+    runner.replies["status"] = None
+    pump(application, lambda: bool(notified))
+
+    assert application.message.get() == "The presence of Coding stopped"
+    assert application.stop_button.instate(["disabled"])
+
+
+def test_a_failed_stop_shows_the_error_and_can_be_tried_again(
+    make: Callable[..., Application],
+    runner: FakeRunner,
+    notified: list[tuple[str, str]],
+    caplog: pytest.LogCaptureFixture,
+):
+    runner.replies["status"] = {"name": "Coding", "connected": True}
+    application = make(presence=True)
+    pump(application, lambda: application.presence_status is not None)
+
+    runner.replies["clear"] = {"error": "stop refused"}
+    runner.replies["status"] = {"error": "no answer"}
+    application.stop_presence()
+    pump(application, lambda: "no answer" in caplog.text)
+
+    assert application.message.get() == "Stop refused"
+    assert application.stop_button.instate(["!disabled"])
+
+    runner.replies["clear"] = {"name": "Coding"}
+    runner.replies["status"] = None
+    application.stop_button.invoke()
+    pump(application, lambda: application.message.get() == "Stopped Coding")
+    pump(application, lambda: not application.polling and not application.stopping)
+
+    assert application.message.get() == "Stopped Coding"
+    assert notified == []
+
+
+def test_a_presence_lost_after_a_failed_stop_is_reported(
+    make: Callable[..., Application],
+    runner: FakeRunner,
+    notified: list[tuple[str, str]],
+    caplog: pytest.LogCaptureFixture,
+):
+    runner.replies["status"] = {"name": "Coding", "connected": True}
+    application = make(presence=True)
+    pump(application, lambda: application.presence_status is not None)
+
+    runner.replies["clear"] = {"error": "stop refused"}
+    runner.replies["status"] = {"error": "no answer"}
+    application.stop_presence()
+    pump(application, lambda: "no answer" in caplog.text)
+    assert notified == []
+
+    runner.replies["status"] = None
+    application.poll_presence()
+    pump(application, lambda: bool(notified))
+
+    assert notified == [(TITLE, "The presence of Coding stopped")]
+
+
+def test_a_failed_check_after_a_stop_neither_revives_the_presence_nor_hides_a_later_loss(
+    make: Callable[..., Application],
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    runner: FakeRunner,
+    caplog: pytest.LogCaptureFixture,
+):
+    favourite.presence.client_id = "123"
+    repository.add(favourite)
+    runner.replies["status"] = {"name": "Coding", "connected": True}
+    application = make(presence=True)
+    application.load("Coding")
+    pump(application, lambda: application.presence_status is not None)
+
+    runner.replies["clear"] = {"name": "Coding"}
+    runner.replies["status"] = {"error": "no answer"}
+    application.stop_presence()
+    pump(application, lambda: "no answer" in caplog.text)
+
+    assert application.message.get() == "Stopped Coding"
+    assert application.status.presence.get() == "No presence running"
+
+    runner.replies["apply"] = {"name": "Coding"}
+    runner.replies["status"] = {"name": "Coding", "connected": True}
+    application.show_presence()
+    pump(application, lambda: application.presence_status is not None)
+
+    runner.replies["status"] = None
+    application.poll_presence()
+    pump(application, lambda: application.message.get() == "The presence of Coding stopped")
+
+
 def test_switching_the_theme_applies_and_saves_it(
     application: Application,
     saved_settings: list[Settings],
