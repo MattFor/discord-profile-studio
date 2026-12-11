@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from copy import deepcopy
 
 from discord_profile_studio.models.favourite import Favourite
 
@@ -9,6 +10,8 @@ Watcher = Callable[[], None]
 class AppState:
     def __init__(self) -> None:
         self.current: Favourite = Favourite()
+        # The stored content the edits started from
+        self.loaded: Favourite = deepcopy(self.current)
         self.hovered: Favourite | None = None
         self._dirty: bool = False
         self._listeners: list[Listener] = []
@@ -54,12 +57,14 @@ class AppState:
 
     def set_current(self, favourite: Favourite) -> None:
         self.current = favourite
+        self.loaded = deepcopy(favourite)
         self._dirty = False
         self.notify()
         self.changed()
 
     # The loaded favourite was written, its name may be new too
     def saved(self) -> None:
+        self.loaded = deepcopy(self.current)
         self._dirty = False
         self.changed()
 

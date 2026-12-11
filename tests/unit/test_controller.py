@@ -1,5 +1,6 @@
 import subprocess
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -12,9 +13,14 @@ from discord_profile_studio.core.exceptions import (
     StorageError,
     ValidationError,
 )
-from discord_profile_studio.gui.controller import StudioController, matches, sort_key
+from discord_profile_studio.gui.controller import (
+    FavouriteConflictError,
+    StudioController,
+    matches,
+    sort_key,
+)
 from discord_profile_studio.gui.state import AppState
-from discord_profile_studio.models import Favourite, Presence
+from discord_profile_studio.models import Favourite, Presence, Widget
 from discord_profile_studio.rpc import background
 from discord_profile_studio.rpc.background import BackgroundPresence, Shown, Status
 from discord_profile_studio.rpc.control import Message
@@ -84,6 +90,7 @@ def controller(
 ) -> StudioController:
     favourite.presence.client_id = "123"
     repository.add(favourite)
+    state.set_current(favourite)
     return StudioController(state, repository, presence, clock=lambda: NOW)
 
 
@@ -155,6 +162,143 @@ def test_saving_a_loaded_favourite_writes_it_and_clears_dirty(
 
     assert repository.get("Coding").presence.details == "Edited"
     assert not state.dirty
+
+
+def edit_stored(repository: FavouriteRepository, **parts: Any) -> None:
+    repository.update(replace(repository.get("Coding"), **parts))
+
+
+def test_saving_keeps_stored_changes_to_parts_not_edited_in_the_window(
+    controller: StudioController,
+    state: AppState,
+    repository: FavouriteRepository,
+):
+    edit_stored(repository, presence=Presence(client_id="456"), tags=["night"])
+    state.current.widgets[0].fields[0].value = "43"
+
+    saved = controller.save_current()
+
+    assert saved is state.current
+    assert saved == repository.get("Coding")
+    assert saved.presence.client_id == "456"
+    assert saved.tags == ["night"]
+    assert saved.widgets[0].fields[0].value == "43"
+
+
+def test_a_save_after_a_save_keeps_stored_changes_made_in_between(
+    controller: StudioController,
+    state: AppState,
+    repository: FavouriteRepository,
+):
+    state.current.widgets[0].fields[0].value = "43"
+    controller.save_current()
+    edit_stored(repository, presence=Presence(client_id="456"))
+    state.current.widgets[0].fields[0].value = "44"
+
+    controller.save_current()
+
+    assert repository.get("Coding").presence.client_id == "456"
+    assert repository.get("Coding").widgets[0].fields[0].value == "44"
+
+
+def test_a_new_favourite_saved_twice_keeps_stored_changes_made_in_between(
+    controller: StudioController,
+    state: AppState,
+    repository: FavouriteRepository,
+):
+    controller.new()
+    controller.save_current("Fresh")
+    repository.update(replace(repository.get("Fresh"), presence=Presence(client_id="456")))
+    state.current.widgets = [Widget(application_id="1")]
+
+    controller.save_current()
+
+    assert repository.get("Fresh").presence.client_id == "456"
+    assert repository.get("Fresh").widgets == [Widget(application_id="1")]
+
+
+def test_a_save_after_a_rename_keeps_stored_changes(
+    controller: StudioController,
+    state: AppState,
+    repository: FavouriteRepository,
+):
+    edit_stored(repository, presence=Presence(client_id="456"))
+    state.current.widgets = []
+    controller.rename("Coding", "Hacking")
+
+    controller.save_current()
+
+    assert stored(repository) == ["Hacking"]
+    assert repository.get("Hacking").presence.client_id == "456"
+    assert repository.get("Hacking").widgets == []
+
+
+def test_saving_a_part_changed_on_both_sides_is_refused(
+    controller: StudioController,
+    state: AppState,
+    repository: FavouriteRepository,
+):
+    edit_stored(repository, widgets=[Widget(application_id="1")])
+    state.current.widgets = [Widget(application_id="2")]
+    state.dirty = True
+
+    with pytest.raises(FavouriteConflictError, match="the widgets of 'Coding' also changed"):
+        controller.save_current()
+
+    assert repository.get("Coding").widgets == [Widget(application_id="1")]
+    assert state.current.widgets == [Widget(application_id="2")]
+    assert state.dirty
+
+
+def test_the_same_change_on_both_sides_is_no_conflict(
+    controller: StudioController,
+    state: AppState,
+    repository: FavouriteRepository,
+):
+    edit_stored(repository, widgets=[])
+    state.current.widgets = []
+
+    controller.save_current()
+
+    assert repository.get("Coding").widgets == []
+
+
+def test_an_accepted_overwrite_replaces_only_the_conflicting_part(
+    controller: StudioController,
+    state: AppState,
+    repository: FavouriteRepository,
+):
+    edit_stored(repository, widgets=[], tags=["night"])
+    state.current.widgets = [Widget(application_id="2")]
+
+    with pytest.raises(FavouriteConflictError) as refused:
+        controller.save_current()
+
+    controller.overwrite(refused.value)
+    controller.save_current()
+
+    assert repository.get("Coding").widgets == [Widget(application_id="2")]
+    assert repository.get("Coding").tags == ["night"]
+
+
+def test_a_change_made_after_an_accepted_overwrite_is_a_new_conflict(
+    controller: StudioController,
+    state: AppState,
+    repository: FavouriteRepository,
+):
+    edit_stored(repository, widgets=[])
+    state.current.widgets = [Widget(application_id="2")]
+
+    with pytest.raises(FavouriteConflictError) as refused:
+        controller.save_current()
+
+    controller.overwrite(refused.value)
+    edit_stored(repository, widgets=[Widget(application_id="3")])
+
+    with pytest.raises(FavouriteConflictError):
+        controller.save_current()
+
+    assert repository.get("Coding").widgets == [Widget(application_id="3")]
 
 
 def test_saving_a_new_favourite_needs_a_free_name(

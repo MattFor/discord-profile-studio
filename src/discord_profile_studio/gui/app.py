@@ -4,6 +4,7 @@ import sys
 import tkinter as tk
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
@@ -16,7 +17,11 @@ from discord_profile_studio.gui.components.background import run_in_background
 from discord_profile_studio.gui.components.prompt import ask_text
 from discord_profile_studio.gui.components.status_bar import StatusBar
 from discord_profile_studio.gui.components.tooltip import Tooltip
-from discord_profile_studio.gui.controller import StudioController
+from discord_profile_studio.gui.controller import (
+    FavouriteConflictError,
+    StudioController,
+    differing,
+)
 from discord_profile_studio.gui.editor.panel import EditorPanel
 from discord_profile_studio.gui.favourites.panel import FavouritesPanel
 from discord_profile_studio.gui.layout import WindowLayout
@@ -365,16 +370,45 @@ class Application(tk.Tk):
         # After the name prompt, so a cancelled save leaves nothing marked unsaved
         self.editor.write()
 
-        try:
-            saved = self.controller.save_current(name)
-        except StudioError as e:
-            self.fail(e)
-            return False
+        while True:
+            edited = replace(self.state_store.current)
+
+            try:
+                saved = self.controller.save_current(name)
+                break
+            except FavouriteConflictError as e:
+                if not self._confirm_overwrite(e):
+                    self.fail(e)
+                    return False
+
+                self.controller.overwrite(e)
+            except StudioError as e:
+                self.fail(e)
+                return False
+
+        # Only when stored changes came in, rebuilding the fields loses the keyboard focus
+        if differing(saved, edited):
+            self.editor.read()
 
         self.report(f"Saved {saved.name}")
         self.list_favourites()
         self.favourites.select(saved.name)
         return True
+
+    def _confirm_overwrite(self, conflict: FavouriteConflictError) -> bool:
+        parts = " and ".join(conflict.parts)
+        self.reveal()
+
+        with self.dialog():
+            return messagebox.askyesno(
+                "Favourite changed",
+                f"Overwrite the stored {parts} of {conflict.stored.name!r}?",
+                detail=f"The {parts} also changed outside this window. "
+                "Choose No to keep both the stored version and your unsaved changes.",
+                icon="warning",
+                default="no",
+                parent=self,
+            )
 
     def save_as(self) -> None:
         current = self.state_store.current

@@ -373,6 +373,77 @@ def test_save_updates_a_loaded_favourite(
     assert application.message.get() == "Saved Coding"
 
 
+def type_level(application: Application, value: str) -> WidgetsSection:
+    section = application.editor.sections[Section.WIDGETS]
+    assert isinstance(section, WidgetsSection)
+    section.cards[0].entries["level"].variable.set(value)
+    return section
+
+
+def test_saving_a_widget_edit_keeps_a_client_id_stored_since_loading(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+):
+    repository.add(favourite)
+    application.load("Coding")
+    outside = repository.get("Coding")
+    outside.presence.client_id = "456"
+    repository.update(outside)
+    type_level(application, "43")
+
+    assert application.save()
+
+    assert repository.get("Coding").presence.client_id == "456"
+    assert repository.get("Coding").widgets[0].fields[0].value == "43"
+    assert application.state_store.current == repository.get("Coding")
+
+
+def test_saving_shows_widgets_stored_since_loading(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+):
+    repository.add(favourite)
+    application.load("Coding")
+    outside = repository.get("Coding")
+    outside.widgets[0].fields[0].value = "50"
+    repository.update(outside)
+
+    assert application.save()
+    assert application.save()
+
+    section = application.editor.sections[Section.WIDGETS]
+    assert isinstance(section, WidgetsSection)
+    assert section.cards[0].entries["level"].variable.get() == "50"
+    assert repository.get("Coding").widgets[0].fields[0].value == "50"
+    assert not application.state_store.dirty
+
+
+@pytest.mark.parametrize("answer", [False, True])
+def test_saving_asks_before_overwriting_widgets_changed_on_both_sides(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    mocker: MockerFixture,
+    answer: bool,  # noqa: FBT001
+):
+    repository.add(favourite)
+    application.load("Coding")
+    outside = repository.get("Coding")
+    outside.widgets[0].fields[0].value = "50"
+    repository.update(outside)
+    section = type_level(application, "43")
+    ask = mocker.patch.object(messagebox, "askyesno", return_value=answer)
+
+    assert application.save() is answer
+
+    ask.assert_called_once()
+    assert repository.get("Coding").widgets[0].fields[0].value == ("43" if answer else "50")
+    assert section.cards[0].entries["level"].variable.get() == "43"
+    assert application.state_store.dirty is not answer
+
+
 def test_save_as_offers_a_free_name_and_keeps_the_original(
     application: Application,
     repository: FavouriteRepository,

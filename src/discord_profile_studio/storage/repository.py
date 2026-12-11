@@ -30,13 +30,14 @@ class FavouriteRepository:
         _ensure_free(favourites, favourite.name)
         self._save([*favourites, favourite])
 
-    def update(self, favourite: Favourite) -> None:
+    def update(self, favourite: Favourite) -> Favourite:
         favourites = self._load()
         i = _index(favourites, favourite.name)
         favourites[i] = replace(
             favourite, created_at=favourites[i].created_at, updated_at=self._clock()
         )
         self._save(favourites)
+        return favourites[i]
 
     def delete(self, name: str) -> None:
         favourites = self._load()

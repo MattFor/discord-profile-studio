@@ -1,7 +1,7 @@
 import re
 from collections.abc import Callable, Sequence
 from copy import deepcopy
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -18,11 +18,27 @@ from discord_profile_studio.rpc.background import BackgroundPresence, Shown, Sta
 from discord_profile_studio.storage.document import free_name, to_text
 from discord_profile_studio.storage.repository import FavouriteRepository
 
+# What a save writes, compared part by part with the stored copy
+PARTS = ("presence", "widgets", "tags")
 _DIGITS = re.compile(r"(\d+)")
+
+
+class FavouriteConflictError(StorageError):
+    def __init__(self, stored: Favourite, parts: Sequence[str]) -> None:
+        super().__init__(
+            f"not saved, the {' and '.join(parts)} of {stored.name!r} also changed "
+            "outside this window"
+        )
+        self.stored: Favourite = stored
+        self.parts: Sequence[str] = parts
 
 
 def _utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+def differing(a: Favourite, b: Favourite) -> list[str]:
+    return [part for part in PARTS if getattr(a, part) != getattr(b, part)]
 
 
 # Case-insensitive, with numbers in number order: "Fav 2" sorts before "Fav 10"
@@ -81,13 +97,26 @@ class StudioController:
             self._add_as(current, name or "")
         else:
             try:
-                self.repository.update(current)
+                stored = self.repository.get(current.name)
             except FavouriteNotFoundError:
                 # Deleted elsewhere since it was loaded, saving brings it back
                 self.repository.add(current)
+            else:
+                written = self.repository.update(self._merged(stored))
+
+                # In place, a widget fetch in progress holds on to the loaded favourite
+                for field in fields(Favourite):
+                    setattr(current, field.name, getattr(written, field.name))
+
+                self.state.notify()
 
         self.state.saved()
         return current
+
+    # The next save may replace the conflicting parts, unless they change yet again
+    def overwrite(self, conflict: FavouriteConflictError) -> None:
+        for part in conflict.parts:
+            setattr(self.state.loaded, part, getattr(conflict.stored, part))
 
     # The loaded favourite carries on under the new name, the stored original stays as it was
     def save_as(self, name: str) -> Favourite:
@@ -205,6 +234,19 @@ class StudioController:
             raise RpcError(msg)
 
         return self.presence
+
+    # Parts not edited in the window follow the store
+    def _merged(self, stored: Favourite) -> Favourite:
+        current = self.state.current
+        edited = differing(current, self.state.loaded)
+        changed = differing(stored, self.state.loaded)
+        clashing = differing(current, stored)
+        conflicts = [part for part in edited if part in changed and part in clashing]
+
+        if conflicts:
+            raise FavouriteConflictError(stored, conflicts)
+
+        return replace(stored, **{part: getattr(current, part) for part in edited})
 
     def _add_as(self, favourite: Favourite, name: str) -> None:
         name = name.strip()
