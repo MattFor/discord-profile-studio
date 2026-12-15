@@ -13,6 +13,14 @@ from discord_profile_studio.system.autostart.base import (
 )
 
 DESKTOP_FILE = "discord-profile-studio.desktop"
+EXEC_ESCAPED = ("\\", '"', "`", "$")
+
+
+# Desktop Entry spec: a quoted Exec argument escapes these with a backslash, and % doubles
+def quote_exec(argument: str) -> str:
+    for char in EXEC_ESCAPED:
+        argument = argument.replace(char, "\\" + char)
+    return '"' + argument.replace("%", "%%") + '"'
 
 
 class LinuxAutostart(AutostartBackend):
@@ -28,12 +36,13 @@ class LinuxAutostart(AutostartBackend):
         return self._dir() / DESKTOP_FILE
 
     def _exec(self, *, minimized: bool) -> str:
-        exe = shutil.which("discord-profile-studio-gui")
-        if exe is None:
-            exe = f"{sys.executable} {MODULE_COMMAND}"
+        script = shutil.which("discord-profile-studio-gui")
+        exe = quote_exec(script or sys.executable)
+        if script is None:
+            exe = f"{exe} {MODULE_COMMAND}"
         if minimized:
             exe = exe + " " + START_MINIMIZED
-        return exe
+        return exe.replace("\\", "\\\\")
 
     def enabled(self) -> bool:
         return self._path().exists()
