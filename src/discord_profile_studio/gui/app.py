@@ -916,4 +916,4 @@ class Application(tk.Tk):
 def run() -> None:
     # By name, the launcher imports this module and a plain import would form a cycle
     launcher = importlib.import_module("discord_profile_studio.cli.commands.gui")
-    launcher.app(args=[], prog_name="discord-profile-studio-gui")
+    launcher.app(args=sys.argv[1:], prog_name="discord-profile-studio-gui")
