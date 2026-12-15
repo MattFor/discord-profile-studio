@@ -4,7 +4,12 @@ import winreg
 from pathlib import Path
 
 from discord_profile_studio.core.exceptions import AutostartError
-from discord_profile_studio.system.autostart.base import APP_NAME, START_MINIMIZED, AutostartBackend
+from discord_profile_studio.system.autostart.base import (
+    APP_NAME,
+    MODULE_COMMAND,
+    START_MINIMIZED,
+    AutostartBackend,
+)
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
@@ -21,9 +26,9 @@ class WindowsAutostart(AutostartBackend):
         py = Path(sys.executable)
         if py.name.lower() == "python.exe":
             py = py.with_name(name="pythonw.exe")
-        return f'"{py}" -m discord_profile_studio'
+        return f'"{py}" {MODULE_COMMAND}'
 
-    def _command(self, *, minimized: bool) -> str:
+    def command(self, *, minimized: bool) -> str:
         cmd = self._target()
         if minimized:
             cmd = cmd + " " + START_MINIMIZED
@@ -52,7 +57,7 @@ class WindowsAutostart(AutostartBackend):
                 access=winreg.KEY_SET_VALUE,
             ) as key:
                 winreg.SetValueEx(
-                    key, self.value_name, 0, winreg.REG_SZ, self._command(minimized=minimized)
+                    key, self.value_name, 0, winreg.REG_SZ, self.command(minimized=minimized)
                 )
         except OSError as e:
             msg = f"Failed to enable autostart: {e}"

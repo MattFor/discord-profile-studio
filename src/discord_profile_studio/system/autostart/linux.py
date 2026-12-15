@@ -5,7 +5,12 @@ from pathlib import Path
 from platformdirs import user_config_path
 
 from discord_profile_studio.core.exceptions import AutostartError
-from discord_profile_studio.system.autostart.base import APP_NAME, START_MINIMIZED, AutostartBackend
+from discord_profile_studio.system.autostart.base import (
+    APP_NAME,
+    MODULE_COMMAND,
+    START_MINIMIZED,
+    AutostartBackend,
+)
 
 DESKTOP_FILE = "discord-profile-studio.desktop"
 
@@ -25,7 +30,7 @@ class LinuxAutostart(AutostartBackend):
     def _exec(self, *, minimized: bool) -> str:
         exe = shutil.which("discord-profile-studio-gui")
         if exe is None:
-            exe = f"{sys.executable} -m discord_profile_studio"
+            exe = f"{sys.executable} {MODULE_COMMAND}"
         if minimized:
             exe = exe + " " + START_MINIMIZED
         return exe

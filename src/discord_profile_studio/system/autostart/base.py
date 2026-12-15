@@ -1,7 +1,9 @@
 from abc import ABC, abstractmethod
 
 APP_NAME = "DiscordProfileStudio"
-START_MINIMIZED = "--start-minimized"
+START_MINIMIZED = "--minimized"
+# Without the gui-script, the package runs through the CLI and needs its gui command
+MODULE_COMMAND = "-m discord_profile_studio gui"
 
 
 class AutostartBackend(ABC):
