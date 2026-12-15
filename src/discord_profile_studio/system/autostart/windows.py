@@ -39,14 +39,14 @@ class WindowsAutostart(AutostartBackend):
             with winreg.OpenKey(
                 key=winreg.HKEY_CURRENT_USER, sub_key=RUN_KEY, reserved=0, access=winreg.KEY_READ
             ) as key:
-                value, _ = winreg.QueryValueEx(key, self.value_name)
+                winreg.QueryValueEx(key, self.value_name)
         except FileNotFoundError:
             return False
         except OSError as e:
             msg = "Failed to read autostart state"
             raise AutostartError(msg) from e
         else:
-            return self._target() in value
+            return True
 
     def enable(self, *, minimized: bool = True) -> None:
         try:
