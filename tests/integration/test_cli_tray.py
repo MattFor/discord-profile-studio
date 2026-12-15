@@ -24,8 +24,8 @@ class FakePresence:
 
 
 @pytest.fixture
-def lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    path = tmp_path / "gui.lock"
+def lock(sock_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = sock_dir / "gui.lock"
     monkeypatch.setattr(tray_cli, "lock_file", lambda: path)
     return path
 
