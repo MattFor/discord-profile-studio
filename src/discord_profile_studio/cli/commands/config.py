@@ -77,11 +77,12 @@ def set_(
             fail(f"unknown setting {key!r}, expected one of: {', '.join(current)}")
 
         current[key] = _parse(key, value, current[key])
+        updated = config.from_dict(current)
 
         if key == "autostart":
-            login.apply(bool(current[key]))
-
-        config.save(config.from_dict(current))
+            login.apply(updated.autostart, lambda: config.save(updated))
+        else:
+            config.save(updated)
     except StudioError as e:
         fail(str(e))
 

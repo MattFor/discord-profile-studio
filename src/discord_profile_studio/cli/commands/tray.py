@@ -40,9 +40,8 @@ def autostart(
         if enable is None:
             active = login.registered()
         else:
-            login.apply(enable)
             settings.autostart = active = enable
-            config.save(settings)
+            login.apply(enable, lambda: config.save(settings))
     except StudioError as e:
         fail(str(e))
 
