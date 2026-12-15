@@ -134,7 +134,7 @@ def test_a_file_that_is_not_text_fails_cleanly(tmp_path: Path):
 
 
 def test_a_stub_command_fails_cleanly():
-    result = dps("tray", "status")
+    result = dps("tray", "autostart")
 
     assert result.exit_code == 1
     assert "not available yet" in result.stderr
