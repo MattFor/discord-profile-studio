@@ -595,7 +595,8 @@ def test_a_field_left_out_keeps_the_value_it_was_last_saved_with(
     section = presence_section(application)
     type_each(section, "party.size", "5")
     application.save()
-    type_each(section, "party.size", "5x")
+    type_each(section, "party.size", "56")
+    type_each(section, "party.size", "56x")
 
     application.save()
 
