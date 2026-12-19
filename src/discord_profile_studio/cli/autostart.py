@@ -1,7 +1,7 @@
 import contextlib
 from collections.abc import Callable
 
-from discord_profile_studio.core.exceptions import StudioError
+from discord_profile_studio.core.exceptions import AutostartError, StudioError
 from discord_profile_studio.system.autostart import AutostartBackend, backend, supported
 
 
@@ -20,14 +20,25 @@ def apply(enabled: bool, store: Callable[[], None]) -> None:
         return
 
     target = backend()
-    restore = target.snapshot()
+    restore: Callable[[], None] | None
+
+    try:
+        restore = target.snapshot()
+    except AutostartError:
+        # An entry that cannot be read can still be removed, there is just nothing to put back
+        if enabled:
+            raise
+
+        restore = None
+
     _set(target, enabled=enabled)
 
     try:
         store()
     except StudioError:
-        with contextlib.suppress(StudioError):
-            restore()
+        if restore is not None:
+            with contextlib.suppress(StudioError):
+                restore()
         raise
 
 

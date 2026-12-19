@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from typing import TYPE_CHECKING
 
@@ -154,6 +155,25 @@ def test_linux_snapshot_reports_an_unreadable_entry(linux_backend: LinuxAutostar
 
     with pytest.raises(AutostartError, match="Failed to read autostart state"):
         linux_backend.snapshot()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+    reason="needs a file that its owner cannot read",
+)
+def test_apply_off_removes_an_entry_that_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    monkeypatch.setattr(login, "backend", lambda: LinuxAutostart(autostart_dir=tmp_path))
+    entry = tmp_path / DESKTOP_FILE
+    entry.write_bytes(USER_ENTRY)
+    entry.chmod(0)
+    stored: list[bool] = []
+
+    login.apply(False, lambda: stored.append(True))
+
+    assert stored == [True]
+    assert not entry.exists()
 
 
 @pytest.mark.parametrize("enabled", [True, False])
