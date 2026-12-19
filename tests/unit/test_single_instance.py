@@ -99,6 +99,37 @@ def test_entering_while_another_holds_the_lock_raises(first: SingleInstance, loc
         pass
 
 
+def test_held_sees_a_lock_another_instance_holds(first: SingleInstance, lock: Path):
+    assert first.acquired
+    assert SingleInstance(lock).held()
+
+
+def test_held_is_false_once_the_holder_releases_the_lock(first: SingleInstance, lock: Path):
+    first.release()
+
+    assert not SingleInstance(lock).held()
+    assert SingleInstance(lock).acquire()
+
+
+def test_held_is_false_and_creates_nothing_when_no_instance_ever_ran(lock: Path):
+    assert not SingleInstance(lock).held()
+    assert not lock.exists()
+
+
+def test_held_opens_no_listener_and_writes_no_key(lock: Path, monkeypatch: pytest.MonkeyPatch):
+    def no_listener(*_: object, **_options: object) -> None:
+        msg = "AF_UNIX path too long"
+        raise OSError(msg)
+
+    lock.touch()
+    monkeypatch.setattr(single_instance, "Listener", no_listener)
+    probe = SingleInstance(lock)
+
+    assert not probe.held()
+    assert not probe.key_path.exists()
+    assert not probe.acquired
+
+
 def test_a_killed_holder_frees_the_lock(lock: Path):
     holder = subprocess.Popen(  # noqa: S603
         [sys.executable, "-c", HOLD, str(lock)],

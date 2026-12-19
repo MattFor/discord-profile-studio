@@ -31,19 +31,23 @@ def run(
     gui.launch(favourite=favourite, minimized=True, tray=True)
 
 
-def _studio_running() -> bool:
-    guard = SingleInstance(lock_file())
-
-    if not guard.acquire():
-        return True
-
-    guard.release()
-    return False
+# None when the lock cannot be read
+def _studio_running() -> bool | None:
+    try:
+        return SingleInstance(lock_file()).held()
+    except OSError:
+        return None
 
 
 @app.command(help="Show whether the studio is running and what the presence shows.")
 def status() -> None:
-    studio = "running" if _studio_running() else "not running"
+    running = _studio_running()
+
+    if running is None:
+        studio = "Studio state is unknown"
+    else:
+        studio = "Studio is running" if running else "Studio is not running"
+
     presence = BackgroundPresence().status()
 
     if presence is None:
@@ -52,7 +56,7 @@ def status() -> None:
         link = "connected to Discord" if presence.connected else "waiting for Discord"
         shown = f"showing {presence.name!r}, {link}"
 
-    console.print(f"Studio is {studio}, {shown}", markup=False)
+    console.print(f"{studio}, {shown}", markup=False)
 
 
 @app.command(

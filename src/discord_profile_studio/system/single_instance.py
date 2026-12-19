@@ -113,17 +113,7 @@ class SingleInstance:
     def acquire(self) -> bool:
         fd = os.open(ensure_private(self.lock_path), os.O_RDWR | os.O_CREAT, FILE_MODE)
 
-        try:
-            if sys.platform == "win32":
-                import msvcrt  # noqa: PLC0415
-
-                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl  # noqa: PLC0415
-
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            os.close(fd)
+        if not self._lock(fd):
             return False
 
         listener: Listener | None = None
@@ -158,6 +148,19 @@ class SingleInstance:
         self._thread.start()
         self.acquired = True
         return True
+
+    # Tests the lock alone: with no listener, no launch can hand this process a request
+    def held(self) -> bool:
+        try:
+            fd = os.open(self.lock_path, os.O_RDWR)
+        except FileNotFoundError:
+            return False
+
+        if not self._lock(fd):
+            return True
+
+        self._unlock(fd)
+        return False
 
     def release(self) -> None:
         if not self.acquired:
@@ -225,6 +228,24 @@ class SingleInstance:
         sender.start()
         sender.join(TIMEOUT)
         return delivered.is_set()
+
+    # Closes the descriptor when another process holds the lock
+    @staticmethod
+    def _lock(fd: int) -> bool:
+        try:
+            if sys.platform == "win32":
+                import msvcrt  # noqa: PLC0415
+
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl  # noqa: PLC0415
+
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            return False
+
+        return True
 
     @staticmethod
     def _unlock(fd: int) -> None:
