@@ -1002,6 +1002,40 @@ def test_showing_unsaved_changes_is_refused(
     assert application.message.get() == "Save the changes to 'Coding' before showing it"
 
 
+def test_a_refused_show_in_a_hidden_window_is_also_notified(
+    make: Callable[..., Application],
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    notified: list[tuple[str, str]],
+):
+    repository.add(favourite)
+    application = make(presence=True)
+    application.load("Coding")
+    application.state_store.dirty = True
+
+    application.show_presence()
+    pump(application, lambda: bool(notified))
+
+    assert application.message.get() == "Save the changes to 'Coding' before showing it"
+    assert notified == [(TITLE, "Save the changes to 'Coding' before showing it")]
+
+
+@pytest.mark.parametrize("action", ["show_presence", "stop_presence"])
+def test_a_presence_request_while_busy_is_reported_and_notified_not_dropped(
+    make: Callable[..., Application],
+    notified: list[tuple[str, str]],
+    action: str,
+):
+    application = make(presence=True)
+    application.presence_busy = True
+
+    getattr(application, action)()
+    pump(application, lambda: bool(notified))
+
+    assert application.message.get() == app_module.BUSY
+    assert notified == [(TITLE, app_module.BUSY)]
+
+
 def test_a_presence_lost_elsewhere_is_reported_and_notified(
     make: Callable[..., Application],
     runner: FakeRunner,
@@ -1073,8 +1107,10 @@ def test_a_failed_stop_shows_the_error_and_can_be_tried_again(
     pump(application, lambda: application.message.get() == "Stopped Coding")
     pump(application, lambda: not application.polling and not application.stopping)
 
+    pump(application, lambda: len(notified) == 2)
+
     assert application.message.get() == "Stopped Coding"
-    assert notified == []
+    assert notified == [(TITLE, "Stop refused"), (TITLE, "Stopped Coding")]
 
 
 def test_a_presence_lost_after_a_failed_stop_is_reported(
@@ -1090,14 +1126,14 @@ def test_a_presence_lost_after_a_failed_stop_is_reported(
     runner.replies["clear"] = {"error": "stop refused"}
     runner.replies["status"] = {"error": "no answer"}
     application.stop_presence()
-    pump(application, lambda: "no answer" in caplog.text)
-    assert notified == []
+    pump(application, lambda: "no answer" in caplog.text and bool(notified))
+    assert notified == [(TITLE, "Stop refused")]
 
     runner.replies["status"] = None
     application.poll_presence()
-    pump(application, lambda: bool(notified))
+    pump(application, lambda: len(notified) == 2)
 
-    assert notified == [(TITLE, "The presence of Coding stopped")]
+    assert notified[-1] == (TITLE, "The presence of Coding stopped")
 
 
 def test_a_failed_check_after_a_stop_neither_revives_the_presence_nor_hides_a_later_loss(

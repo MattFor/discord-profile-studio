@@ -17,6 +17,7 @@ import httpx
 import pytest
 
 from discord_profile_studio.auth.token import Token, TokenKind
+from discord_profile_studio.cli import autostart as login
 from discord_profile_studio.core.exceptions import TokenNotFoundError
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.models import (
@@ -33,6 +34,7 @@ from discord_profile_studio.models import (
     WidgetField,
 )
 from discord_profile_studio.rpc import ipc
+from discord_profile_studio.system.autostart import AutostartBackend
 from discord_profile_studio.widgets.api import API, IDENTITY_API, token_account
 
 WIDGET_APP = "1234567890"
@@ -122,6 +124,37 @@ def state(favourite: Favourite) -> AppState:
     state = AppState()
     state.set_current(favourite)
     return state
+
+
+class FakeAutostart(AutostartBackend):
+    def __init__(self) -> None:
+        self.active: bool = False
+        self.minimized: bool | None = None
+        self.error: Exception | None = None
+
+    def _check(self) -> None:
+        if self.error is not None:
+            raise self.error
+
+    def enabled(self) -> bool:
+        self._check()
+        return self.active
+
+    def enable(self, *, minimized: bool = True) -> None:
+        self._check()
+        self.active = True
+        self.minimized = minimized
+
+    def disable(self) -> None:
+        self._check()
+        self.active = False
+
+
+@pytest.fixture(autouse=True)
+def login_entry(monkeypatch: pytest.MonkeyPatch) -> FakeAutostart:
+    fake = FakeAutostart()
+    monkeypatch.setattr(login, "backend", lambda: fake)
+    return fake
 
 
 @pytest.fixture

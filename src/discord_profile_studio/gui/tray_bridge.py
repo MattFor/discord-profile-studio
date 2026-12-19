@@ -1,23 +1,113 @@
-import tkinter as tk
+import queue
+from collections.abc import Callable, Iterable
+from typing import TYPE_CHECKING
 
-from discord_profile_studio.gui.controller import StudioController
-from discord_profile_studio.tray.icon import TrayIcon
+from discord_profile_studio.gui.app import Application
+from discord_profile_studio.system.single_instance import Message
+from discord_profile_studio.tray.actions import Action, build_menu
+from discord_profile_studio.tray.menu import TrayMenu
+
+if TYPE_CHECKING:
+    from discord_profile_studio.tray.icon import TrayIcon
+
+# How often the window picks up tray clicks and requests from a second launch
+POLL_MS = 200
 
 
+# Only the Tk thread touches Tk: the tray and a second launch leave work here for poll
 class TrayBridge:
-    def __init__(self, root: tk.Tk, controller: StudioController, tray: TrayIcon) -> None:
+    def __init__(
+        self,
+        root: Application,
+        requests: Callable[[], Iterable[Message]],
+        *,
+        close_to_tray: bool = True,
+    ) -> None:
         self.root = root
-        self.controller = controller
-        self.tray = tray
+        self.requests = requests
+        self.close_to_tray = close_to_tray
+        self.tray: TrayIcon | None = None
+        self.actions: queue.Queue[Action] = queue.Queue()
+        self.closed = False
+        self.poll_job: str | None = None
 
-    def install(self) -> None:
-        raise NotImplementedError
+    @property
+    def tray_alive(self) -> bool:
+        return self.tray is not None and self.tray.running
+
+    # Safe from any thread
+    def enqueue(self, action: Action) -> None:
+        self.actions.put(action)
+
+    def menu(self) -> TrayMenu:
+        return build_menu(
+            self.enqueue,
+            show=self.restore,
+            toggle_presence=self.toggle_presence,
+            quit_app=self.root.request_quit,
+        )
+
+    def install(self, *, minimized: bool = False) -> None:
+        self.root.on_quit = self.quit
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
+
+        if minimized:
+            # Without a tray icon a hidden window could only come back through a second launch
+            if self.tray_alive:
+                self.root.withdraw()
+            else:
+                self.root.iconify()
+
+        self.poll_job = self.root.after(POLL_MS, self.poll)
 
     def hide_to_tray(self) -> None:
-        raise NotImplementedError
+        self.root.hide()
 
     def restore(self) -> None:
-        raise NotImplementedError
+        self.root.reveal()
 
+    # Without a live tray, or with close_to_tray off, closing quits after the unsaved-changes
+    # question
     def on_close(self) -> None:
-        raise NotImplementedError
+        if self.close_to_tray and self.tray_alive:
+            self.hide_to_tray()
+        else:
+            self.root.request_quit()
+
+    def toggle_presence(self) -> None:
+        if self.root.presence_status is None:
+            self.root.show_presence()
+        else:
+            self.root.stop_presence()
+
+    def quit(self) -> None:
+        if self.tray is not None:
+            self.tray.stop()
+
+        self.closed = True
+
+        if self.poll_job is not None:
+            self.root.after_cancel(self.poll_job)
+
+        self.root.destroy()
+
+    def poll(self) -> None:
+        # Rescheduled first so one bad request or action cannot stop polling
+        self.poll_job = self.root.after(POLL_MS, self.poll)
+
+        if self.tray is not None and not self.tray.running:
+            self.tray = None
+
+            if self.root.state() == "withdrawn":
+                self.restore()
+
+        for request in self.requests():
+            self.root.handle_request(request.get("favourite"))
+
+        while not self.closed:
+            try:
+                action = self.actions.get_nowait()
+            except queue.Empty:
+                return
+
+            action()

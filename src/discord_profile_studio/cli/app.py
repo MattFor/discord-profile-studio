@@ -56,7 +56,6 @@ COMMAND_NAMES = {
 # One-liners for the groups whose modules do not set their own help yet
 GROUP_HELP = {
     "gui": "Open the studio window, or bring a running one to the front.",
-    "tray": "Keep the studio in the system tray. Not available yet.",
 }
 
 

@@ -1,26 +1,25 @@
 import ctypes
-import queue
 import sys
 import time
 import tkinter as tk
-from collections.abc import Callable
-from functools import partial
 
 import typer
 
 from discord_profile_studio.cli.console import fail, success
-from discord_profile_studio.core.exceptions import StudioError
+from discord_profile_studio.core import config
+from discord_profile_studio.core.exceptions import ConfigError, StudioError
 from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.paths import favourites_file, lock_file, window_file
 from discord_profile_studio.gui.app import Application
 from discord_profile_studio.gui.controller import StudioController
 from discord_profile_studio.gui.state import AppState
+from discord_profile_studio.gui.tray_bridge import TrayBridge
 from discord_profile_studio.rpc.background import BackgroundPresence
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.system import notifications
 from discord_profile_studio.system.single_instance import SingleInstance
 from discord_profile_studio.tray.icon import TrayIcon
-from discord_profile_studio.tray.menu import TrayMenu, TrayMenuItem
+from discord_profile_studio.tray.menu import TrayMenu
 
 app = typer.Typer(
     no_args_is_help=False,
@@ -28,8 +27,6 @@ app = typer.Typer(
     help="Open the studio window, or bring a running one to the front.",
 )
 
-# How often the window picks up requests from a second launch
-POLL_MS = 200
 HANDOFF_SECONDS = 5.0
 RETRY_SECONDS = 0.1
 ASFW_ANY = -1
@@ -37,28 +34,7 @@ ASFW_ANY = -1
 log = get(__name__)
 
 
-# Menu actions run on the tray's thread, so they only queue work for the Tk thread
-def create_tray_icon(
-    actions: queue.Queue[Callable[[], None]],
-    *,
-    favourite: str | None,
-    on_show: Callable[[], None],
-    on_quit: Callable[[], None],
-) -> TrayIcon:
-    menu = TrayMenu(
-        items=[
-            TrayMenuItem(
-                label="Show",
-                action=partial(actions.put, on_show),
-                default=True,
-            ),
-            TrayMenuItem(
-                label="Quit",
-                action=partial(actions.put, on_quit),
-            ),
-        ],
-    )
-
+def create_tray_icon(menu: TrayMenu, *, favourite: str | None) -> TrayIcon:
     title = "Discord Profile Studio"
     if favourite:
         title += f" — {favourite}"
@@ -66,6 +42,14 @@ def create_tray_icon(
     icon = TrayIcon(menu)
     icon.set_tooltip(title)
     return icon
+
+
+def _close_to_tray() -> bool:
+    try:
+        return config.load().close_to_tray
+    except ConfigError as e:
+        log.warning("closing to the tray, the settings could not be read: %s", e)
+        return True
 
 
 def _acquire(guard: SingleInstance) -> bool:
@@ -114,18 +98,9 @@ def _window(state: AppState) -> Application:
     return root
 
 
-def _start_tray(
-    root: Application,
-    actions: queue.Queue[Callable[[], None]],
-    favourite: str | None,
-) -> TrayIcon | None:
+def _start_tray(bridge: TrayBridge, favourite: str | None) -> TrayIcon | None:
     try:
-        icon = create_tray_icon(
-            actions,
-            favourite=favourite,
-            on_show=root.reveal,
-            on_quit=root.request_quit,
-        )
+        icon = create_tray_icon(bridge.menu(), favourite=favourite)
         icon.start()
     except Exception as e:
         # Unsupported platforms or missing tray support still open the window
@@ -170,61 +145,12 @@ def _run(
     tray: bool,
 ) -> None:
     root = _window(state)
-    actions: queue.Queue[Callable[[], None]] = queue.Queue()
-    tray_icon = _start_tray(root, actions, favourite) if tray else None
-    closed = False
+    bridge = TrayBridge(root, guard.take_all, close_to_tray=_close_to_tray())
 
-    def quit_app() -> None:
-        nonlocal closed
+    if tray:
+        bridge.tray = _start_tray(bridge, favourite)
 
-        if tray_icon is not None:
-            tray_icon.stop()
-
-        closed = True
-        root.after_cancel(poll_job)
-        root.destroy()
-
-    # Closing hides to the tray; without a live one it quits, after the unsaved-changes question
-    def on_close() -> None:
-        if tray_icon is not None and tray_icon.running:
-            root.hide()
-        else:
-            root.request_quit()
-
-    # Only the Tk thread touches Tk, and a request sent before mainloop starts waits its turn
-    def poll() -> None:
-        nonlocal tray_icon, poll_job
-        # Rescheduled first so one bad request or action cannot stop polling
-        poll_job = root.after(POLL_MS, poll)
-
-        if tray_icon is not None and not tray_icon.running:
-            tray_icon = None
-
-            if root.state() == "withdrawn":
-                root.reveal()
-
-        for request in guard.take_all():
-            root.handle_request(request.get("favourite"))
-
-        while not closed:
-            try:
-                action = actions.get_nowait()
-            except queue.Empty:
-                return
-
-            action()
-
-    root.on_quit = quit_app
-    root.protocol("WM_DELETE_WINDOW", on_close)
-
-    if minimized:
-        # Without a tray icon a hidden window could only come back through a second launch
-        if tray_icon is not None and tray_icon.running:
-            root.withdraw()
-        else:
-            root.iconify()
-
-    poll_job = root.after(POLL_MS, poll)
+    bridge.install(minimized=minimized)
     root.mainloop()
 
 

@@ -1,6 +1,7 @@
 import typer
 
 from discord_profile_studio.auth.store import canonical
+from discord_profile_studio.cli import autostart as login
 from discord_profile_studio.cli.console import fail, line, print_json, success
 from discord_profile_studio.cli.options import Command
 from discord_profile_studio.core import config
@@ -49,7 +50,10 @@ def show() -> None:
 @app.command(
     "set",
     cls=Command,
-    help="Change one setting. Switches take true or false (also yes/no, on/off, 1/0).",
+    help=(
+        "Change one setting. Switches take true or false (also yes/no, on/off, 1/0). "
+        "Setting autostart also adds or removes the login entry, as dps tray autostart does."
+    ),
 )
 def set_(
     key: str = typer.Argument(
@@ -73,7 +77,12 @@ def set_(
             fail(f"unknown setting {key!r}, expected one of: {', '.join(current)}")
 
         current[key] = _parse(key, value, current[key])
-        config.save(config.from_dict(current))
+        updated = config.from_dict(current)
+
+        if key == "autostart":
+            login.apply(updated.autostart, lambda: config.save(updated))
+        else:
+            config.save(updated)
     except StudioError as e:
         fail(str(e))
 

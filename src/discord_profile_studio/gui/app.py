@@ -15,7 +15,7 @@ from discord_profile_studio.core.paths import favourites_file
 from discord_profile_studio.gui import layout, theme
 from discord_profile_studio.gui.components.background import run_in_background
 from discord_profile_studio.gui.components.prompt import ask_text
-from discord_profile_studio.gui.components.status_bar import StatusBar
+from discord_profile_studio.gui.components.status_bar import StatusBar, sentence
 from discord_profile_studio.gui.components.tooltip import Tooltip
 from discord_profile_studio.gui.controller import (
     FavouriteConflictError,
@@ -38,6 +38,7 @@ from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.system import monitors
 
 TITLE = "Discord Profile Studio"
+BUSY = "The presence is busy, try again in a moment"
 NEW_NAME = "New favourite"
 PRESENCE_POLL_MS = 3000
 # How often a request from a second launch checks whether the dialog in its way has closed
@@ -571,12 +572,13 @@ class Application(tk.Tk):
 
     def show_presence(self) -> None:
         if self.presence_busy:
+            self._announce(BUSY)
             return
 
         try:
             name = self.controller.check_current("showing")
         except StudioError as e:
-            self.fail(e)
+            self._announce(describe(e), error=True)
             return
 
         self.report(f"Starting the presence of {name}")
@@ -584,6 +586,7 @@ class Application(tk.Tk):
 
     def stop_presence(self) -> None:
         if self.presence_busy:
+            self._announce(BUSY)
             return
 
         self.stopping = True
@@ -730,25 +733,25 @@ class Application(tk.Tk):
 
     def _shown(self, result: Shown | Exception) -> None:
         if isinstance(result, Exception):
-            self.fail(result)
+            self._announce(describe(result), error=True)
             return
 
         self.stopping = False
-        self.report(result.warning or f"Showing {result.name}")
+        self._announce(result.warning or f"Showing {result.name}")
 
     def _stopped(self, result: str | Exception | None) -> None:
         if isinstance(result, Exception):
             self.stopping = False
-            self.fail(result)
+            self._announce(describe(result), error=True)
             return
 
         self.presence_status = None
 
         if result is None:
             self.stopping = False
-            self.report("No presence is running")
+            self._announce("No presence is running")
         else:
-            self.report(f"Stopped {result}")
+            self._announce(f"Stopped {result}")
 
     def _polled(self, result: Status | Exception | None) -> None:
         self.polling = False
@@ -770,15 +773,19 @@ class Application(tk.Tk):
 
     # Stopped by something else: the CLI, a crash, the user logging out
     def _lost(self, name: str) -> None:
-        text = f"The presence of {name} stopped"
-        self.report(text)
+        self._announce(f"The presence of {name} stopped")
+
+    # Presence results can arrive, or the tray can ask, while the window is hidden or in the back
+    def _announce(self, text: str, *, error: bool = False) -> None:
+        self.report(text, error=error)
 
         # Only worth a notification when the window is not where the user is looking
         if self.notify is None or self.focus_displayof() is not None:
             return
 
         notify = self.notify
-        run_in_background(self, lambda: notify(TITLE, text), lambda _: None, "dps-notify")
+        shown = sentence(text)
+        run_in_background(self, lambda: notify(TITLE, shown), lambda _: None, "dps-notify")
 
     def _presence_controls(self) -> None:
         available = self.controller.presence is not None
@@ -909,4 +916,4 @@ class Application(tk.Tk):
 def run() -> None:
     # By name, the launcher imports this module and a plain import would form a cycle
     launcher = importlib.import_module("discord_profile_studio.cli.commands.gui")
-    launcher.app(args=[], prog_name="discord-profile-studio-gui")
+    launcher.app(args=sys.argv[1:], prog_name="discord-profile-studio-gui")

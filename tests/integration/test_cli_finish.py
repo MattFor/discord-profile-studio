@@ -12,6 +12,7 @@ from discord_profile_studio.cli import app, console as console_cli, options
 from discord_profile_studio.cli.commands import (
     auth as auth_cli,
     favourites as favourites_cli,
+    tray as tray_cli,
     widgets as widgets_cli,
 )
 from discord_profile_studio.models import Favourite, FieldType, Widget, WidgetField
@@ -133,7 +134,12 @@ def test_a_file_that_is_not_text_fails_cleanly(tmp_path: Path):
     assert result.stderr.startswith("error cannot read")
 
 
-def test_a_stub_command_fails_cleanly():
+def test_a_command_not_implemented_yet_fails_cleanly(monkeypatch: pytest.MonkeyPatch):
+    def not_ready() -> bool:
+        raise NotImplementedError
+
+    monkeypatch.setattr(tray_cli, "_studio_running", not_ready)
+
     result = dps("tray", "status")
 
     assert result.exit_code == 1

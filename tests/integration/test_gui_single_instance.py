@@ -1,4 +1,3 @@
-import queue
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -15,14 +14,15 @@ from discord_profile_studio.cli import app
 from discord_profile_studio.cli.commands import gui as gui_cli
 from discord_profile_studio.core import config
 from discord_profile_studio.core.config import Settings
-from discord_profile_studio.core.exceptions import TrayUnavailableError
+from discord_profile_studio.core.exceptions import ConfigError, TrayUnavailableError
+from discord_profile_studio.gui import tray_bridge
 from discord_profile_studio.gui.app import Application
 from discord_profile_studio.models import Favourite
 from discord_profile_studio.rpc.background import BackgroundPresence
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.system.single_instance import Message, SingleInstance
 from discord_profile_studio.tray.icon import TrayIcon
-from discord_profile_studio.tray.menu import TrayMenu
+from discord_profile_studio.tray.menu import TrayMenu, TrayMenuItem
 
 runner = CliRunner()
 
@@ -199,16 +199,12 @@ def test_the_window_gets_the_real_presence_layout_and_notifier(window: Any, tmp_
 
 
 def test_create_tray_icon_builds_a_tray_icon_instance():
-    icon = gui_cli.create_tray_icon(
-        queue.Queue(),
-        favourite="Coding",
-        on_show=lambda: None,
-        on_quit=lambda: None,
-    )
+    menu = TrayMenu(items=[TrayMenuItem(label="Show", default=True)])
+
+    icon = gui_cli.create_tray_icon(menu, favourite="Coding")
 
     assert isinstance(icon, TrayIcon)
-    assert [item.label for item in icon.menu.items] == ["Show", "Quit"]
-    assert icon.menu.items[0].default is True
+    assert icon.menu is menu
 
 
 def test_a_broken_tray_falls_back_to_a_window_without_one(
@@ -284,9 +280,74 @@ def test_a_tray_that_dies_after_start_reveals_the_window_and_quits_on_close(
     root.hide.assert_not_called()
 
 
+@pytest.fixture
+def live_tray(mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch) -> Any:
+    tray = mocker.Mock(spec=TrayIcon)
+    tray.running = True
+    monkeypatch.setattr(gui_cli, "create_tray_icon", lambda *_, **__: tray)
+    return tray
+
+
+@pytest.mark.parametrize(
+    ("settings", "called"),
+    [(Settings(close_to_tray=True), "hide"), (Settings(close_to_tray=False), "request_quit")],
+)
+def test_closing_the_window_with_a_live_tray_follows_the_close_to_tray_setting(
+    window: Any,
+    live_tray: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Settings,
+    called: str,
+):
+    assert live_tray.running
+    monkeypatch.setattr(config, "load", lambda: settings)
+    root = window.return_value
+
+    def close() -> None:
+        on_close = next(
+            call.args[1]
+            for call in root.protocol.call_args_list
+            if call.args[0] == "WM_DELETE_WINDOW"
+        )
+        on_close()
+
+    root.mainloop.side_effect = close
+
+    result = runner.invoke(app, ["gui"])
+
+    assert result.exit_code == 0, result.output
+    assert [name for name in ("hide", "request_quit") if getattr(root, name).called] == [called]
+
+
+def test_unreadable_settings_still_close_to_the_tray(
+    window: Any,
+    live_tray: Any,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    assert live_tray.running
+
+    def broken() -> Settings:
+        msg = "bad settings"
+        raise ConfigError(msg)
+
+    monkeypatch.setattr(config, "load", broken)
+    root = window.return_value
+
+    def close() -> None:
+        root.protocol.call_args.args[1]()
+
+    root.mainloop.side_effect = close
+
+    result = runner.invoke(app, ["gui"])
+
+    assert result.exit_code == 0, result.output
+    root.hide.assert_called_once_with()
+    root.request_quit.assert_not_called()
+
+
 class ClickableTray:
     def __init__(self, menu: TrayMenu) -> None:
-        self.actions = {item.label: item.action for item in menu.items}
+        self.actions = {item.label: item.action for item in menu.items if not item.separator}
         self.running = False
         self.clicks_while_stopping: list[str] = []
         self.blocked: list[str] = []
@@ -332,7 +393,10 @@ def drive_window(root: Any, drive: Callable[[Callable[[], None]], None]) -> None
     assert result.exit_code == 0, result.exception
 
 
-@pytest.mark.parametrize(("label", "method"), [("Show", "reveal"), ("Quit", "request_quit")])
+@pytest.mark.parametrize(
+    ("label", "method"),
+    [("Show", "reveal"), ("Start/stop presence", "stop_presence"), ("Quit", "request_quit")],
+)
 def test_a_tray_click_makes_no_tk_call_until_the_window_polls(
     window: Any,
     clickable: list[ClickableTray],
@@ -366,7 +430,7 @@ def test_a_failing_tray_action_keeps_polling_and_later_actions(
         with pytest.raises(RuntimeError, match="boom"):
             poll()
 
-        root.after.assert_called_once_with(gui_cli.POLL_MS, poll)
+        root.after.assert_called_once_with(tray_bridge.POLL_MS, poll)
         poll()
         root.request_quit.assert_called_once_with()
 
@@ -414,7 +478,7 @@ def test_tray_clicks_while_the_tray_stops_do_not_block_a_real_window_from_quitti
             states.append(root.state())
             tray.click("Quit")
 
-        root.after(gui_cli.POLL_MS * 3, quit_from_tray)
+        root.after(tray_bridge.POLL_MS * 3, quit_from_tray)
         mainloop(root)
 
     monkeypatch.setattr(Application, "mainloop", drive)
