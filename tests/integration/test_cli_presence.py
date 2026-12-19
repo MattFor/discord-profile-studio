@@ -264,6 +264,39 @@ def test_an_oversized_handshake_does_not_stop_the_runner_listener():
 
 
 @pytest.mark.usefixtures("channel")
+def test_asks_wait_while_the_runner_answers_another():
+    answering = threading.Event()
+    release = threading.Event()
+
+    def handle(_: Message) -> Message:
+        answering.set()
+        release.wait(5)
+        return {"name": "Coding", "connected": True}
+
+    replies: list[Message | None] = []
+    askers = [
+        threading.Thread(target=lambda: replies.append(control.ask({"cmd": "status"})), daemon=True)
+        for _ in range(3)
+    ]
+
+    with control.listen(handle):
+        askers[0].start()
+        assert answering.wait(5)
+
+        # Two more queue up behind the one being answered
+        for asker in askers[1:]:
+            asker.start()
+
+        time.sleep(0.3)
+        release.set()
+
+        for asker in askers:
+            asker.join(10)
+
+    assert replies == [{"name": "Coding", "connected": True}] * 3
+
+
+@pytest.mark.usefixtures("channel")
 def test_a_broken_runner_listener_is_retried_without_spinning(broken_listener: list[float]):
     with control.listen(lambda _: {}):
         time.sleep(0.5)
