@@ -28,6 +28,8 @@ type Message = dict[str, Any]
 
 # Seconds a second instance waits for the first before giving up
 TIMEOUT = 2.0
+# macOS refuses a connect at once when the queue of waiting ones is full
+BACKLOG = 16
 # Seconds the first waits for its window to take a request, well inside TIMEOUT so a request
 # is either taken and answered or dropped before the sender retries
 ACK_TIMEOUT = TIMEOUT / 2
@@ -169,7 +171,7 @@ class SingleInstance:
                 Path(self.address).unlink(missing_ok=True)
 
             # Without a key here: _session runs the key check with a timeout
-            listener = Listener(self.address)
+            listener = Listener(self.address, backlog=BACKLOG)
             write_private(self.key_path, key)
         except BaseException:
             if listener is not None:

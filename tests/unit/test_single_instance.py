@@ -347,3 +347,23 @@ def test_a_socket_left_by_a_crash_is_replaced(lock: Path):
     with guard:
         threading.Timer(0.05, guard.take_all).start()
         assert SingleInstance(lock).notify_existing({"favourite": None})
+
+
+def test_the_listener_queues_more_than_one_waiting_launch(
+    lock: Path, monkeypatch: pytest.MonkeyPatch
+):
+    queues: list[int] = []
+    real = single_instance.Listener
+
+    def listener(address: str, backlog: int = 1) -> object:
+        queues.append(backlog)
+        return real(address, backlog=backlog)
+
+    monkeypatch.setattr(single_instance, "Listener", listener)
+    guard = SingleInstance(lock)
+
+    assert guard.acquire()
+    guard.release()
+
+    assert queues == [single_instance.BACKLOG]
+    assert single_instance.BACKLOG > 1
