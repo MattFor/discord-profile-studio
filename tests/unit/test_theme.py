@@ -60,6 +60,33 @@ def test_switching_restyles_plain_tk_widgets_made_earlier(root: tk.Tk):
     assert str(root.cget("background")) == light["background"]
 
 
+def test_switching_recolours_the_list_of_a_combobox_made_earlier(root: tk.Tk):
+    theme.apply(root, "dark")
+    combo = ttk.Combobox(root)
+
+    theme.apply(root, "light")
+
+    listbox = f"{root.tk.call('ttk::combobox::PopdownWindow', combo)}.f.l"
+
+    if not int(root.tk.call("winfo", "exists", listbox)):
+        pytest.skip("Aqua on Tk 9 lists the values in a native menu")
+
+    assert str(root.tk.call(listbox, "cget", "-background")) == theme.palette("light")["field"]
+
+
+def test_a_combobox_list_without_a_listbox_does_not_stop_a_switch(root: tk.Tk):
+    # The popdown Aqua builds on Tk 9: a native menu, no Listbox
+    root.tk.eval("""
+        proc ttk::combobox::PopdownWindow {cb} {
+            if {![winfo exists $cb.popdown]} { toplevel $cb.popdown; menu $cb.popdown.menu }
+            return $cb.popdown
+        }
+    """)
+    ttk.Combobox(root)
+
+    assert theme.apply(root, "light") == "light"
+
+
 def test_plain_tk_widgets_made_later_follow_the_option_database(root: tk.Tk):
     theme.apply(root, "light")
 
