@@ -1,5 +1,6 @@
 import shutil
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from platformdirs import user_config_path
@@ -63,6 +64,27 @@ class LinuxAutostart(AutostartBackend):
         except OSError as e:
             msg = f"Failed to disable autostart: {e}"
             raise AutostartError(msg) from e
+
+    def snapshot(self) -> Callable[[], None]:
+        path = self._path()
+
+        try:
+            content = path.read_bytes()
+        except FileNotFoundError:
+            return self.disable
+        except OSError as e:
+            msg = f"Failed to read autostart state: {e}"
+            raise AutostartError(msg) from e
+
+        def restore() -> None:
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(content)
+            except OSError as e:
+                msg = f"Failed to restore autostart: {e}"
+                raise AutostartError(msg) from e
+
+        return restore
 
     def render_desktop_entry(self, *, minimized: bool) -> str:
         lines = [

@@ -150,6 +150,16 @@ class FakeAutostart(AutostartBackend):
         self._check()
         self.active = False
 
+    def snapshot(self):
+        self._check()
+        before = self.active, self.minimized
+
+        def restore() -> None:
+            self._check()
+            self.active, self.minimized = before
+
+        return restore
+
 
 @pytest.fixture(autouse=True)
 def login_entry(monkeypatch: pytest.MonkeyPatch) -> FakeAutostart:

@@ -270,6 +270,23 @@ def test_tray_autostart_restores_the_login_entry_when_the_setting_cannot_be_save
     assert not settings.exists()
 
 
+@pytest.mark.parametrize(
+    "args", [("tray", "autostart", "--disable"), ("config", "set", "autostart", "off")]
+)
+def test_a_failed_save_puts_back_the_login_entry_that_was_there(
+    monkeypatch: pytest.MonkeyPatch, login_entry: FakeAutostart, args: tuple[str, ...]
+):
+    # An entry this command did not write, so a rewrite would set minimized
+    login_entry.active = True
+    monkeypatch.setattr(config, "save", failing_save)
+
+    result = dps(*args)
+
+    assert result.exit_code == 1
+    assert login_entry.active
+    assert login_entry.minimized is None
+
+
 def test_config_set_autostart_restores_the_login_entry_when_the_setting_cannot_be_saved(
     monkeypatch: pytest.MonkeyPatch, login_entry: FakeAutostart
 ):

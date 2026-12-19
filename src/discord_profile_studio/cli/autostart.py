@@ -12,7 +12,7 @@ def _set(target: AutostartBackend, *, enabled: bool) -> None:
         target.disable()
 
 
-# The login entry changes first; if storing the setting then fails, the entry goes back
+# The login entry changes first; if storing the setting then fails, the entry goes back as it was
 def apply(enabled: bool, store: Callable[[], None]) -> None:
     # Without a backend there is no entry to remove, so switching off only stores the setting
     if not enabled and not supported():
@@ -20,14 +20,14 @@ def apply(enabled: bool, store: Callable[[], None]) -> None:
         return
 
     target = backend()
-    before = target.enabled()
+    restore = target.snapshot()
     _set(target, enabled=enabled)
 
     try:
         store()
     except StudioError:
         with contextlib.suppress(StudioError):
-            _set(target, enabled=before)
+            restore()
         raise
 
 
