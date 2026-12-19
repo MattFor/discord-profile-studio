@@ -145,7 +145,7 @@ def _run(
     tray: bool,
 ) -> None:
     root = _window(state)
-    bridge = TrayBridge(root, guard.take_all, close_to_tray=_close_to_tray())
+    bridge = TrayBridge(root, guard.take_all, close_to_tray=_close_to_tray)
 
     if tray:
         bridge.tray = _start_tray(bridge, favourite)

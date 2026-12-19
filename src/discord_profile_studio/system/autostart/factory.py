@@ -4,6 +4,12 @@ from typing import LiteralString
 from discord_profile_studio.core.exceptions import AutostartError
 from discord_profile_studio.system.autostart.base import AutostartBackend
 
+PLATFORMS = ("win32", "linux")
+
+
+def supported() -> bool:
+    return sys.platform in PLATFORMS
+
 
 def backend() -> AutostartBackend:
     if sys.platform == "win32":

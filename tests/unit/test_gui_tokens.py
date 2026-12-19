@@ -1,4 +1,8 @@
+import gc
+import threading
+import time
 import tkinter as tk
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from tkinter import messagebox, simpledialog
 from unittest.mock import MagicMock
@@ -10,6 +14,7 @@ from pytest_mock import MockerFixture
 
 from discord_profile_studio.auth import encrypted_store, store as store_module
 from discord_profile_studio.auth.encrypted_store import EncryptedFileStore
+from discord_profile_studio.auth.store import TokenStore
 from discord_profile_studio.auth.token import Token
 from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import AuthError
@@ -20,6 +25,16 @@ pytestmark = pytest.mark.gui
 
 PASSPHRASE = "correct horse battery staple"
 SECRET = "aBcDeFgHiJkLmNoPqRsTuVwXyZ012345"
+
+
+# The store opens on a thread: a collection there must never free a Tk object
+@pytest.fixture(autouse=True)
+def tk_garbage() -> Iterator[None]:
+    gc.collect()
+    gc.disable()
+    yield
+    gc.enable()
+    gc.collect()
 
 
 @pytest.fixture(autouse=True)
@@ -48,10 +63,46 @@ def existing(path: Path) -> None:
     EncryptedFileStore(path, PASSPHRASE).set("main", Token(access_token=SECRET))
 
 
+def wait(widget: tk.Misc, condition: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 5
+
+    while not condition():
+        assert time.monotonic() < deadline, "the token store never answered"
+        widget.update()
+        time.sleep(0.01)
+
+
+def unlocked(access: TokenAccess) -> TokenStore | None:
+    found: list[TokenStore | None] = []
+    access.store(found.append)
+    wait(access.parent, lambda: bool(found))
+    return found[0]
+
+
+def opened(access: TokenAccess) -> TokenStore | Exception:
+    found: list[TokenStore | Exception] = []
+    access.opened(found.append)
+    wait(access.parent, lambda: bool(found))
+    return found[0]
+
+
+class SlowOpen:
+    def __init__(self) -> None:
+        self.release: threading.Event = threading.Event()
+        self.threads: list[threading.Thread] = []
+        self.made: list[TokenStore] = []
+
+    def __call__(self) -> TokenStore:
+        self.threads.append(threading.current_thread())
+        self.release.wait(5)
+        self.made.append(EncryptedFileStore(Path("unused.enc")))
+        return self.made[-1]
+
+
 def test_a_new_store_asks_for_the_passphrase_twice(access: TokenAccess, mocker: MockerFixture):
     ask = answers(mocker, PASSPHRASE, PASSPHRASE)
 
-    store = access.store()
+    store = unlocked(access)
 
     assert isinstance(store, EncryptedFileStore)
     assert not store.locked
@@ -62,14 +113,14 @@ def test_a_new_store_asks_for_the_passphrase_twice(access: TokenAccess, mocker: 
 def test_a_mismatched_repeat_asks_again(access: TokenAccess, mocker: MockerFixture):
     ask = answers(mocker, PASSPHRASE, "typo", PASSPHRASE, PASSPHRASE)
 
-    assert access.store() is not None
+    assert unlocked(access) is not None
     assert prompts(ask)[2].startswith(MISMATCH)
 
 
 def test_an_empty_passphrase_is_refused(access: TokenAccess, mocker: MockerFixture):
     ask = answers(mocker, "", PASSPHRASE, PASSPHRASE)
 
-    assert access.store() is not None
+    assert unlocked(access) is not None
     assert prompts(ask)[1].startswith(EMPTY)
 
 
@@ -77,7 +128,7 @@ def test_an_existing_store_asks_once(access: TokenAccess, isolated: Path, mocker
     existing(isolated)
     ask = answers(mocker, PASSPHRASE)
 
-    store = access.store()
+    store = unlocked(access)
 
     assert store is not None
     assert store.get("main").access_token == SECRET
@@ -90,7 +141,7 @@ def test_a_wrong_passphrase_says_so_and_can_be_retried(
     existing(isolated)
     ask = answers(mocker, "wrong", PASSPHRASE)
 
-    store = access.store()
+    store = unlocked(access)
 
     assert store is not None
     assert "wrong passphrase" in prompts(ask)[1]
@@ -103,9 +154,9 @@ def test_the_unlocked_store_is_kept_for_the_window(
     existing(isolated)
     ask = answers(mocker, PASSPHRASE)
 
-    first = access.store()
+    first = unlocked(access)
 
-    assert access.store() is first
+    assert unlocked(access) is first
     assert ask.call_count == 1
 
 
@@ -115,24 +166,24 @@ def test_a_cancelled_prompt_returns_none_and_asks_again_next_time(
     existing(isolated)
     ask = answers(mocker, None, PASSPHRASE)
 
-    assert access.store() is None
-    assert access.store() is not None
+    assert unlocked(access) is None
+    assert unlocked(access) is not None
     assert ask.call_count == 2
 
 
 def test_cancelling_the_repeat_returns_none(access: TokenAccess, mocker: MockerFixture):
     answers(mocker, PASSPHRASE, None)
 
-    assert access.store() is None
+    assert unlocked(access) is None
 
 
 def test_forget_opens_the_store_again(access: TokenAccess, isolated: Path, mocker: MockerFixture):
     existing(isolated)
     ask = answers(mocker, PASSPHRASE, PASSPHRASE)
 
-    access.store()
+    unlocked(access)
     access.forget()
-    access.store()
+    unlocked(access)
 
     assert ask.call_count == 2
 
@@ -144,7 +195,7 @@ def test_a_damaged_store_shows_the_problem_in_the_prompt(
     isolated.write_bytes(damage)
     ask = answers(mocker, PASSPHRASE, None)
 
-    assert access.store() is None
+    assert unlocked(access) is None
     assert "Could not read the token store" in prompts(ask)[1]
 
 
@@ -158,7 +209,7 @@ def test_a_failing_backend_shows_a_message_without_the_secret(
     monkeypatch.setattr(tokens_module, "open_store", broken)
     shown = mocker.patch.object(messagebox, "showerror")
 
-    assert access.store() is None
+    assert unlocked(access) is None
 
     message = shown.call_args.args[1]
     assert "backend exploded" in message
@@ -179,9 +230,9 @@ def test_every_token_store_dialog_is_held_open_by_the_guard(
     mocker.patch.object(messagebox, "showerror", side_effect=answer)
     access = TokenAccess(root, guard)
 
-    access.store()
+    unlocked(access)
     monkeypatch.setattr(tokens_module, "open_store", mocker.Mock(side_effect=AuthError("broken")))
-    access.store()
+    unlocked(access)
 
     assert seen == [(1, 0), (2, 1)]
     assert context.__exit__.call_count == 2
@@ -191,8 +242,99 @@ def test_opened_never_asks(access: TokenAccess, isolated: Path, mocker: MockerFi
     existing(isolated)
     ask = answers(mocker)
 
-    store = access.opened()
+    store = opened(access)
 
     assert isinstance(store, EncryptedFileStore)
     assert store.locked
     assert ask.call_count == 0
+
+
+def test_the_store_opens_off_the_tk_thread_and_everyone_waits_for_one_open(
+    root: tk.Tk, access: TokenAccess, monkeypatch: pytest.MonkeyPatch
+):
+    slow = SlowOpen()
+    monkeypatch.setattr(tokens_module, "open_store", slow)
+    found: list[TokenStore | Exception] = []
+
+    access.opened(found.append)
+    access.opened(found.append)
+    root.update()
+
+    assert found == []
+    slow.release.set()
+    wait(root, lambda: len(found) == 2)
+    assert found == [slow.made[0], slow.made[0]]
+    assert opened(access) is slow.made[0]
+    assert len(slow.threads) == 1
+    assert slow.threads[0] is not threading.main_thread()
+
+
+def test_an_open_from_before_forget_is_not_kept(
+    root: tk.Tk, access: TokenAccess, monkeypatch: pytest.MonkeyPatch
+):
+    slow = SlowOpen()
+    monkeypatch.setattr(tokens_module, "open_store", slow)
+    found: list[TokenStore | Exception] = []
+
+    access.opened(found.append)
+    access.forget()
+    slow.release.set()
+    wait(root, lambda: bool(found))
+
+    assert len(slow.made) == 2
+    assert found == [slow.made[1]]
+    assert opened(access) is slow.made[1]
+
+
+def test_a_failed_open_answers_every_caller_and_is_tried_again_next_time(
+    root: tk.Tk, access: TokenAccess, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    failure = AuthError("The OS keyring is locked")
+    failing = mocker.Mock(side_effect=failure)
+    monkeypatch.setattr(tokens_module, "open_store", failing)
+    shown = mocker.patch.object(messagebox, "showerror")
+    found: list[TokenStore | Exception | None] = []
+
+    access.opened(found.append)
+    access.store(found.append)
+    wait(root, lambda: len(found) == 2)
+
+    assert found == [failure, None]
+    assert shown.call_args.args[1] == "The OS keyring is locked"
+    assert isinstance(opened(access), AuthError)
+    assert failing.call_count == 2
+
+
+def test_an_unexpected_open_error_shows_only_its_type(
+    access: TokenAccess, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    broken = mocker.Mock(side_effect=RuntimeError(f"token={SECRET}"))
+    monkeypatch.setattr(tokens_module, "open_store", broken)
+    shown = mocker.patch.object(messagebox, "showerror")
+
+    assert unlocked(access) is None
+    assert shown.call_args.args[1] == "Unexpected error: RuntimeError"
+
+
+def test_every_waiter_runs_even_when_an_earlier_one_raises(
+    access: TokenAccess, monkeypatch: pytest.MonkeyPatch
+):
+    reported: list[BaseException] = []
+
+    def report(_kind: object, value: BaseException, _trace: object) -> None:
+        reported.append(value)
+
+    monkeypatch.setattr(access.parent, "report_callback_exception", report, raising=False)
+    ran: list[str] = []
+
+    def broken(_result: object) -> None:
+        msg = "first waiter failed"
+        raise RuntimeError(msg)
+
+    access.opened(broken)
+    access.opened(lambda _result: ran.append("second"))
+    wait(access.parent, lambda: bool(ran))
+
+    assert ran == ["second"]
+    wait(access.parent, lambda: bool(reported))
+    assert str(reported[0]) == "first waiter failed"

@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import os
 import sys
 from typing import TYPE_CHECKING
 
 import pytest
 
-from discord_profile_studio.core.exceptions import AutostartError
+from discord_profile_studio.cli import autostart as login
+from discord_profile_studio.core.exceptions import AutostartError, ConfigError
 from discord_profile_studio.system.autostart import linux
 from discord_profile_studio.system.autostart.base import START_MINIMIZED
-from discord_profile_studio.system.autostart.factory import backend
+from discord_profile_studio.system.autostart.factory import backend, supported
 from discord_profile_studio.system.autostart.linux import DESKTOP_FILE, LinuxAutostart
 
 if TYPE_CHECKING:
@@ -18,6 +20,12 @@ if TYPE_CHECKING:
     from discord_profile_studio.system.autostart.windows import WindowsAutostart
 
 TEST_VALUE_NAME = "DPS-Test-DoNotUse"
+USER_ENTRY = b"[Desktop Entry]\r\nExec=/old/dps --edited\r\n# \xff not utf-8\r\n"
+
+
+def failing_store() -> None:
+    msg = "Could not write the settings"
+    raise ConfigError(msg)
 
 
 @pytest.fixture
@@ -123,6 +131,75 @@ def test_linux_default_directory_is_autostart_under_user_config(
     assert (tmp_path / "autostart" / DESKTOP_FILE).exists()
 
 
+def test_linux_snapshot_puts_back_the_exact_entry(linux_backend: LinuxAutostart, tmp_path: Path):
+    (tmp_path / DESKTOP_FILE).write_bytes(USER_ENTRY)
+    restore = linux_backend.snapshot()
+
+    linux_backend.disable()
+    restore()
+
+    assert (tmp_path / DESKTOP_FILE).read_bytes() == USER_ENTRY
+
+
+def test_linux_snapshot_without_an_entry_removes_one_added_later(linux_backend: LinuxAutostart):
+    restore = linux_backend.snapshot()
+
+    linux_backend.enable(minimized=True)
+    restore()
+
+    assert not linux_backend.enabled()
+
+
+def test_linux_snapshot_reports_an_unreadable_entry(linux_backend: LinuxAutostart, tmp_path: Path):
+    (tmp_path / DESKTOP_FILE).mkdir()
+
+    with pytest.raises(AutostartError, match="Failed to read autostart state"):
+        linux_backend.snapshot()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+    reason="needs a file that its owner cannot read",
+)
+def test_apply_off_removes_an_entry_that_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    monkeypatch.setattr(login, "backend", lambda: LinuxAutostart(autostart_dir=tmp_path))
+    entry = tmp_path / DESKTOP_FILE
+    entry.write_bytes(USER_ENTRY)
+    entry.chmod(0)
+    stored: list[bool] = []
+
+    login.apply(enabled=False, store=lambda: stored.append(True))
+
+    assert stored == [True]
+    assert not entry.exists()
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_apply_puts_back_a_user_entry_when_the_setting_cannot_be_stored(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, enabled: bool
+):
+    monkeypatch.setattr(login, "backend", lambda: LinuxAutostart(autostart_dir=tmp_path))
+    (tmp_path / DESKTOP_FILE).write_bytes(USER_ENTRY)
+
+    with pytest.raises(ConfigError):
+        login.apply(enabled, failing_store)
+
+    assert (tmp_path / DESKTOP_FILE).read_bytes() == USER_ENTRY
+
+
+def test_apply_removes_a_new_entry_when_the_setting_cannot_be_stored(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    monkeypatch.setattr(login, "backend", lambda: LinuxAutostart(autostart_dir=tmp_path))
+
+    with pytest.raises(ConfigError):
+        login.apply(True, failing_store)  # noqa: FBT003
+
+    assert not (tmp_path / DESKTOP_FILE).exists()
+
+
 def test_backend_returns_linux_on_linux(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(sys, "platform", "linux")
     assert isinstance(backend(), LinuxAutostart)
@@ -133,6 +210,17 @@ def test_backend_rejects_unsupported_platform(monkeypatch: pytest.MonkeyPatch, p
     monkeypatch.setattr(sys, "platform", platform)
     with pytest.raises(AutostartError):
         backend()
+
+
+@pytest.mark.parametrize(
+    ("platform", "expected"),
+    [("linux", True), ("win32", True), ("darwin", False), ("freebsd", False)],
+)
+def test_supported_names_the_platforms_with_a_backend(
+    monkeypatch: pytest.MonkeyPatch, platform: str, *, expected: bool
+):
+    monkeypatch.setattr(sys, "platform", platform)
+    assert supported() is expected
 
 
 @pytest.mark.windows
@@ -164,6 +252,36 @@ def test_windows_disable_clears_enabled(windows_backend: WindowsAutostart):
 @pytest.mark.windows
 def test_windows_disable_without_value_is_silent(windows_backend: WindowsAutostart):
     windows_backend.disable()
+    assert not windows_backend.enabled()
+
+
+@pytest.mark.windows
+def test_windows_snapshot_puts_back_the_exact_value_and_type(windows_backend: WindowsAutostart):
+    import winreg  # noqa: PLC0415
+
+    from discord_profile_studio.system.autostart.windows import RUN_KEY  # noqa: PLC0415
+
+    edited = r'"%LOCALAPPDATA%\old dps\pythonw.exe" -m discord_profile_studio gui'
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+        winreg.SetValueEx(key, TEST_VALUE_NAME, 0, winreg.REG_EXPAND_SZ, edited)
+    restore = windows_backend.snapshot()
+
+    windows_backend.disable()
+    restore()
+
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_READ) as key:
+        assert winreg.QueryValueEx(key, TEST_VALUE_NAME) == (edited, winreg.REG_EXPAND_SZ)
+
+
+@pytest.mark.windows
+def test_windows_snapshot_without_a_value_removes_one_added_later(
+    windows_backend: WindowsAutostart,
+):
+    restore = windows_backend.snapshot()
+
+    windows_backend.enable(minimized=True)
+    restore()
+
     assert not windows_backend.enabled()
 
 

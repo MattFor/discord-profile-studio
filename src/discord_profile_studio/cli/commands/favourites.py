@@ -1,3 +1,5 @@
+from collections.abc import Callable
+from enum import Enum
 from pathlib import Path
 
 import typer
@@ -6,6 +8,7 @@ from rich.markup import escape
 from discord_profile_studio.cli.console import (
     confirm,
     console,
+    error,
     fail,
     line,
     print_json,
@@ -13,24 +16,53 @@ from discord_profile_studio.cli.console import (
     table,
 )
 from discord_profile_studio.cli.options import (
+    ACTIVITY_NAME,
+    ACTIVITY_TYPE,
+    BUTTON1_LABEL,
+    BUTTON1_URL,
+    BUTTON2_LABEL,
+    BUTTON2_URL,
     CLIENT_ID,
     DETAILS,
+    DETAILS_URL,
+    END,
     JSON_OUTPUT,
     LARGE_IMAGE,
+    LARGE_TEXT,
+    LARGE_URL,
     NAME,
+    PARTY_MAX,
+    PARTY_SIZE,
     SMALL_IMAGE,
+    SMALL_TEXT,
+    SMALL_URL,
+    START,
     STATE,
+    STATE_URL,
+    STATUS_DISPLAY,
+    TIMESTAMPS,
     Command,
+    word,
+    words,
 )
+from discord_profile_studio.core.entry import parse_number, parse_time
 from discord_profile_studio.core.exceptions import (
     FavouriteNotFoundError,
     StorageError,
     ValidationError,
 )
 from discord_profile_studio.core.paths import favourites_file
+from discord_profile_studio.core.validation import validate_presence
 from discord_profile_studio.gui.controller import StudioController, matches
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.models.favourite import Favourite
+from discord_profile_studio.models.presence import (
+    ActivityType,
+    Button,
+    Presence,
+    StatusDisplay,
+    TimestampMode,
+)
 from discord_profile_studio.storage.document import free_name, from_text, to_text
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.storage.serializers import favourite_to_dict
@@ -41,6 +73,31 @@ app = typer.Typer(
 )
 
 SOURCES = ("customrp", "dps")
+
+type Reader = Callable[[str], object]
+
+# Field path or group of the validation -> the option that sets it
+OPTIONS = {
+    "client_id": "--client-id",
+    "name": "--name",
+    "details": "--details",
+    "details_url": "--details-url",
+    "state": "--state",
+    "state_url": "--state-url",
+    "large_image.key": "--large-image",
+    "large_image.text": "--large-text",
+    "large_image.url": "--large-url",
+    "small_image.key": "--small-image",
+    "small_image.text": "--small-text",
+    "small_image.url": "--small-url",
+    "party": "--party-size and --party-max",
+    "timestamps": "--timestamps, --start and --end",
+    "buttons": "--button1-label, --button1-url, --button2-label and --button2-url",
+    "buttons.0.label": "--button1-label",
+    "buttons.0.url": "--button1-url",
+    "buttons.1.label": "--button2-label",
+    "buttons.1.url": "--button2-url",
+}
 
 
 def _repository() -> FavouriteRepository:
@@ -113,6 +170,39 @@ def show(name: str = NAME) -> None:
     print_json(favourite_to_dict(_repository().get(name)))
 
 
+def _choice[T: Enum](kind: type[T]) -> Callable[[str], T]:
+    def read(text: str) -> T:
+        wanted = text.strip().lower().replace("_", "-")
+
+        for member in kind:
+            if word(member) == wanted:
+                return member
+
+        msg = f"expected one of: {words(kind)}"
+        raise ValueError(msg)
+
+    return read
+
+
+# An empty label and link together remove the button. True when this call adds a button
+def _set_buttons(
+    presence: Presence, slots: tuple[tuple[str | None, str | None], ...], was: int
+) -> bool:
+    for slot, (label, url) in enumerate(slots):
+        if label is not None or url is not None:
+            presence.buttons += [Button() for _ in range(slot + 1 - len(presence.buttons))]
+            presence.buttons[slot].label = presence.buttons[slot].label if label is None else label
+            presence.buttons[slot].url = presence.buttons[slot].url if url is None else url
+
+    if all(value is None for pair in slots for value in pair):
+        return False
+
+    presence.buttons = [button for button in presence.buttons if button.label or button.url]
+
+    # A stored extra button stays, only a call that adds one can break the limit
+    return len(presence.buttons) > was
+
+
 @app.command(
     cls=Command,
     help="Save a favourite, or change a saved one. "
@@ -134,6 +224,24 @@ def save(
         "Repeat for several; replaces the stored tags, --tag '' removes them all.",
         show_default=False,
     ),
+    activity_name: str | None = ACTIVITY_NAME,
+    activity_type: str | None = ACTIVITY_TYPE,
+    status_display: str | None = STATUS_DISPLAY,
+    details_url: str | None = DETAILS_URL,
+    state_url: str | None = STATE_URL,
+    large_text: str | None = LARGE_TEXT,
+    large_url: str | None = LARGE_URL,
+    small_text: str | None = SMALL_TEXT,
+    small_url: str | None = SMALL_URL,
+    party_size: str | None = PARTY_SIZE,
+    party_max: str | None = PARTY_MAX,
+    timestamps: str | None = TIMESTAMPS,
+    start: str | None = START,
+    end: str | None = END,
+    button1_label: str | None = BUTTON1_LABEL,
+    button1_url: str | None = BUTTON1_URL,
+    button2_label: str | None = BUTTON2_LABEL,
+    button2_url: str | None = BUTTON2_URL,
 ) -> None:
     repository = _repository()
 
@@ -152,23 +260,87 @@ def save(
     # Options left out keep the stored value
     presence = favourite.presence
 
-    if client_id is not None:
-        presence.client_id = client_id
-
-    if details is not None:
-        presence.details = details
-
-    if state is not None:
-        presence.state = state
-
-    if large_image is not None:
-        presence.large_image.key = large_image
-
-    if small_image is not None:
-        presence.small_image.key = small_image
-
     if tag:
         favourite.tags = list(dict.fromkeys(text.strip() for text in tag if text.strip()))
+
+    # The validation paths this call sets; a stored value it leaves alone is not checked
+    passed = {
+        path
+        for path, value in (
+            ("client_id", client_id),
+            ("details", details),
+            ("state", state),
+            ("large_image.key", large_image),
+            ("small_image.key", small_image),
+            ("name", activity_name),
+            ("details_url", details_url),
+            ("state_url", state_url),
+            ("large_image.text", large_text),
+            ("large_image.url", large_url),
+            ("small_image.text", small_text),
+            ("small_image.url", small_url),
+            ("party", party_size),
+            ("party", party_max),
+            ("timestamps", timestamps),
+            ("timestamps", start),
+            ("timestamps", end),
+        )
+        if value is not None
+    }
+    slots = ((button1_label, button1_url), (button2_label, button2_url))
+
+    for slot, pair in enumerate(slots):
+        if any(value is not None for value in pair):
+            passed |= {f"buttons.{slot}.label", f"buttons.{slot}.url"}
+
+    filled = sum(1 for button in presence.buttons if button.label or button.url)
+    wrong: list[str] = []
+
+    def edit(target: object, field: str, option: str, text: str | None, read: Reader) -> None:
+        if text is None:
+            return
+
+        try:
+            setattr(target, field, read(text))
+        except ValueError as e:
+            wrong.append(f"{option}: {e}")
+
+    for target, field, option, text in (
+        (presence, "client_id", "--client-id", client_id),
+        (presence, "details", "--details", details),
+        (presence, "state", "--state", state),
+        (presence.large_image, "key", "--large-image", large_image),
+        (presence.small_image, "key", "--small-image", small_image),
+        (presence, "name", "--name", activity_name),
+        (presence, "details_url", "--details-url", details_url),
+        (presence, "state_url", "--state-url", state_url),
+        (presence.large_image, "text", "--large-text", large_text),
+        (presence.large_image, "url", "--large-url", large_url),
+        (presence.small_image, "text", "--small-text", small_text),
+        (presence.small_image, "url", "--small-url", small_url),
+    ):
+        edit(target, field, option, text, str)
+
+    edit(presence, "activity_type", "--type", activity_type, _choice(ActivityType))
+    edit(presence, "status_display", "--status-display", status_display, _choice(StatusDisplay))
+    edit(presence.party, "size", "--party-size", party_size, parse_number)
+    edit(presence.party, "maximum", "--party-max", party_max, parse_number)
+    edit(presence.timestamps, "mode", "--timestamps", timestamps, _choice(TimestampMode))
+    edit(presence.timestamps, "start", "--start", start, parse_time)
+    edit(presence.timestamps, "end", "--end", end, parse_time)
+
+    if _set_buttons(presence, slots, filled):
+        passed.add("buttons")
+
+    for path, problem in validate_presence(presence).items():
+        if path in passed and not (path == "client_id" and not presence.client_id):
+            wrong.append(f"{OPTIONS[path]}: {problem}")
+
+    if wrong:
+        for message in wrong:
+            error(message)
+
+        raise typer.Exit(1)
 
     store(favourite)
     success(f"Saved {favourite.name!r}")
@@ -285,7 +457,7 @@ def _import_dps(paths: list[Path]) -> list[str]:
 @app.command(
     "export",
     cls=Command,
-    help="Write a favourite to a file that dps fav import --source dps reads.",
+    help="Write a favourite to a file.\n\nThe file is read by dps fav import --source dps.",
 )
 def export(
     name: str = NAME,

@@ -98,6 +98,10 @@ class Application(tk.Tk):
         self.polling = False
         self.poll_job: str | None = None
         self.stopping = False
+        # What the last show or stop left running, until a status check from after it answers
+        self.presence_left: bool | None = None
+        # Shows and stops finished, a status check that started before one may answer for before
+        self.presence_tasks: int = 0
         self.wanted = (layout.FAVOURITES_WIDTH, layout.PREVIEW_MIN_WIDTH)
         self.minimums: layout.Minimums = (
             layout.FAVOURITES_MIN_WIDTH,
@@ -110,6 +114,13 @@ class Application(tk.Tk):
     @property
     def message(self) -> tk.StringVar:
         return self.status.message
+
+    @property
+    def presence_running(self) -> bool:
+        if self.presence_left is not None:
+            return self.presence_left
+
+        return self.presence_status is not None
 
     # Our own dialogs count through dialog(), anyone else's through the grab it holds
     @property
@@ -375,7 +386,7 @@ class Application(tk.Tk):
                 return False
 
         # After the name prompt, so a cancelled save leaves nothing marked unsaved
-        self.editor.write()
+        self._write()
 
         while True:
             edited = replace(self.state_store.current)
@@ -410,6 +421,14 @@ class Application(tk.Tk):
     def _left_out(self) -> dict[LabelledField, str]:
         presence = self.editor.sections[Section.RPC]
         return presence.left_out() if isinstance(presence, RpcSection) else {}
+
+    def _write(self) -> None:
+        self.editor.write()
+        presence = self.editor.sections[Section.RPC]
+
+        if isinstance(presence, RpcSection):
+            current = self.state_store.current
+            current.presence = presence.to_save(self.state_store.loaded.presence)
 
     def _report_saved(self, text: str, left_out: Collection[LabelledField]) -> None:
         if not left_out:
@@ -448,7 +467,7 @@ class Application(tk.Tk):
         if name is None:
             return
 
-        self.editor.write()
+        self._write()
 
         try:
             self.controller.save_as(name)
@@ -601,7 +620,13 @@ class Application(tk.Tk):
             return
 
         self.polling = True
-        run_in_background(self, self.controller.presence_status, self._polled, "dps-status")
+        asked = self.presence_tasks
+        run_in_background(
+            self,
+            self.controller.presence_status,
+            lambda result: self._polled(result, asked),
+            "dps-status",
+        )
 
     # Records maximised state before withdrawing, since a withdrawn window reports not zoomed
     def hide(self) -> None:
@@ -653,6 +678,14 @@ class Application(tk.Tk):
 
         self.save_layout()
         self.on_quit()
+
+    # Every timer goes with the window, one left behind would call a command that is gone
+    def destroy(self) -> None:
+        for job in self.tk.eval("after info").split():
+            self.tk.call("after", "cancel", job)
+
+        self.poll_job = self.fit_job = None
+        super().destroy()
 
     def set_theme(self, name: str) -> None:
         applied = theme.apply(self, name)
@@ -725,6 +758,7 @@ class Application(tk.Tk):
 
         def finish(result: T | Exception) -> None:
             self.presence_busy = False
+            self.presence_tasks += 1
             done(result)
             self._presence_controls()
             self.poll_presence()
@@ -737,6 +771,7 @@ class Application(tk.Tk):
             return
 
         self.stopping = False
+        self.presence_left = True
         self._announce(result.warning or f"Showing {result.name}")
 
     def _stopped(self, result: str | Exception | None) -> None:
@@ -746,6 +781,7 @@ class Application(tk.Tk):
             return
 
         self.presence_status = None
+        self.presence_left = False
 
         if result is None:
             self.stopping = False
@@ -753,12 +789,18 @@ class Application(tk.Tk):
         else:
             self._announce(f"Stopped {result}")
 
-    def _polled(self, result: Status | Exception | None) -> None:
+    def _polled(self, result: Status | Exception | None, asked: int) -> None:
         self.polling = False
+
+        # The answer may be from before the last show or stop, so it is asked again
+        if asked != self.presence_tasks:
+            self.poll_presence()
+            return
 
         if isinstance(result, Exception):
             log.warning("could not ask the presence for its status: %s", describe(result))
         else:
+            self.presence_left = None
             previous, self.presence_status = self.presence_status, result
 
             if previous is not None and result is None and not self.stopping:
@@ -780,12 +822,19 @@ class Application(tk.Tk):
         self.report(text, error=error)
 
         # Only worth a notification when the window is not where the user is looking
-        if self.notify is None or self.focus_displayof() is not None:
+        if self.notify is None or self._focused():
             return
 
         notify = self.notify
         shown = sentence(text)
         run_in_background(self, lambda: notify(TITLE, shown), lambda _: None, "dps-notify")
+
+    def _focused(self) -> bool:
+        try:
+            return self.focus_displayof() is not None
+        except KeyError:
+            # Python 3.12 cannot name a window Tcl made: an open dropdown, a Tk dialog
+            return True
 
     def _presence_controls(self) -> None:
         available = self.controller.presence is not None

@@ -117,12 +117,31 @@ def test_the_down_key_still_opens_the_list_of_a_combo(root: tk.Tk):
     root.update()
     field.combo.focus_force()
     root.update()
+    popdown = root.tk.call("ttk::combobox::PopdownWindow", field.combo)
+    native = not int(root.tk.call("winfo", "exists", f"{popdown}.f.l"))
+    posted: list[tuple[str, ...]] = []
+
+    # Aqua on Tk 9 lists the values in a native menu, its post holds the test until it closes
+    if native:
+        menu = f"{popdown}.menu"
+        root.tk.call("rename", menu, f"{menu}.real")
+
+        def stand_in(*args: str) -> object:
+            if args[0] == "post":
+                posted.append(args)
+                return ""
+
+            return root.tk.call(f"{menu}.real", *args)
+
+        root.tk.createcommand(menu, stand_in)
 
     field.combo.event_generate("<Down>")
     root.update()
 
-    popdown = root.tk.call("ttk::combobox::PopdownWindow", field.combo)
-    assert root.tk.call("winfo", "ismapped", popdown)
+    if native:
+        assert posted
+    else:
+        assert root.tk.call("winfo", "ismapped", popdown)
 
 
 @pytest.mark.parametrize(("index", "number"), [(0, 1), (1, 2)])

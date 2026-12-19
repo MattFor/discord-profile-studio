@@ -15,7 +15,8 @@ def _timestamps(presence: Presence, moments: dict[TimestampMode, int], now: int)
     if timestamps.mode is TimestampMode.CUSTOM:
         start, end = timestamps.start, timestamps.end
         if start is not None and start > now and end is None:
-            return {"start": now, "end": start}
+            # The apply time, not now: a start that moves would restart the bar at each refresh
+            return {"start": moments[TimestampMode.SINCE_UPDATE], "end": start}
 
         span = {"start": start, "end": end}
         return {key: value for key, value in span.items() if value is not None}

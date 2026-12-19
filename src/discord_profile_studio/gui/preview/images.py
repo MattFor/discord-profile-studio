@@ -29,9 +29,8 @@ RETRY_S = 60.0
 # a DNS lookup has no timeout
 GIVE_UP_S = rpc_assets.TIMEOUT + DEADLINE + TIMEOUT + 5
 # Images downloaded and decoded at once, so a favourite full of large ones cannot pile up memory
+# and a lookup that hangs holds one worker, not a growing number of threads
 WORKERS = 4
-
-_workers = threading.BoundedSemaphore(WORKERS)
 
 # A URL, or the client id of an application and the name of its art asset
 Source = str | tuple[str, str]
@@ -56,6 +55,10 @@ class ImageStore:
         self.timer: str | None = None
         self.poller: str | None = None
         self.closed: bool = False
+        # Loads waiting for a worker; workers start as loads come and end once none are left
+        self.jobs: queue.Queue[Name] = queue.Queue()
+        self.workers: int = 0
+        self.lock: threading.Lock = threading.Lock()
 
     # None until the image is downloaded and decoded, and while it has failed.
     # The key is a URL or the name of an art asset; a radius equal to the size gives a circle
@@ -98,6 +101,12 @@ class ImageStore:
 
         self.timer = self.poller = None
         self.pending.clear()
+
+        # Workers end after the load they are on, a hung lookup keeps only its own
+        with self.lock:
+            while not self.jobs.empty():
+                self.jobs.get_nowait()
+
         # Freed here, a garbage collection on a worker thread must never free Tk images
         self.images.clear()
 
@@ -125,19 +134,44 @@ class ImageStore:
     # Download and decode run off the Tk thread, one after() loop collects every result
     def _load(self, name: Name) -> None:
         self.pending[name] = time.monotonic()
-        threading.Thread(target=self._work, args=(name,), daemon=True, name="dps-images").start()
+        self.jobs.put(name)
+
+        with self.lock:
+            start = self.workers < WORKERS
+
+            if start:
+                self.workers += 1
+
+        if start:
+            threading.Thread(target=self._work, daemon=True, name="dps-images").start()
 
         if self.poller is None:
             self.poller = self.owner.after(POLL_MS, self._poll)
 
-    def _work(self, name: Name) -> None:
-        try:
-            with _workers:
+    def _work(self) -> None:
+        while (name := self._next()) is not None:
+            try:
                 result: Image.Image | Exception = _rounded(self.cache, *name)
-        except Exception as e:  # Any failure leaves the tile in place
-            result = e
+            except Exception as e:  # Any failure leaves the tile in place
+                result = e
 
-        self.results.put((name, result))
+            self.results.put((name, result))
+
+    # Taken and counted under one lock, so a load queued as the last worker ends still gets one
+    def _next(self) -> Name | None:
+        with self.lock:
+            while not self.closed:
+                try:
+                    name = self.jobs.get_nowait()
+                except queue.Empty:
+                    break
+
+                # A load given up on while it waited is skipped
+                if name in self.pending:
+                    return name
+
+            self.workers -= 1
+            return None
 
     def _poll(self) -> None:
         self.poller = None

@@ -33,9 +33,8 @@ class ScrollableFrame(ttk.Frame):
         self.bind("<Enter>", lambda _: self._bind_wheel())
         self.bind("<Leave>", lambda _: self._unbind_wheel())
         self.bind("<Destroy>", lambda _: self._unbind_wheel(), add="+")
-        # The canvas is a plain tk widget, it follows a theme switch by hand
-        self.bind("<<ThemeChanged>>", lambda _: self.recolour(), add="+")
 
+    # The canvas is a plain tk widget, theme.apply recolours it by hand
     def recolour(self) -> None:
         self.canvas.configure(background=ttk.Style(self).lookup("TFrame", "background"))
 

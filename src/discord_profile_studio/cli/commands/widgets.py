@@ -39,12 +39,19 @@ from discord_profile_studio.widgets.api import (
     push_all,
     token_account,
 )
-from discord_profile_studio.widgets.spec import Spec, fit, from_payload, number, problems
+from discord_profile_studio.widgets.spec import (
+    Spec,
+    fit,
+    from_payload,
+    layout,
+    number,
+    problems,
+)
 
 app = typer.Typer(
     no_args_is_help=True,
-    help="Fill in the profile widgets of your Developer Portal apps and push them to your "
-    "profile. Each app's bot token is stored once and serves every favourite.",
+    help="Fill in and push the profile widgets of your apps.\n\n"
+    "Each app's bot token is stored once and serves every favourite.",
 )
 
 
@@ -76,11 +83,6 @@ def _widget(favourite: Favourite, application_id: str) -> Widget:
         fail(f"{favourite.name!r} has no widget for application {application_id}")
 
     return widget
-
-
-# The fields a widget holds stand in for its config until Discord is asked, like in the window
-def _layout(fields: list[WidgetField]) -> Spec:
-    return {field.name: field.kind for field in fields}
 
 
 def _label(widget: Widget) -> str:
@@ -179,7 +181,7 @@ def show(
 @app.command(
     "list",
     cls=Command,
-    help="List the widgets of a favourite in profile order, with their values.",
+    help="List the widgets of a favourite.\n\nThey come in profile order, with their values.",
 )
 def list_widgets(favourite: str = FAVOURITE, as_json: bool = JSON_OUTPUT) -> None:
     stored = _repository().get(favourite)
@@ -203,14 +205,15 @@ def list_widgets(favourite: str = FAVOURITE, as_json: bool = JSON_OUTPUT) -> Non
 
         console.print(listing)
 
-        for problem in problems(widget.fields, _layout(widget.fields)):
+        for problem in problems(widget.fields, layout(widget.fields)):
             console.print(f"  {escape(problem)}")
 
 
 @app.command(
     cls=Command,
-    help="Add an app's widget to a favourite, with the fields of its config on Discord. "
-    "Adding it again refreshes the fields and keeps the values that still fit.",
+    help="Add an app's widget to a favourite.\n\n"
+    "The fields come from its config on Discord. Adding it again refreshes the fields "
+    "and keeps the values that still fit.",
 )
 def add(
     favourite: str = FAVOURITE,
@@ -250,7 +253,7 @@ def add(
     held = current.fields if current else []
 
     if offline:
-        wanted = _layout(held if current else given)
+        wanted = layout(held if current else given)
         name = current.name if current else ""
 
     dropped = ", ".join(
@@ -379,7 +382,7 @@ def push(favourite: str = FAVOURITE, backend: str | None = BACKEND) -> None:
         fail(f"{favourite!r} has no widgets, add one with: dps widget add")
 
     # Checked first, so a wrong value never asks for the store passphrase or reaches Discord
-    check_ready((widget, _layout(widget.fields)) for widget in stored.widgets)
+    check_ready((widget, layout(widget.fields)) for widget in stored.widgets)
 
     store = unlocked_store(backend)
 
