@@ -399,8 +399,9 @@ class AccountSection(EditorSection):
         # Same checks and message as `dps auth store NAME`
         def work() -> str:
             name = canonical(chosen)
-            settings = config.load()
             open_store(name)
+            # Read after the store opens: a keyring prompt can take long enough for another save
+            settings = config.load()
             settings.token_backend = name
             config.save(settings)
             return name

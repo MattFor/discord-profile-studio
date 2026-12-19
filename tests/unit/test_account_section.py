@@ -828,3 +828,29 @@ def test_a_closed_account_tab_stops_listening(root: tk.Tk, state: AppState):
 
     account.destroy()
     tokens.changed()
+
+
+def test_a_setting_saved_while_the_backend_opens_is_kept(
+    root: tk.Tk, section: AccountSection, vault: MemoryKeyring, monkeypatch: pytest.MonkeyPatch
+):
+    assert vault
+    gate = threading.Event()
+    real = store_module.open_store
+
+    def slow(name: str) -> TokenStore:
+        gate.wait(5)
+        return real(name)
+
+    monkeypatch.setattr(account_module, "open_store", slow)
+    section.backend.set("encrypted-file")
+    section.use_backend()
+    time.sleep(0.2)
+    # The window stays usable meanwhile: the View menu saves the theme
+    settings = config.load()
+    settings.theme = "light"
+    config.save(settings)
+    gate.set()
+    settle(root, section)
+
+    assert config.load().token_backend == "encrypted-file"
+    assert config.load().theme == "light"
