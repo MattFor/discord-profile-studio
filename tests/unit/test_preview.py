@@ -604,30 +604,35 @@ def test_show_scrolls_to_the_part_the_open_tab_edits(
     assert (panel.canvas.yview()[0] == 0) is (section is not Section.WIDGETS)
 
 
-def test_the_widgets_stay_in_view_when_the_height_of_the_presence_changes(
+def test_the_widget_in_view_stays_put_when_the_height_of_the_presence_changes(
     root: tk.Tk, panel: PreviewPanel, state: AppState
 ):
     panel.pack(fill="both", expand=True)
     root.geometry("360x300")
     root.deiconify()
-    widgets = [STATS] * 6
+    widgets = [STATS] * 8
     state.set_current(Favourite(presence=Presence(name="Small"), widgets=widgets))
     root.update()
     panel.show(Section.WIDGETS)
     small = panel.widgets_top
+    panel.canvas.yview_moveto(panel.canvas.bbox(panel.cards[4].tag)[1] / panel.height)
+    place = panel.canvas.canvasy(0)
     buttons = [Button("A", "https://example.com"), Button("B", "https://example.com")]
-    big = Presence(name="Big", details="Details", state="State", buttons=buttons)
 
     def above() -> float:
-        return panel.canvas.bbox(panel.cards[0].tag)[1] - panel.canvas.canvasy(0)
+        return panel.canvas.bbox(panel.cards[4].tag)[1] - panel.canvas.canvasy(0)
 
-    state.set_hovered(Favourite(presence=big, widgets=widgets))
-    assert panel.widgets_top > small + SCROLL_STEP
-    assert 0 <= above() <= MARGIN + SCROLL_STEP / 2
+    shown = above()
 
-    state.set_hovered(None)
-    assert panel.widgets_top == small
-    assert 0 <= above() <= MARGIN + SCROLL_STEP / 2
+    for details in ("Details", "Other details", "Third"):
+        big = Presence(name="Big", details=details, state="State", buttons=buttons)
+        state.set_hovered(Favourite(presence=big, widgets=widgets))
+        assert panel.widgets_top > small + SCROLL_STEP
+        assert abs(above() - shown) <= SCROLL_STEP / 2
+
+        state.set_hovered(None)
+        assert panel.widgets_top == small
+        assert panel.canvas.canvasy(0) == place
 
 
 @pytest.mark.parametrize("section", [Section.RPC, Section.WIDGETS])

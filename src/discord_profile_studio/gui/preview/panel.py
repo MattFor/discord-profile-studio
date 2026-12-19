@@ -39,6 +39,9 @@ class PreviewPanel(ttk.Frame):
         # Of what was drawn, and of the canvas when it was drawn
         self.height: int = 0
         self.width: int = 0
+        # Tk rounds the view to whole scroll steps: where a redraw aimed it, and where it landed
+        self.aimed: float = 0
+        self.landed: float | None = None
 
     def build(self) -> None:
         self.scrollbar = ttk.Scrollbar(self, orient="vertical")
@@ -73,10 +76,12 @@ class PreviewPanel(ttk.Frame):
 
     def show(self, section: Section) -> None:
         self.section = section
+        self.landed = None
         top = self.widgets_top - MARGIN if section is Section.WIDGETS else 0
         self.canvas.yview_moveto(top / self.height if self.height else 0)
 
     def refresh(self, favourite: Favourite) -> None:
+        top = self.canvas.canvasy(0)
         self.images.wanted.clear()
         self.presence.clear()
         self.empty.clear()
@@ -92,7 +97,7 @@ class PreviewPanel(ttk.Frame):
         x = max(MARGIN, (self.canvas.winfo_width() - WIDTH) // 2)
         y = MARGIN
         y += self.presence.draw(favourite.presence, x, y, int(time.time())) + MARGIN
-        moved = y != self.widgets_top
+        moved = y - self.widgets_top
         self.widgets_top = y
 
         if not favourite.widgets:
@@ -107,7 +112,14 @@ class PreviewPanel(ttk.Frame):
 
         # Any other redraw keeps the place the user scrolled to
         if moved and self.section is Section.WIDGETS:
-            self.show(self.section)
+            self._follow(top, moved)
+
+    # The widgets in view stay put when the presence card above them changes height
+    def _follow(self, top: float, moved: int) -> None:
+        # Carrying the rounding over, hovering a favourite and back lands where it started
+        self.aimed = (self.aimed if top == self.landed else top) + moved
+        self.canvas.yview_moveto(self.aimed / self.height)
+        self.landed = self.canvas.canvasy(0)
 
     def retry_names(self) -> None:
         self.images.retry_names()
