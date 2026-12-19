@@ -15,8 +15,22 @@ from discord_profile_studio.cli.commands import (
     tray as tray_cli,
     widgets as widgets_cli,
 )
-from discord_profile_studio.models import Favourite, FieldType, Widget, WidgetField
+from discord_profile_studio.core.entry import parse_time
+from discord_profile_studio.models import (
+    ActivityType,
+    Asset,
+    Button,
+    Favourite,
+    FieldType,
+    Party,
+    StatusDisplay,
+    TimestampMode,
+    Timestamps,
+    Widget,
+    WidgetField,
+)
 from discord_profile_studio.storage.repository import FavouriteRepository
+from discord_profile_studio.storage.serializers import favourite_from_dict
 from discord_profile_studio.widgets.api import token_account
 from tests.conftest import WIDGET_APP, FakeDiscord, MemoryStore
 
@@ -145,6 +159,136 @@ def test_save_sets_and_clears_tags(repository: FavouriteRepository):
     assert repository.get("Coding").tags == ["dev", "work"]
     dps("fav", "save", "Coding", "--tag", "")
     assert repository.get("Coding").tags == []
+
+
+ALL_OPTIONS = [
+    "-c", "123456789012345678", "-d", "Writing", "-s", "Tests",
+    "--large-image", "logo", "--small-image", "badge",
+    "--name", "Studio", "--type", "listening", "--status-display", "details",
+    "--details-url", "https://example.com/d", "--state-url", "https://example.com/s",
+    "--large-text", "Big", "--large-url", "https://example.com/l",
+    "--small-text", "Small", "--small-url", "https://example.com/m",
+    "--party-size", "2", "--party-max", "5",
+    "--timestamps", "custom", "--start", "2030-01-01 10:00:00", "--end", "2030-01-01 11:00:00",
+    "--button1-label", "a, b; c=d", "--button1-url", "https://example.com/1",
+    "--button2-label", "Two", "--button2-url", "https://example.com/2",
+]  # fmt: skip
+
+
+def test_save_sets_every_presence_field(repository: FavouriteRepository):
+    result = dps("fav", "save", "Coding", *ALL_OPTIONS)
+
+    assert result.exit_code == 0, result.output
+    presence = repository.get("Coding").presence
+    assert (presence.name, presence.activity_type, presence.status_display) == (
+        "Studio",
+        ActivityType.LISTENING,
+        StatusDisplay.DETAILS,
+    )
+    assert (presence.details_url, presence.state_url) == (
+        "https://example.com/d",
+        "https://example.com/s",
+    )
+    assert presence.large_image == Asset("logo", "Big", "https://example.com/l")
+    assert presence.small_image == Asset("badge", "Small", "https://example.com/m")
+    assert presence.party == Party(2, 5)
+    assert presence.timestamps.mode is TimestampMode.CUSTOM
+    assert presence.timestamps.start == parse_time("2030-01-01 10:00:00")
+    assert presence.timestamps.end == parse_time("2030-01-01 11:00:00")
+    assert presence.buttons == [
+        Button("a, b; c=d", "https://example.com/1"),
+        Button("Two", "https://example.com/2"),
+    ]
+
+
+def test_a_favourite_saved_with_every_option_loads_back_equal(repository: FavouriteRepository):
+    dps("fav", "save", "Coding", *ALL_OPTIONS)
+    shown = json.loads(dps("fav", "show", "Coding").stdout)
+
+    assert favourite_from_dict(shown).presence == repository.get("Coding").presence
+    assert shown["presence"]["buttons"][0]["label"] == "a, b; c=d"
+
+
+def test_save_clears_the_new_fields_with_empty_values(repository: FavouriteRepository):
+    dps("fav", "save", "Coding", *ALL_OPTIONS)
+    result = dps(
+        "fav", "save", "Coding", "--name", "", "--large-text", "", "--small-url", "",
+        "--details-url", "", "--party-size", "", "--party-max", "", "--start", "", "--end", "",
+        "--timestamps", "none", "--button1-label", "", "--button1-url", "",
+    )  # fmt: skip
+
+    assert result.exit_code == 0, result.output
+    presence = repository.get("Coding").presence
+    assert (presence.name, presence.large_image.text, presence.small_image.url) == ("", "", "")
+    assert presence.party == Party()
+    assert presence.timestamps == Timestamps()
+    assert presence.buttons == [Button("Two", "https://example.com/2")]
+    assert presence.activity_type is ActivityType.LISTENING
+
+
+def test_save_keeps_the_fields_it_is_not_given(repository: FavouriteRepository):
+    dps("fav", "save", "Coding", *ALL_OPTIONS)
+    dps("fav", "save", "Coding", "--button2-label", "Other")
+
+    presence = repository.get("Coding").presence
+    assert presence.buttons[1] == Button("Other", "https://example.com/2")
+    assert presence.party == Party(2, 5)
+    assert presence.name == "Studio"
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (["--name", "x"], "--name: use at least 2 characters"),
+        (["--name", "x" * 129], "--name: use at most 128"),
+        (["--type", "dancing"], "--type: expected one of: playing, listening"),
+        (["--status-display", "x"], "--status-display: expected one of: name, state"),
+        (["--details-url", "ftp://x.io"], "--details-url: expected a link"),
+        (["--large-text", "x"], "--large-text: use at least 2"),
+        (["--small-url", "nope"], "--small-url: expected a link"),
+        (["--party-size", "two"], "--party-size: expected a whole number"),
+        (["--party-size", "3"], "--party-size and --party-max: set the maximum too"),
+        (["--party-size", "6", "--party-max", "5"], "not above the maximum"),
+        (["--timestamps", "soon"], "--timestamps: expected one of"),
+        (["--start", "tomorrow"], "--start: expected a time like"),
+        (["--timestamps", "custom"], "--timestamps, --start and --end: set a start or an end"),
+        (
+            ["--timestamps", "custom",
+                "--start", "2030-01-01 10:00:00", "--end", "2029-01-01 00:00:00"],
+            "set an end later than the start",
+        ),
+        (["--button1-label", "x" * 33, "--button1-url", "https://x.io"], "--button1-label"),
+        (["--button1-label", "Go"], "enter a link"),
+        (["--button1-url", "https://x.io"], "enter a label"),
+    ],
+)  # fmt: skip
+def test_save_refuses_a_bad_value_and_stores_nothing(
+    repository: FavouriteRepository, options: list[str], message: str
+):
+    result = dps("fav", "save", "Coding", "-d", "Kept", *options, "-s", "Never")
+
+    assert result.exit_code == 1
+    assert message in result.stderr
+    assert repository.all() == []
+
+
+def test_a_bad_value_leaves_the_stored_favourite_as_it_was(repository: FavouriteRepository):
+    dps("fav", "save", "Coding", "--name", "Studio")
+    result = dps("fav", "save", "Coding", "--name", "Better", "--party-size", "x")
+
+    assert result.exit_code == 1
+    assert repository.get("Coding").presence.name == "Studio"
+
+
+def test_a_stored_value_that_is_off_does_not_block_another_change(
+    repository: FavouriteRepository,
+):
+    dps("fav", "save", "Coding", "--large-text", "Fine")
+    favourite = repository.get("Coding")
+    favourite.presence.details = "x"
+    repository.update(favourite)
+
+    assert dps("fav", "save", "Coding", "--name", "Studio").exit_code == 0
 
 
 def test_rename(repository: FavouriteRepository):
