@@ -8,9 +8,20 @@
 - Widgets tab: add a widget by application ID or from a sample file, edit its values with checks as you type, reorder,
   refresh from Discord, replace or forget its bot token, and push to your profile.
 - Widget cards in the preview, with images loaded and cached in the background.
-- Account tab: choose the token backend, list stored tokens, sign in and sign out.
+- Account tab: choose the token backend, list stored tokens, sign in and sign out. It shows bot tokens added or removed
+  in the Widgets tab at once. A slow or locked keyring does not freeze the window.
 - Favourites list: preview on hover, load on click, filter by name or tag, rename, duplicate, delete, import CustomRP
   presets and export.
+- Presence tab: edit the client ID, name, type, text, images, party, time and buttons. Each field is checked against
+  Discord's limits as you type.
+- Asset picker: load the image names of your application and choose one for the large or small image.
+- Presence card in the preview, with the large and small images.
+- Custom start times: a start in the future counts down.
+- Tray icon with Show, Start/stop presence and Quit. Closing the window hides it in the tray; set `close_to_tray` to
+  `false` to quit instead. Presence results show as notifications while the window is hidden.
+- Autostart at login on Windows and Linux with `dps tray autostart --enable` or `dps config set autostart true`.
+- `dps tray run` and `dps tray status`, and `--json` on `dps presence status`.
+- On Windows, a Discord client that stops answering does not block `dps`.
 - Show and stop a favourite's presence from the window, with its state in the status bar.
 - A second launch brings the running window to the front and can load a favourite into it.
 - The window remembers its size and pane widths.
@@ -24,6 +35,7 @@
 
 - `dps` prints only its own output by default. `-v` adds log lines and `-vv` adds debug detail.
 - Errors and warnings go to stderr as one line, never as a traceback.
+- Command lists in `--help` fit in 80 columns.
 - Prompts read from stdin when there is no terminal, and the pasted sign-in code is hidden.
 
 ### Fixed
