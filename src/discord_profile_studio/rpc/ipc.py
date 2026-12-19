@@ -2,11 +2,15 @@ import os
 import socket
 import sys
 import tempfile
-from io import RawIOBase
+import time
+from collections.abc import Callable
+from io import FileIO, RawIOBase
 
 from discord_profile_studio.core.exceptions import DiscordUnavailableError
 
 TIMEOUT = 5.0
+# Seconds between checks for an answer on a Windows pipe
+POLL = 0.01
 # Discord, then the snap and flatpak sandboxes of Discord and Vesktop
 SUBDIRECTORIES = (
     "",
@@ -30,10 +34,54 @@ def candidate_sockets() -> list[str]:
     ]
 
 
+# A blocking pipe read cannot time out, so a read starts only once Discord has written
+class TimedPipe(FileIO):
+    def __init__(self, file: str | int, waiting: Callable[[int], int]) -> None:
+        super().__init__(file, "r+b")
+        self._waiting: Callable[[int], int] = waiting
+
+    def read(self, size: int | None = -1, /) -> bytes | None:
+        deadline = time.monotonic() + TIMEOUT
+
+        while not self._waiting(self.fileno()):
+            if time.monotonic() >= deadline:
+                msg = "Discord did not answer in time"
+                raise TimeoutError(msg)
+
+            time.sleep(POLL)
+
+        return super().read(size)
+
+
+if sys.platform == "win32":
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    _peek = ctypes.WinDLL("kernel32", use_last_error=True).PeekNamedPipe
+    _peek.argtypes = (
+        wintypes.HANDLE,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.LPDWORD,
+        wintypes.LPDWORD,
+        wintypes.LPDWORD,
+    )
+    _peek.restype = wintypes.BOOL
+
+    # Bytes Discord wrote that are not read yet; fails once Discord closed the pipe
+    def _waiting(fd: int) -> int:
+        available = wintypes.DWORD()
+
+        if not _peek(msvcrt.get_osfhandle(fd), None, 0, None, ctypes.byref(available), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+        return available.value
+
+
 def _open(path: str) -> RawIOBase:
     if sys.platform == "win32":
-        # ponytail: pipe reads have no timeout, a hung Discord blocks the caller
-        return open(path, "r+b", buffering=0)  # noqa: PTH123
+        return TimedPipe(path, _waiting)
 
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
         sock.settimeout(TIMEOUT)
