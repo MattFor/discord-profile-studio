@@ -207,9 +207,13 @@ Save a favourite, or change a saved one. A new favourite starts blank. Options l
 | `--button2-label TEXT`  | Label of the second button.                                                        |
 | `--button2-url URL`     | Link of the second button.                                                         |
 
-Every option sets its field. An empty value (`--name ''`) clears it. A button needs a label and a link; give both
-empty to remove it. The values face the same checks as the window. A bad value prints one line per problem on
-stderr, exits with 1 and saves nothing. Only the fields you pass are checked.
+Every option sets its field. An empty value (`--name ''`) clears any text, link, number or time. `--type`,
+`--status-display` and `--timestamps` take no empty value; reset them with `--type playing`, `--status-display name`
+and `--timestamps none`. A button needs a label and a link; give both empty to remove it.
+
+The values face the same checks as the window. A bad value prints one line per problem on stderr, exits with 1 and
+saves nothing. Each check covers only the field you pass, so a stored value that is off does not block another
+change. Two checks cover a group: a party size needs its maximum, and a custom time mode needs a start or an end.
 
 ```console
 $ dps fav save Coding -c 123456789012345678 -d "Writing docs" -s "In the editor" -t work
@@ -331,8 +335,8 @@ Studio is not running, no presence is running
 
 Start the studio hidden in the tray when you log in. Without a flag, print `enabled` or `disabled`. The login entry
 decides. A warning appears when the stored `autostart` setting differs. Autostart works on Windows (the `Run` key of
-the current user) and on Linux (`~/.config/autostart/discord-profile-studio.desktop`). On other systems the command
-fails.
+the current user) and on Linux (`~/.config/autostart/discord-profile-studio.desktop`). On other systems there is no
+login entry: the command prints `disabled`, `--disable` stores the setting and succeeds, and only `--enable` fails.
 
 ```console
 $ dps tray autostart --enable

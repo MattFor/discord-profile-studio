@@ -83,8 +83,8 @@ changes shows a `*` before its name in the title (a dot in the close button on m
 ## The Presence tab
 
 The tab edits the presence of the favourite. The preview shows it as a presence card with the large and small images.
-Each field is checked as you type, and a problem shows under the field. A field that does not parse keeps its last
-good value when you save.
+Each field is checked as you type, and a problem shows under the field. A field that does not parse keeps its saved
+value when you save.
 
 | Group       | Field                        | Check                                                                                                        |
 |-------------|------------------------------|--------------------------------------------------------------------------------------------------------------|
