@@ -11,6 +11,7 @@ from discord_profile_studio.core.exceptions import (
     StorageError,
     ValidationError,
 )
+from discord_profile_studio.core.validation import validate_client_id
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.importers.customrp import load_all, load_preset, load_settings
 from discord_profile_studio.models.favourite import Favourite
@@ -211,9 +212,11 @@ class StudioController:
     def show(self, name: str) -> Shown:
         presence = self._presence()
 
-        # ponytail: point at the presence tab instead of the CLI once the RPC editor is built
-        if not self.repository.get(name).presence.client_id:
-            msg = f"{name!r} has no client ID, set one with: dps fav save {name!r} --client-id ID"
+        problem = validate_client_id(self.repository.get(name).presence.client_id)
+
+        # Other problems are left to Discord, most limits are assumed
+        if problem is not None:
+            msg = f"cannot show {name!r}, check its client ID in the Presence tab: {problem}"
             raise ValidationError(msg)
 
         return presence.show(name)

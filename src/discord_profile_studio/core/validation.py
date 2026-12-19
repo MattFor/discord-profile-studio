@@ -1,9 +1,133 @@
-from discord_profile_studio.models.presence import Presence
+import re
+from collections.abc import Iterator
+from urllib.parse import urlsplit
+
+from discord_profile_studio.models.presence import (
+    Asset,
+    Button,
+    Party,
+    Presence,
+    TimestampMode,
+    Timestamps,
+)
+
+# Documented by Discord
+MAX_BUTTONS = 2
+MAX_BUTTON_LABEL = 32
+MAX_BUTTON_URL = 512
+
+# Assumed, Discord does not document these
+MIN_TEXT = 2
+MAX_TEXT = 128
+MAX_IMAGE_KEY = 256
+MAX_URL = 256
+
+URL_SCHEMES = ("http://", "https://")
 
 
-def validate_presence(presence: Presence) -> list[str]:
-    raise NotImplementedError
+# Field path -> what to fix, in form order
+def validate_presence(presence: Presence) -> dict[str, str]:
+    found = {
+        "client_id": validate_client_id(presence.client_id),
+        "name": _text(presence.name),
+        "details": _text(presence.details),
+        "details_url": _url(presence.details_url),
+        "state": _text(presence.state),
+        "state_url": _url(presence.state_url),
+        **_image("large_image", presence.large_image),
+        **_image("small_image", presence.small_image),
+        "party": _party(presence.party),
+        "timestamps": _timestamps(presence.timestamps),
+        **dict(_buttons(presence.buttons)),
+    }
+
+    return {path: problem for path, problem in found.items() if problem is not None}
 
 
-def validate_client_id(client_id: str) -> bool:
-    raise NotImplementedError
+def validate_client_id(client_id: str) -> str | None:
+    if not client_id:
+        return "enter the client ID of your application"
+
+    # str.isdigit() would also accept characters like "²"
+    if re.fullmatch(r"[0-9]{17,20}", client_id) is None:
+        return "expected 17 to 20 digits"
+
+    return None
+
+
+def _text(value: str) -> str | None:
+    if value and len(value) < MIN_TEXT:
+        return f"use at least {MIN_TEXT} characters"
+
+    return _longer(value, MAX_TEXT)
+
+
+def _url(value: str, limit: int = MAX_URL) -> str | None:
+    if value and not _is_web_url(value):
+        return "expected a link starting with http:// or https://"
+
+    return _longer(value, limit)
+
+
+def _longer(value: str, limit: int) -> str | None:
+    return f"use at most {limit} characters, now {len(value)}" if len(value) > limit else None
+
+
+def _is_web_url(value: str) -> bool:
+    # Half-typed values like "https://[" make urlsplit raise
+    try:
+        host = urlsplit(value).hostname
+    except ValueError:
+        return False
+
+    return value.startswith(URL_SCHEMES) and bool(host) and re.search(r"\s", value) is None
+
+
+def _image(path: str, image: Asset) -> dict[str, str | None]:
+    key = image.key
+
+    return {
+        f"{path}.key": _url(key, MAX_IMAGE_KEY) if "://" in key else _longer(key, MAX_IMAGE_KEY),
+        f"{path}.text": _text(image.text),
+        f"{path}.url": _url(image.url),
+    }
+
+
+def _party(party: Party) -> str | None:
+    if party.size < 0 or party.maximum < 0:
+        return "use numbers that are not negative"
+
+    if party.size and not party.maximum:
+        return "set the maximum too"
+
+    if party.size > party.maximum:
+        return "set a size that is not above the maximum"
+
+    return None
+
+
+def _timestamps(timestamps: Timestamps) -> str | None:
+    if timestamps.mode is not TimestampMode.CUSTOM:
+        return None
+
+    start, end = timestamps.start, timestamps.end
+
+    if start is None and end is None:
+        return "set a start or an end"
+
+    if start is not None and end is not None and end <= start:
+        return "set an end later than the start"
+
+    return None
+
+
+def _buttons(buttons: list[Button]) -> Iterator[tuple[str, str | None]]:
+    filled = [(i, button) for i, button in enumerate(buttons) if button.label or button.url]
+
+    if len(filled) > MAX_BUTTONS:
+        yield "buttons", f"keep at most {MAX_BUTTONS} buttons, now {len(filled)}"
+
+    for i, button in filled:
+        label, url = button.label, button.url
+        yield f"buttons.{i}.label", _longer(label, MAX_BUTTON_LABEL) if label else "enter a label"
+        yield f"buttons.{i}.url", _url(url, MAX_BUTTON_URL) if url else "enter a link"

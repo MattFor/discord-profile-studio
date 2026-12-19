@@ -3,6 +3,8 @@ import sys
 import time
 import tkinter as tk
 from collections.abc import Callable, Iterator
+from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 from tkinter import TclError, filedialog, messagebox
 from typing import Any
@@ -15,10 +17,23 @@ from discord_profile_studio.core.config import Settings
 from discord_profile_studio.gui import app as app_module, layout, theme
 from discord_profile_studio.gui.app import TITLE, Application, file_name
 from discord_profile_studio.gui.controller import StudioController
+from discord_profile_studio.gui.editor import asset_picker
+from discord_profile_studio.gui.editor.sections.rpc import RpcSection
 from discord_profile_studio.gui.editor.sections.widgets import WidgetsSection
+from discord_profile_studio.gui.preview.images import ImageStore
+from discord_profile_studio.gui.preview.widget_card import FAILED, LOADING
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
-from discord_profile_studio.models import Favourite
+from discord_profile_studio.models import (
+    ActivityType,
+    Asset,
+    Button,
+    Favourite,
+    Party,
+    Presence,
+    TimestampMode,
+    Timestamps,
+)
 from discord_profile_studio.rpc.background import BackgroundPresence
 from discord_profile_studio.rpc.control import Message
 from discord_profile_studio.storage.document import from_text
@@ -28,6 +43,7 @@ from discord_profile_studio.system import monitors
 pytestmark = pytest.mark.gui
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "customrp"
+CLIENT_ID = "123456789012345678"
 
 
 class FakeRunner:
@@ -63,6 +79,11 @@ def runner() -> FakeRunner:
 @pytest.fixture
 def notified() -> list[tuple[str, str]]:
     return []
+
+
+@pytest.fixture(autouse=True)
+def no_image_loads(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ImageStore, "_debounce", lambda _: None)
 
 
 @pytest.fixture
@@ -134,13 +155,20 @@ def menu_labels(application: Application, index: int) -> list[str]:
     return [str(menu.entrycget(i, "label")) for i in range(last + 1) if menu.type(i) != "separator"]
 
 
-def test_window_builds_with_the_widgets_and_account_tabs(application: Application):
-    assert list(application.editor.sections) == [Section.WIDGETS, Section.ACCOUNT]
+def test_window_opens_on_the_presence_tab_before_widgets_and_account(application: Application):
+    notebook = application.editor.notebook
+
+    assert [notebook.tab(tab, "text") for tab in notebook.tabs()] == [
+        "Presence",
+        "Widgets",
+        "Account",
+    ]
+    assert notebook.index("current") == 0
 
 
 def test_the_preview_follows_the_selected_editor_tab(application: Application):
     editor = application.editor
-    assert application.preview.section is Section.WIDGETS
+    assert application.preview.section is Section.RPC
 
     editor.notebook.select(editor.sections[Section.ACCOUNT])
     application.update()
@@ -373,6 +401,237 @@ def test_save_updates_a_loaded_favourite(
     assert application.message.get() == "Saved Coding"
 
 
+def presence_section(application: Application) -> RpcSection:
+    section = application.editor.sections[Section.RPC]
+    assert isinstance(section, RpcSection)
+    return section
+
+
+def type_details(application: Application, value: str) -> RpcSection:
+    section = presence_section(application)
+    section.fields["details"].variable.set(value)
+    return section
+
+
+def test_a_presence_filled_in_the_window_comes_back_after_saving(
+    application: Application,
+    repository: FavouriteRepository,
+    mocker: MockerFixture,
+):
+    start = datetime(2026, 1, 31, 18, 30, 5).astimezone()
+    expected = Presence(
+        client_id=CLIENT_ID,
+        name="Studio",
+        activity_type=ActivityType.LISTENING,
+        details="Writing tests",
+        large_image=Asset("logo", "Logo"),
+        party=Party(2, 5),
+        timestamps=Timestamps(TimestampMode.CUSTOM, start=int(start.timestamp())),
+        buttons=[Button("Repo", "https://example.com")],
+    )
+    typed = {
+        "client_id": CLIENT_ID,
+        "name": "Studio",
+        "activity_type": "Listening to",
+        "details": "Writing tests",
+        "large_image.key": "logo",
+        "large_image.text": "Logo",
+        "party.size": "2",
+        "party.maximum": "5",
+        "timestamps.mode": "Custom",
+        "timestamps.start": "2026-01-31 18:30:05",
+        "buttons.0.label": "Repo",
+        "buttons.0.url": "https://example.com",
+    }
+    named(mocker, "Fresh")
+    section = presence_section(application)
+
+    for path, text in typed.items():
+        section.fields[path].variable.set(text)
+
+    assert application.save()
+    application.new()
+    assert section.to_model() == Presence()
+    application.load("Fresh")
+
+    assert repository.get("Fresh").presence == expected
+    assert section.to_model() == expected
+    assert {path: section.fields[path].variable.get() for path in typed} == typed
+    assert not application.state_store.dirty
+
+
+def type_invalid_start(application: Application) -> RpcSection:
+    section = type_details(application, "Edited")
+    section.fields["timestamps.mode"].variable.set("Custom")
+    section.fields["timestamps.start"].variable.set("2026-12-11 18:30")
+    return section
+
+
+@pytest.mark.parametrize("save_as", [False, True])
+def test_saving_names_the_fields_it_left_out_and_keeps_their_text(
+    mocker: MockerFixture,
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    *,
+    save_as: bool,
+):
+    repository.add(favourite)
+    application.load("Coding")
+    section = type_invalid_start(application)
+    named(mocker, "Copy")
+
+    if save_as:
+        application.save_as()
+    else:
+        application.save()
+
+    saved = "Saved as Copy" if save_as else "Saved Coding"
+    start = section.fields["timestamps.start"]
+    assert application.message.get() == f"{saved}, but Custom start is not valid and was not saved"
+    assert application.status.error
+    assert repository.get("Copy" if save_as else "Coding").presence.details == "Edited"
+    assert start.variable.get() == "2026-12-11 18:30"
+    assert start.problem.get()
+    assert application.state_store.dirty
+
+    section.fields["party.size"].variable.set("12a")
+    application.save()
+    assert application.message.get().endswith(
+        "but Size and Custom start are not valid and were not saved"
+    )
+
+    start.variable.set("2026-12-11 18:30:00")
+    section.fields["party.size"].variable.set("")
+    application.save()
+    assert not application.status.error
+    assert not application.state_store.dirty
+
+
+def test_saving_ignores_an_invalid_custom_time_while_it_is_disabled(
+    application: Application, repository: FavouriteRepository, favourite: Favourite
+):
+    repository.add(favourite)
+    application.load("Coding")
+    type_invalid_start(application).fields["timestamps.mode"].variable.set("None")
+
+    application.save()
+
+    assert application.message.get() == "Saved Coding"
+    assert not application.status.error
+    assert not application.state_store.dirty
+
+
+def test_an_invalid_text_stays_when_saving_brings_in_stored_changes(
+    application: Application, repository: FavouriteRepository, favourite: Favourite
+):
+    repository.add(favourite)
+    application.load("Coding")
+    section = type_invalid_start(application)
+    stored = repository.get("Coding")
+    stored.widgets = []
+    repository.update(stored)
+
+    application.save()
+
+    assert application.state_store.current.widgets == []
+    assert section.fields["timestamps.start"].variable.get() == "2026-12-11 18:30"
+    assert section.fields["timestamps.start"].problem.get()
+    assert application.status.error
+
+
+@pytest.mark.parametrize("leaving", ["load", "new", "quit"])
+def test_leaving_an_invalid_text_stays_after_save_and_goes_after_discard(
+    mocker: MockerFixture,
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    leaving: str,
+):
+    repository.add(favourite)
+    repository.add(Favourite(name="Gaming"))
+    application.load("Coding")
+    section = type_invalid_start(application)
+    left = mocker.Mock()
+    application.on_quit = left
+    ask = mocker.patch.object(messagebox, "askyesnocancel", return_value=True)
+    leave = {
+        "load": lambda: application.load("Gaming"),
+        "new": application.new,
+        "quit": application.request_quit,
+    }[leaving]
+
+    for asked in (1, 2):
+        leave()
+
+        assert ask.call_count == asked
+        assert application.state_store.current.name == "Coding"
+        assert section.fields["timestamps.start"].variable.get() == "2026-12-11 18:30"
+        assert application.status.error
+        left.assert_not_called()
+
+    ask.return_value = False
+    leave()
+
+    assert ask.call_count == 3
+    assert left.called is (leaving == "quit")
+    assert (application.state_store.current.name == "Coding") is (leaving == "quit")
+
+
+@pytest.mark.parametrize("answer", [False, True])
+def test_saving_asks_before_overwriting_a_presence_changed_on_both_sides(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    mocker: MockerFixture,
+    answer: bool,  # noqa: FBT001
+):
+    repository.add(favourite)
+    application.load("Coding")
+    outside = repository.get("Coding")
+    outside.presence.details = "From outside"
+    repository.update(outside)
+    section = type_details(application, "From the window")
+    ask = mocker.patch.object(messagebox, "askyesno", return_value=answer)
+
+    assert application.save() is answer
+
+    ask.assert_called_once()
+    kept = "From the window" if answer else "From outside"
+    assert repository.get("Coding").presence.details == kept
+    assert section.fields["details"].variable.get() == "From the window"
+    assert application.state_store.dirty is not answer
+
+
+def test_loading_the_image_names_retries_a_failed_name_in_the_preview(
+    application: Application, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(asset_picker, "application_assets", lambda _: {"logo": "1"})
+    monkeypatch.setattr(asset_picker, "forget_assets", lambda: None)
+    images = application.preview.images
+    section = presence_section(application)
+    section.fields["client_id"].variable.set(CLIENT_ID)
+    section.fields["large_image.key"].variable.set("logo")
+    canvas = application.preview.canvas
+
+    def shown() -> list[str]:
+        return [
+            " ".join(canvas.itemcget(item, "text").split())
+            for item in canvas.find_all()
+            if canvas.type(item) == "text"
+        ]
+
+    images.failed = dict.fromkeys(images.wanted, time.monotonic())
+    application.preview.refresh(application.state_store.previewed)
+    assert FAILED in shown()
+
+    section.pickers[0].load_button.invoke()
+    pump(application, lambda: section.pickers[0].notice.get() == "Image names loaded: 1")
+
+    assert images.failed == {}
+    assert LOADING in shown()
+
+
 def type_level(application: Application, value: str) -> WidgetsSection:
     section = application.editor.sections[Section.WIDGETS]
     assert isinstance(section, WidgetsSection)
@@ -525,6 +784,28 @@ def test_import_customrp_adds_the_chosen_presets(
 
     assert len(application.favourites.items) == 1
     assert application.message.get().startswith("Imported ")
+
+
+@pytest.mark.parametrize("file", ["preset.crp", "user.config"])
+def test_saving_an_imported_preset_without_edits_changes_only_its_update_time(
+    application: Application,
+    repository: FavouriteRepository,
+    mocker: MockerFixture,
+    file: str,
+):
+    mocker.patch.object(filedialog, "askopenfilenames", return_value=(str(FIXTURES / file),))
+    application.import_customrp()
+    (imported,) = repository.all()
+
+    application.load(imported.name)
+    application.update()
+    assert application.state_store.current == imported
+    assert not application.state_store.dirty
+    assert application.save()
+
+    (saved,) = repository.all()
+    assert saved.updated_at > imported.updated_at
+    assert replace(saved, updated_at=imported.updated_at) == imported
 
 
 def test_export_writes_the_saved_favourite_and_refuses_unsaved_changes(
@@ -682,7 +963,7 @@ def test_show_and_stop_go_through_the_background_presence(
     favourite: Favourite,
     runner: FakeRunner,
 ):
-    favourite.presence.client_id = "123"
+    favourite.presence.client_id = CLIENT_ID
     repository.add(favourite)
     application = make(presence=True)
     application.load("Coding")
@@ -826,7 +1107,7 @@ def test_a_failed_check_after_a_stop_neither_revives_the_presence_nor_hides_a_la
     runner: FakeRunner,
     caplog: pytest.LogCaptureFixture,
 ):
-    favourite.presence.client_id = "123"
+    favourite.presence.client_id = CLIENT_ID
     repository.add(favourite)
     runner.replies["status"] = {"name": "Coding", "connected": True}
     application = make(presence=True)

@@ -4,13 +4,15 @@ from tkinter import ttk
 
 from discord_profile_studio.gui.editor.sections.account import AccountSection
 from discord_profile_studio.gui.editor.sections.base import EditorSection
+from discord_profile_studio.gui.editor.sections.rpc import RpcSection
 from discord_profile_studio.gui.editor.sections.widgets import WidgetsSection
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.gui.tokens import Guard, TokenAccess
 
-# ponytail: the RPC tab joins this tuple once its section is built
-SECTIONS: tuple[type[EditorSection], ...] = (WidgetsSection, AccountSection)
+# In tab order, the first one is open at the start
+SECTIONS: tuple[type[EditorSection], ...] = (RpcSection, WidgetsSection, AccountSection)
+TITLES = {Section.RPC: "Presence", Section.WIDGETS: "Widgets", Section.ACCOUNT: "Account"}
 
 
 class EditorPanel(ttk.Frame):
@@ -30,7 +32,7 @@ class EditorPanel(ttk.Frame):
         for kind in SECTIONS:
             section = kind(self.notebook, self.state_store, self.tokens, self.guard)
             section.build()
-            self.notebook.add(section, text=section.section.value.title(), padding=8)
+            self.notebook.add(section, text=TITLES[section.section], padding=8)
             self.sections[section.section] = section
 
     def show(self, section: Section) -> None:

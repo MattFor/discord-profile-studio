@@ -88,7 +88,7 @@ def controller(
     presence: BackgroundPresence,
     favourite: Favourite,
 ) -> StudioController:
-    favourite.presence.client_id = "123"
+    favourite.presence.client_id = "123456789012345678"
     repository.add(favourite)
     state.set_current(favourite)
     return StudioController(state, repository, presence, clock=lambda: NOW)
@@ -553,17 +553,35 @@ def test_a_runner_that_stops_at_once_is_an_error(
         controller.show("Coding")
 
 
-def test_show_needs_a_client_id_like_the_cli(
+@pytest.mark.parametrize(
+    ("client_id", "problem"),
+    [("", "enter the client ID"), ("123", "expected 17 to 20 digits")],
+)
+def test_show_needs_a_whole_client_id_and_names_the_tab_to_fix_it_in(
+    controller: StudioController,
+    repository: FavouriteRepository,
+    runner: FakeRunner,
+    client_id: str,
+    problem: str,
+):
+    repository.add(Favourite(name="Bare", presence=Presence(client_id=client_id)))
+
+    with pytest.raises(ValidationError, match=f"'Bare'.*Presence tab: {problem}"):
+        controller.show("Bare")
+
+    assert runner.asked == []
+
+
+def test_show_leaves_other_problems_to_discord(
     controller: StudioController,
     repository: FavouriteRepository,
     runner: FakeRunner,
 ):
-    repository.add(Favourite(name="Bare", presence=Presence()))
+    edit_stored(repository, presence=Presence(client_id="123456789012345678", details="x"))
 
-    with pytest.raises(ValidationError, match="no client ID"):
-        controller.show("Bare")
+    controller.show("Coding")
 
-    assert runner.asked == []
+    assert runner.started == ["Coding"]
 
 
 def test_stop_reports_the_name_or_none(controller: StudioController, runner: FakeRunner):

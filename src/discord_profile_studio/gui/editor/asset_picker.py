@@ -1,16 +1,137 @@
 import tkinter as tk
-from tkinter import ttk
+from collections.abc import Callable
+from tkinter import font as tkfont, ttk
+
+from discord_profile_studio.core.validation import validate_client_id
+from discord_profile_studio.gui.components.background import run_in_background
+from discord_profile_studio.gui.editor.fields import (
+    LABEL_WIDTH,
+    NOTE_MIN_WRAP,
+    LabelledCombo,
+    LabelledEntry,
+)
+from discord_profile_studio.gui.errors import unexpected
+from discord_profile_studio.models.presence import Asset
+from discord_profile_studio.rpc.assets import application_assets, forget_assets
+
+LOADING = "Loading the image names..."
+EMPTY = "This application has no uploaded images"
+CHANGED = "The client ID changed while the names loaded, load them again"
 
 
 class AssetPicker(ttk.Frame):
-    def __init__(self, master: tk.Misc, label: str) -> None:
+    label: str
+    client_id: Callable[[], str]
+    key: LabelledCombo
+    text: LabelledEntry
+    url: LabelledEntry
+    notice: tk.StringVar
+    load_button: ttk.Button
+    notice_label: ttk.Label
+
+    # client_id is read on each use, it changes while the user types
+    def __init__(self, master: tk.Misc, label: str, client_id: Callable[[], str]) -> None:
         super().__init__(master)
         self.label = label
-        self.key = tk.StringVar()
-        self.text = tk.StringVar()
+        self.client_id = client_id
+        # Set by the window, called after image names were loaded
+        self.on_listed: Callable[[], None] = lambda: None
+        self.key = LabelledCombo(self, label, editable=True)
+        self.text = LabelledEntry(self, f"{label} text", limit=None)
+        self.url = LabelledEntry(self, f"{label} link", limit=None)
+        # How loading the names went, apart from the marks on the fields
+        self.notice = tk.StringVar()
+        self._generation: int = 0
 
     def build(self) -> None:
-        raise NotImplementedError
+        self.columnconfigure(0, weight=1)
+        self.key.build()
+        self.key.grid(row=0, column=0, sticky="new")
+        self.load_button = ttk.Button(self, text="Load names", command=self.browse)
+        self.load_button.grid(row=0, column=1, sticky="ne", padx=(8, 0))
+
+        indent = tkfont.nametofont("TkDefaultFont", root=self).measure("0") * LABEL_WIDTH
+        self.notice_label = ttk.Label(self, textvariable=self.notice, justify="left", width=1)
+        self.notice_label.grid(row=1, column=0, columnspan=2, sticky="ew", padx=(indent, 0))
+        self.notice_label.grid_remove()
+        self.bind("<Configure>", lambda event: self._wrap(event.width - indent))
+
+        self.text.build()
+        self.text.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+        self.url.build()
+        self.url.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+
+    def load(self, asset: Asset) -> None:
+        self.reset()
+        self.key.variable.set(asset.key)
+        self.text.variable.set(asset.text)
+        self.url.variable.set(asset.url)
+
+    def value(self) -> Asset:
+        return Asset(
+            key=self.key.variable.get(),
+            text=self.text.variable.get(),
+            url=self.url.variable.get(),
+        )
+
+    # Drops the listed names and any listing still running, the typed values stay
+    def reset(self) -> None:
+        self._generation += 1
+        self.key.set_values([])
+        self.load_button.state(["!disabled"])
+        self._notify("")
 
     def browse(self) -> None:
-        raise NotImplementedError
+        self.reset()
+        client_id = self.client_id()
+        problem = validate_client_id(client_id)
+
+        if problem is not None:
+            self._notify(f"Client ID: {problem}", error=True)
+            return
+
+        generation = self._generation
+
+        def work() -> dict[str, str] | str:
+            # A kept listing would never show an image uploaded since
+            forget_assets()
+            return application_assets(client_id)
+
+        self.load_button.state(["disabled"])
+        self._notify(LOADING)
+        run_in_background(
+            self, work, lambda result: self._listed(result, client_id, generation), "dps-assets"
+        )
+
+    def _listed(
+        self, result: dict[str, str] | str | Exception, client_id: str, generation: int
+    ) -> None:
+        if generation != self._generation:
+            return
+
+        self.load_button.state(["!disabled"])
+
+        if client_id != self.client_id():
+            self._notify(CHANGED)
+        elif isinstance(result, Exception):
+            self._notify(unexpected(result), error=True)
+        elif isinstance(result, str):
+            self._notify(result, error=True)
+        elif not result:
+            self._notify(EMPTY)
+        else:
+            self.key.set_values(sorted(result))
+            self._notify(f"Image names loaded: {len(result)}")
+            self.on_listed()
+
+    def _notify(self, text: str, *, error: bool = False) -> None:
+        self.notice.set(text)
+        self.notice_label.configure(style="Error.TLabel" if error else "Muted.TLabel")
+
+        if text:
+            self.notice_label.grid()
+        else:
+            self.notice_label.grid_remove()
+
+    def _wrap(self, width: int) -> None:
+        self.notice_label.configure(wraplength=max(width, NOTE_MIN_WRAP))

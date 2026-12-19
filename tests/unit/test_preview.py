@@ -13,7 +13,8 @@ from pytest_mock import MockerFixture
 
 from discord_profile_studio.gui.preview import images as images_module, panel as panel_module
 from discord_profile_studio.gui.preview.images import ImageStore
-from discord_profile_studio.gui.preview.panel import EMPTY, MARGIN, PreviewPanel
+from discord_profile_studio.gui.preview.panel import EMPTY, MARGIN, SCROLL_STEP, PreviewPanel
+from discord_profile_studio.gui.preview.presence_card import LARGE
 from discord_profile_studio.gui.preview.renderer import ELLIPSIS
 from discord_profile_studio.gui.preview.widget_card import (
     BODY,
@@ -32,12 +33,23 @@ from discord_profile_studio.gui.preview.widget_card import (
 )
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
-from discord_profile_studio.models import Favourite, FieldType, Widget, WidgetField
+from discord_profile_studio.models import (
+    Asset,
+    Button,
+    Favourite,
+    FieldType,
+    Presence,
+    TimestampMode,
+    Timestamps,
+    Widget,
+    WidgetField,
+)
 from tests.conftest import FakeWeb
 
 pytestmark = [pytest.mark.gui, pytest.mark.usefixtures("web")]
 
 URL = "https://cdn.example.com/a.png"
+BESIDE_PRESENCE = "!presence-card"
 LONG = " ".join(["lorem ipsum dolor sit amet"] * 20)
 
 STATS = Widget(
@@ -332,7 +344,7 @@ def test_clear_removes_only_its_own_items(canvas: tk.Canvas, images: ImageStore)
 
 
 def test_panel_draws_the_current_widgets(panel: PreviewPanel):
-    assert texts(panel.canvas) == ["Stats", "level", "42"]
+    assert texts(panel.canvas, BESIDE_PRESENCE) == ["Stats", "level", "42"]
 
 
 def test_panel_redraws_on_every_notify(panel: PreviewPanel, state: AppState):
@@ -341,7 +353,7 @@ def test_panel_redraws_on_every_notify(panel: PreviewPanel, state: AppState):
 
     state.notify()
 
-    assert texts(panel.canvas) == ["Stats", "level", "43", "Clock"]
+    assert texts(panel.canvas, BESIDE_PRESENCE) == ["Stats", "level", "43", "Clock"]
 
 
 def test_panel_reuses_its_cards_across_redraws(panel: PreviewPanel, state: AppState):
@@ -353,7 +365,7 @@ def test_panel_reuses_its_cards_across_redraws(panel: PreviewPanel, state: AppSt
     state.notify()
 
     assert [card.tag for card in panel.cards][:1] == tags
-    assert texts(panel.canvas) == ["Stats", "level", "42"]
+    assert texts(panel.canvas, BESIDE_PRESENCE) == ["Stats", "level", "42"]
 
 
 def test_typing_fast_never_leaves_items_behind(panel: PreviewPanel, state: AppState):
@@ -375,12 +387,12 @@ def test_panel_says_when_a_favourite_has_no_widgets(panel: PreviewPanel, state: 
     state.current.widgets = []
     state.notify()
 
-    assert texts(panel.canvas) == [EMPTY]
+    assert texts(panel.canvas, BESIDE_PRESENCE) == [EMPTY]
 
     state.current.widgets = [Widget("2", "Clock")]
     state.notify()
 
-    assert texts(panel.canvas) == ["Clock"]
+    assert texts(panel.canvas, BESIDE_PRESENCE) == ["Clock"]
 
 
 def test_panel_previews_the_hovered_favourite_until_the_hover_ends(
@@ -389,11 +401,73 @@ def test_panel_previews_the_hovered_favourite_until_the_hover_ends(
 ):
     state.set_hovered(Favourite(widgets=[Widget("2", "Clock")]))
 
-    assert texts(panel.canvas) == ["Clock"]
+    assert texts(panel.canvas, BESIDE_PRESENCE) == ["Clock"]
 
     state.set_hovered(None)
 
-    assert texts(panel.canvas) == ["Stats", "level", "42"]
+    assert texts(panel.canvas, BESIDE_PRESENCE) == ["Stats", "level", "42"]
+
+
+def test_panel_draws_the_presence_above_the_widgets(panel: PreviewPanel, state: AppState):
+    state.current.widgets.append(Widget("2", "Clock"))
+    state.notify()
+
+    presence, *widgets = [
+        panel.canvas.bbox(tag) for tag in (panel.presence.tag, *(card.tag for card in panel.cards))
+    ]
+    assert {"Watching", "Studio", "Writing tests"} <= set(texts(panel.canvas, panel.presence.tag))
+    assert presence[1] == pytest.approx(MARGIN, abs=2)
+    assert presence[3] < widgets[0][1] < widgets[0][3] < widgets[1][1]
+    assert panel.widgets_top == pytest.approx(widgets[0][1], abs=2)
+
+
+def test_panel_draws_the_presence_above_the_note_about_no_widgets(
+    panel: PreviewPanel,
+    state: AppState,
+):
+    state.current.widgets = []
+    state.notify()
+
+    bottom = panel.canvas.bbox(panel.presence.tag)[3]
+    assert bottom < panel.widgets_top <= panel.canvas.bbox("widgets-empty")[1]
+
+
+def test_panel_redraws_the_presence_on_every_notify(panel: PreviewPanel, state: AppState):
+    state.current.presence = Presence(name="Factorio")
+
+    state.notify()
+
+    assert texts(panel.canvas, panel.presence.tag) == ["Playing", "Factorio"]
+
+
+def test_panel_previews_the_hovered_presence_until_the_hover_ends(
+    panel: PreviewPanel,
+    state: AppState,
+):
+    before = texts(panel.canvas, panel.presence.tag)
+
+    state.set_hovered(Favourite(presence=Presence(name="Factorio")))
+
+    assert texts(panel.canvas, panel.presence.tag) == ["Playing", "Factorio"]
+
+    state.set_hovered(None)
+
+    assert texts(panel.canvas, panel.presence.tag) == before
+
+
+def test_panel_counts_the_elapsed_time_from_the_clock(
+    panel: PreviewPanel,
+    state: AppState,
+    mocker: MockerFixture,
+):
+    mocker.patch.object(panel_module, "time").time.return_value = 1_700_000_065.9
+    state.current.presence = Presence(
+        name="Factorio", timestamps=Timestamps(TimestampMode.CUSTOM, start=1_700_000_000)
+    )
+
+    state.notify()
+
+    assert texts(panel.canvas, panel.presence.tag)[-1] == "01:05 elapsed"
 
 
 def test_panel_unsubscribes_when_destroyed(root: tk.Tk, state: AppState, mocker: MockerFixture):
@@ -419,6 +493,32 @@ def test_the_scroll_region_covers_every_card(
     region = [int(float(value)) for value in str(panel.canvas.cget("scrollregion")).split()]
     assert region[3] == panel.height
     assert region[3] >= panel.canvas.bbox("all")[3] + MARGIN - 2
+
+
+def test_the_scroll_region_covers_the_presence_and_the_widgets(
+    panel: PreviewPanel,
+    state: AppState,
+):
+    state.current.widgets = []
+    state.current.presence = Presence(name="Factorio")
+    state.notify()
+    short = panel.height
+    state.current.presence.details = "Building a base"
+    state.notify()
+    taller = panel.height
+    state.current.widgets = [STATS] * 6
+    state.notify()
+
+    left, top, right, bottom = [
+        int(float(value)) for value in str(panel.canvas.cget("scrollregion")).split()
+    ]
+    assert short < taller < panel.height == bottom
+    assert (left, top) == (0, 0)
+
+    for tag in (panel.presence.tag, *(card.tag for card in panel.cards)):
+        box = panel.canvas.bbox(tag)
+        assert left < box[0] < box[2] < right
+        assert top < box[1] < box[3] < bottom
 
 
 def test_the_wheel_scrolls_a_long_preview(root: tk.Tk, panel: PreviewPanel, state: AppState):
@@ -497,8 +597,57 @@ def test_show_scrolls_to_the_part_the_open_tab_edits(
 
     panel.show(section)
 
+    part = panel.cards[0].tag if section is Section.WIDGETS else panel.presence.tag
+    above = panel.canvas.bbox(part)[1] - panel.canvas.canvasy(0)
     assert panel.section is section
-    assert panel.canvas.yview()[0] == 0
+    assert 0 <= above <= MARGIN + SCROLL_STEP / 2
+    assert (panel.canvas.yview()[0] == 0) is (section is not Section.WIDGETS)
+
+
+def test_the_widgets_stay_in_view_when_the_height_of_the_presence_changes(
+    root: tk.Tk, panel: PreviewPanel, state: AppState
+):
+    panel.pack(fill="both", expand=True)
+    root.geometry("360x300")
+    root.deiconify()
+    widgets = [STATS] * 6
+    state.set_current(Favourite(presence=Presence(name="Small"), widgets=widgets))
+    root.update()
+    panel.show(Section.WIDGETS)
+    small = panel.widgets_top
+    buttons = [Button("A", "https://example.com"), Button("B", "https://example.com")]
+    big = Presence(name="Big", details="Details", state="State", buttons=buttons)
+
+    def above() -> float:
+        return panel.canvas.bbox(panel.cards[0].tag)[1] - panel.canvas.canvasy(0)
+
+    state.set_hovered(Favourite(presence=big, widgets=widgets))
+    assert panel.widgets_top > small + SCROLL_STEP
+    assert 0 <= above() <= MARGIN + SCROLL_STEP / 2
+
+    state.set_hovered(None)
+    assert panel.widgets_top == small
+    assert 0 <= above() <= MARGIN + SCROLL_STEP / 2
+
+
+@pytest.mark.parametrize("section", [Section.RPC, Section.WIDGETS])
+def test_an_ordinary_redraw_keeps_the_place_scrolled_to(
+    root: tk.Tk, panel: PreviewPanel, state: AppState, section: Section
+):
+    panel.pack(fill="both", expand=True)
+    root.geometry("360x300")
+    root.deiconify()
+    state.current.widgets = [STATS] * 6
+    state.notify()
+    root.update()
+    panel.show(section)
+    panel.canvas.yview_scroll(5, "units")
+    place = panel.canvas.canvasy(0)
+
+    state.notify()
+
+    assert place > 0
+    assert panel.canvas.canvasy(0) == place
 
 
 def test_cards_stay_centred_when_the_pane_is_wider(root: tk.Tk, panel: PreviewPanel):
@@ -686,7 +835,7 @@ def test_panel_redraws_when_an_image_fails(root: tk.Tk, panel: PreviewPanel, sta
 
     settle(root, panel.images)
 
-    assert FAILED in texts(panel.canvas)
+    assert FAILED in texts(panel.canvas, BESIDE_PRESENCE)
 
 
 def test_hovering_away_and_back_keeps_the_loaded_images(
@@ -727,6 +876,27 @@ def test_the_panel_drops_the_oldest_images_past_the_cap(
     settle(root, panel.images)
 
     assert list(panel.images.images) == [(f"{URL}?v=2", TILE_HEIGHT, RADIUS)]
+
+
+def test_the_panel_keeps_the_images_of_the_presence_past_the_cap(
+    root: tk.Tk,
+    panel: PreviewPanel,
+    state: AppState,
+    web: FakeWeb,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(images_module, "KEEP", 0)
+    web.routes[URL] = png()
+    state.current.presence = Presence(large_image=Asset(URL))
+    state.current.widgets = [ART]
+    state.notify()
+    settle(root, panel.images)
+
+    state.notify()
+
+    assert set(panel.images.images) == {(URL, LARGE, RADIUS), (URL, TILE_HEIGHT, RADIUS)}
+    assert len(items_of(panel.canvas, "image", panel.presence.tag)) == 1
+    assert len(items_of(panel.canvas, "image", panel.cards[0].tag)) == 1
 
 
 def test_closing_stops_every_timer_and_frees_the_images(

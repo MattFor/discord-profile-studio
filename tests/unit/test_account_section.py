@@ -702,9 +702,9 @@ def test_every_question_is_held_open_by_the_guard(
     assert guard.return_value.__exit__.call_count == 1
 
 
-def test_the_editor_lists_the_account_tab_after_widgets(root: tk.Tk, state: AppState):
+def test_the_editor_lists_the_account_tab_last(root: tk.Tk, state: AppState):
     panel = EditorPanel(root, state)
     panel.build()
 
-    assert list(panel.sections) == [Section.WIDGETS, Section.ACCOUNT]
+    assert list(panel.sections) == [Section.RPC, Section.WIDGETS, Section.ACCOUNT]
     assert panel.sections[Section.ACCOUNT].tokens is panel.tokens

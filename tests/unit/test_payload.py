@@ -4,6 +4,8 @@ from typing import Any
 import pytest
 
 from discord_profile_studio.models import (
+    Asset,
+    Button,
     Favourite,
     Party,
     Presence,
@@ -65,6 +67,55 @@ def test_custom_mode_sends_only_the_ends_that_are_set():
     presence = Presence(timestamps=Timestamps(mode=TimestampMode.CUSTOM, end=500))
 
     assert payload(presence)["timestamps"] == {"end": 500}
+
+
+@pytest.mark.parametrize("start", [500, MOMENTS["now"]])
+def test_a_custom_start_that_is_not_in_the_future_is_sent_alone(start: int):
+    presence = Presence(timestamps=Timestamps(mode=TimestampMode.CUSTOM, start=start))
+
+    assert payload(presence)["timestamps"] == {"start": start}
+
+
+def test_a_future_custom_start_without_an_end_counts_down_to_it():
+    now = MOMENTS["now"]
+    presence = Presence(timestamps=Timestamps(mode=TimestampMode.CUSTOM, start=now + 60))
+
+    assert payload(presence)["timestamps"] == {"start": now, "end": now + 60}
+
+
+@pytest.mark.parametrize("start", [500, MOMENTS["now"] + 60])
+def test_a_custom_start_with_an_end_is_sent_unchanged(start: int):
+    end = start + 60
+    presence = Presence(timestamps=Timestamps(mode=TimestampMode.CUSTOM, start=start, end=end))
+
+    assert payload(presence)["timestamps"] == {"start": start, "end": end}
+
+
+def test_the_small_image_is_sent_with_its_text_and_url():
+    image = Asset(key="badge", text="Level 5", url="https://example.com/badge")
+
+    assert payload(Presence(small_image=image))["assets"] == {
+        "small_image": "badge",
+        "small_text": "Level 5",
+        "small_url": "https://example.com/badge",
+    }
+
+
+@pytest.mark.parametrize("button", [Button(label="Repo"), Button(url="https://example.com")])
+def test_a_button_without_a_label_or_url_is_not_sent(button: Button):
+    assert "buttons" not in payload(Presence(buttons=[button]))
+
+
+def test_buttons_keep_their_order():
+    buttons = [
+        Button(label="Second", url="https://example.com/2"),
+        Button(label="First", url="https://example.com/1"),
+    ]
+
+    assert payload(Presence(buttons=buttons))["buttons"] == [
+        {"label": "Second", "url": "https://example.com/2"},
+        {"label": "First", "url": "https://example.com/1"},
+    ]
 
 
 def test_party_needs_a_maximum():
