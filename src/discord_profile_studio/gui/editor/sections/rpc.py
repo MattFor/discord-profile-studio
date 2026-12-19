@@ -178,10 +178,22 @@ class RpcSection(EditorSection):
 
     # Edited fields whose text is not a value, with that text: saving leaves them out
     def left_out(self) -> dict[LabelledField, str]:
+        return {self.fields[path]: text for path, text in self._left_out().items()}
+
+    # What to save: a field left out keeps its stored value, not the half-typed one held live
+    def to_save(self, stored: Presence) -> Presence:
+        presence = self.to_model()
+
+        for path in self._left_out():
+            self._store(path, self._value(path, stored), presence)
+
+        return presence
+
+    def _left_out(self) -> dict[str, str]:
         custom = self._presence.timestamps.mode is TimestampMode.CUSTOM
 
         return {
-            field: text
+            path: text
             for path, field in self.fields.items()
             if path in self._broken
             and (text := field.variable.get()) != self._opened[path][0]
@@ -340,26 +352,29 @@ class RpcSection(EditorSection):
             self._broken[path] = str(e)
             return None
 
-    def _value(self, path: str) -> object:
+    def _value(self, path: str, presence: Presence | None = None) -> object:
+        presence = self._presence if presence is None else presence
         group, _, name = path.rpartition(".")
 
         if group.startswith("buttons."):
             index = int(group.removeprefix("buttons."))
-            buttons = self._presence.buttons
+            buttons = presence.buttons
             return getattr(buttons[index], name) if index < len(buttons) else ""
 
-        return getattr(getattr(self._presence, group) if group else self._presence, name)
+        return getattr(getattr(presence, group) if group else presence, name)
 
-    def _store(self, path: str, value: object) -> None:
+    def _store(self, path: str, value: object, presence: Presence | None = None) -> None:
+        presence = self._presence if presence is None else presence
         group, _, name = path.rpartition(".")
 
         if group.startswith("buttons."):
-            self._store_button(int(group.removeprefix("buttons.")), name, value)
+            self._store_button(presence, int(group.removeprefix("buttons.")), name, value)
         else:
-            setattr(getattr(self._presence, group) if group else self._presence, name, value)
+            setattr(getattr(presence, group) if group else presence, name, value)
 
-    def _store_button(self, index: int, name: str, value: object) -> None:
-        buttons = self._presence.buttons
+    @staticmethod
+    def _store_button(presence: Presence, index: int, name: str, value: object) -> None:
+        buttons = presence.buttons
 
         while len(buttons) <= index:
             buttons.append(Button())

@@ -508,6 +508,75 @@ def test_saving_names_the_fields_it_left_out_and_keeps_their_text(
     assert not application.state_store.dirty
 
 
+def type_each(section: RpcSection, path: str, *texts: str) -> None:
+    for text in texts:
+        section.fields[path].variable.set(text)
+
+
+@pytest.mark.parametrize("save_as", [False, True])
+def test_a_half_typed_number_is_not_saved_over_the_stored_one(
+    mocker: MockerFixture,
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    *,
+    save_as: bool,
+):
+    favourite.presence.party = Party(12, 20)
+    repository.add(favourite)
+    application.load("Coding")
+    section = presence_section(application)
+    type_each(section, "party.size", "1", "1x")
+    named(mocker, "Copy")
+
+    if save_as:
+        application.save_as()
+    else:
+        application.save()
+
+    assert repository.get("Copy" if save_as else "Coding").presence.party == Party(12, 20)
+    assert application.message.get().endswith("but Size is not valid and was not saved")
+    assert section.fields["party.size"].variable.get() == "1x"
+    assert section.to_model().party.size == 1
+
+
+def test_a_half_typed_time_is_not_saved_over_the_stored_one(
+    application: Application, repository: FavouriteRepository, favourite: Favourite
+):
+    stored = int(datetime(2026, 1, 31, 18, 30, 5).astimezone().timestamp())
+    favourite.presence.timestamps = Timestamps(TimestampMode.CUSTOM, start=stored)
+    repository.add(favourite)
+    application.load("Coding")
+    type_each(
+        presence_section(application),
+        "timestamps.start",
+        "2026-02-01 10:00:00",
+        "2026-02-01 10:00:0",
+    )
+
+    application.save()
+
+    assert repository.get("Coding").presence.timestamps.start == stored
+    assert application.status.error
+
+
+def test_a_field_left_out_keeps_the_value_it_was_last_saved_with(
+    application: Application, repository: FavouriteRepository, favourite: Favourite
+):
+    favourite.presence.party = Party(12, 20)
+    repository.add(favourite)
+    application.load("Coding")
+    section = presence_section(application)
+    type_each(section, "party.size", "5")
+    application.save()
+    type_each(section, "party.size", "5x")
+
+    application.save()
+
+    assert repository.get("Coding").presence.party.size == 5
+    assert application.status.error
+
+
 def test_saving_ignores_an_invalid_custom_time_while_it_is_disabled(
     application: Application, repository: FavouriteRepository, favourite: Favourite
 ):

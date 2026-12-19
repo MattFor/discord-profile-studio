@@ -375,7 +375,7 @@ class Application(tk.Tk):
                 return False
 
         # After the name prompt, so a cancelled save leaves nothing marked unsaved
-        self.editor.write()
+        self._write()
 
         while True:
             edited = replace(self.state_store.current)
@@ -410,6 +410,14 @@ class Application(tk.Tk):
     def _left_out(self) -> dict[LabelledField, str]:
         presence = self.editor.sections[Section.RPC]
         return presence.left_out() if isinstance(presence, RpcSection) else {}
+
+    def _write(self) -> None:
+        self.editor.write()
+        presence = self.editor.sections[Section.RPC]
+
+        if isinstance(presence, RpcSection):
+            current = self.state_store.current
+            current.presence = presence.to_save(self.state_store.loaded.presence)
 
     def _report_saved(self, text: str, left_out: Collection[LabelledField]) -> None:
         if not left_out:
@@ -448,7 +456,7 @@ class Application(tk.Tk):
         if name is None:
             return
 
-        self.editor.write()
+        self._write()
 
         try:
             self.controller.save_as(name)
