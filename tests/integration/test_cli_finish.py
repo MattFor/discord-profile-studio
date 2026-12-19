@@ -291,6 +291,34 @@ def test_a_stored_value_that_is_off_does_not_block_another_change(
     assert dps("fav", "save", "Coding", "--name", "Studio").exit_code == 0
 
 
+def test_a_stored_text_that_is_off_does_not_block_its_image_key(repository: FavouriteRepository):
+    dps("fav", "save", "Coding")
+    favourite = repository.get("Coding")
+    favourite.presence.large_image.text = "x"
+    repository.update(favourite)
+
+    assert dps("fav", "save", "Coding", "--large-image", "foo").exit_code == 0
+    assert repository.get("Coding").presence.large_image.key == "foo"
+    result = dps("fav", "save", "Coding", "--large-text", "y")
+    assert result.exit_code == 1
+    assert "--large-text: use at least 2" in result.stderr
+
+
+def test_a_favourite_with_three_buttons_can_still_change_one(repository: FavouriteRepository):
+    dps("fav", "save", "Coding")
+    favourite = repository.get("Coding")
+    favourite.presence.buttons = [Button(f"B{i}", f"https://example.com/{i}") for i in range(3)]
+    repository.update(favourite)
+
+    assert dps("fav", "save", "Coding", "--button1-label", "New").exit_code == 0
+    assert [b.label for b in repository.get("Coding").presence.buttons] == ["New", "B1", "B2"]
+
+    result = dps("fav", "save", "Coding", "--button1-label", "x" * 33)
+    assert result.exit_code == 1
+    assert "--button1-label: use at most 32" in result.stderr
+    assert "--button2" not in result.stderr
+
+
 def test_rename(repository: FavouriteRepository):
     dps("fav", "save", "Coding")
 

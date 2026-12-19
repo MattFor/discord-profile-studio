@@ -40,6 +40,7 @@ from discord_profile_studio.models.favourite import Favourite
 from discord_profile_studio.models.presence import (
     ActivityType,
     Button,
+    Presence,
     StatusDisplay,
     TimestampMode,
 )
@@ -73,6 +74,10 @@ OPTIONS = {
     "party": "--party-size and --party-max",
     "timestamps": "--timestamps, --start and --end",
     "buttons": "--button1-label, --button1-url, --button2-label and --button2-url",
+    "buttons.0.label": "--button1-label",
+    "buttons.0.url": "--button1-url",
+    "buttons.1.label": "--button2-label",
+    "buttons.1.url": "--button2-url",
 }
 
 
@@ -172,6 +177,25 @@ def _choice[T: Enum](kind: type[T]) -> Callable[[str], T]:
     return read
 
 
+# An empty label and link together remove the button. True when this call adds a button
+def _set_buttons(
+    presence: Presence, slots: tuple[tuple[str | None, str | None], ...], was: int
+) -> bool:
+    for slot, (label, url) in enumerate(slots):
+        if label is not None or url is not None:
+            presence.buttons += [Button() for _ in range(slot + 1 - len(presence.buttons))]
+            presence.buttons[slot].label = presence.buttons[slot].label if label is None else label
+            presence.buttons[slot].url = presence.buttons[slot].url if url is None else url
+
+    if all(value is None for pair in slots for value in pair):
+        return False
+
+    presence.buttons = [button for button in presence.buttons if button.label or button.url]
+
+    # A stored extra button stays, only a call that adds one can break the limit
+    return len(presence.buttons) > was
+
+
 @app.command(
     cls=Command,
     help="Save a favourite, or change a saved one. "
@@ -242,33 +266,37 @@ def save(
     if tag:
         favourite.tags = list(dict.fromkeys(text.strip() for text in tag if text.strip()))
 
-    touched = {
-        group
-        for group, value in (
+    # The validation paths this call sets; a stored value it leaves alone is not checked
+    passed = {
+        path
+        for path, value in (
             ("client_id", client_id),
             ("details", details),
             ("state", state),
-            ("large_image", large_image),
-            ("small_image", small_image),
+            ("large_image.key", large_image),
+            ("small_image.key", small_image),
             ("name", activity_name),
             ("details_url", details_url),
             ("state_url", state_url),
-            ("large_image", large_text),
-            ("large_image", large_url),
-            ("small_image", small_text),
-            ("small_image", small_url),
+            ("large_image.text", large_text),
+            ("large_image.url", large_url),
+            ("small_image.text", small_text),
+            ("small_image.url", small_url),
             ("party", party_size),
             ("party", party_max),
             ("timestamps", timestamps),
             ("timestamps", start),
             ("timestamps", end),
-            ("buttons", button1_label),
-            ("buttons", button1_url),
-            ("buttons", button2_label),
-            ("buttons", button2_url),
         )
         if value is not None
     }
+    slots = ((button1_label, button1_url), (button2_label, button2_url))
+
+    for slot, pair in enumerate(slots):
+        if any(value is not None for value in pair):
+            passed |= {f"buttons.{slot}.label", f"buttons.{slot}.url"}
+
+    filled = sum(1 for button in presence.buttons if button.label or button.url)
     wrong: list[str] = []
 
     def edit(target: object, field: str, option: str, text: str | None, read: Reader) -> None:
@@ -304,22 +332,12 @@ def save(
     edit(presence.timestamps, "start", "--start", start, parse_time)
     edit(presence.timestamps, "end", "--end", end, parse_time)
 
-    # An empty label and link together remove the button
-    for slot, label, url in ((0, button1_label, button1_url), (1, button2_label, button2_url)):
-        if label is not None or url is not None:
-            presence.buttons += [Button() for _ in range(slot + 1 - len(presence.buttons))]
-            presence.buttons[slot].label = presence.buttons[slot].label if label is None else label
-            presence.buttons[slot].url = presence.buttons[slot].url if url is None else url
+    if _set_buttons(presence, slots, filled):
+        passed.add("buttons")
 
-    if "buttons" in touched:
-        presence.buttons = [button for button in presence.buttons if button.label or button.url]
-
-    # Only what this call touched is checked, a stored value that is off stays loadable
     for path, problem in validate_presence(presence).items():
-        group = path.split(".")[0]
-
-        if group in touched and not (path == "client_id" and not presence.client_id):
-            wrong.append(f"{OPTIONS.get(path) or OPTIONS[group]}: {problem}")
+        if path in passed and not (path == "client_id" and not presence.client_id):
+            wrong.append(f"{OPTIONS[path]}: {problem}")
 
     if wrong:
         for message in wrong:
