@@ -1,7 +1,6 @@
 from collections.abc import Callable
 from enum import Enum
 from pathlib import Path
-from typing import Any
 
 import typer
 from rich.markup import escape
@@ -17,14 +16,34 @@ from discord_profile_studio.cli.console import (
     table,
 )
 from discord_profile_studio.cli.options import (
+    ACTIVITY_NAME,
+    ACTIVITY_TYPE,
+    BUTTON1_LABEL,
+    BUTTON1_URL,
+    BUTTON2_LABEL,
+    BUTTON2_URL,
     CLIENT_ID,
     DETAILS,
+    DETAILS_URL,
+    END,
     JSON_OUTPUT,
     LARGE_IMAGE,
+    LARGE_TEXT,
+    LARGE_URL,
     NAME,
+    PARTY_MAX,
+    PARTY_SIZE,
     SMALL_IMAGE,
+    SMALL_TEXT,
+    SMALL_URL,
+    START,
     STATE,
+    STATE_URL,
+    STATUS_DISPLAY,
+    TIMESTAMPS,
     Command,
+    word,
+    words,
 )
 from discord_profile_studio.core.entry import parse_number, parse_time
 from discord_profile_studio.core.exceptions import (
@@ -151,27 +170,15 @@ def show(name: str = NAME) -> None:
     print_json(favourite_to_dict(_repository().get(name)))
 
 
-def _option(flag: str, metavar: str, help_text: str) -> Any:
-    return typer.Option(None, flag, metavar=metavar, help=help_text, show_default=False)
-
-
-def _word(member: Enum) -> str:
-    return member.name.lower().replace("_", "-")
-
-
-def _words(kind: type[Enum]) -> str:
-    return ", ".join(_word(member) for member in kind)
-
-
 def _choice[T: Enum](kind: type[T]) -> Callable[[str], T]:
     def read(text: str) -> T:
         wanted = text.strip().lower().replace("_", "-")
 
         for member in kind:
-            if _word(member) == wanted:
+            if word(member) == wanted:
                 return member
 
-        msg = f"expected one of: {_words(kind)}"
+        msg = f"expected one of: {words(kind)}"
         raise ValueError(msg)
 
     return read
@@ -217,34 +224,24 @@ def save(
         "Repeat for several; replaces the stored tags, --tag '' removes them all.",
         show_default=False,
     ),
-    activity_name: str | None = _option(
-        "--name", "TEXT", "Activity name, the title of the presence."
-    ),
-    activity_type: str | None = _option(
-        "--type", "TYPE", f"What you are doing: {_words(ActivityType)}."
-    ),
-    status_display: str | None = _option(
-        "--status-display", "WHAT", f"What the member list shows: {_words(StatusDisplay)}."
-    ),
-    details_url: str | None = _option("--details-url", "URL", "Link of the details line."),
-    state_url: str | None = _option("--state-url", "URL", "Link of the state line."),
-    large_text: str | None = _option("--large-text", "TEXT", "Hover text of the large image."),
-    large_url: str | None = _option("--large-url", "URL", "Link of the large image."),
-    small_text: str | None = _option("--small-text", "TEXT", "Hover text of the small image."),
-    small_url: str | None = _option("--small-url", "URL", "Link of the small image."),
-    party_size: str | None = _option("--party-size", "N", "Current party size."),
-    party_max: str | None = _option("--party-max", "N", "Maximum party size."),
-    timestamps: str | None = _option(
-        "--timestamps", "MODE", f"Time shown: {_words(TimestampMode)}."
-    ),
-    start: str | None = _option(
-        "--start", "TIME", "Custom start, local time as 'YYYY-MM-DD HH:MM:SS'."
-    ),
-    end: str | None = _option("--end", "TIME", "Custom end, written like --start."),
-    button1_label: str | None = _option("--button1-label", "TEXT", "Label of the first button."),
-    button1_url: str | None = _option("--button1-url", "URL", "Link of the first button."),
-    button2_label: str | None = _option("--button2-label", "TEXT", "Label of the second button."),
-    button2_url: str | None = _option("--button2-url", "URL", "Link of the second button."),
+    activity_name: str | None = ACTIVITY_NAME,
+    activity_type: str | None = ACTIVITY_TYPE,
+    status_display: str | None = STATUS_DISPLAY,
+    details_url: str | None = DETAILS_URL,
+    state_url: str | None = STATE_URL,
+    large_text: str | None = LARGE_TEXT,
+    large_url: str | None = LARGE_URL,
+    small_text: str | None = SMALL_TEXT,
+    small_url: str | None = SMALL_URL,
+    party_size: str | None = PARTY_SIZE,
+    party_max: str | None = PARTY_MAX,
+    timestamps: str | None = TIMESTAMPS,
+    start: str | None = START,
+    end: str | None = END,
+    button1_label: str | None = BUTTON1_LABEL,
+    button1_url: str | None = BUTTON1_URL,
+    button2_label: str | None = BUTTON2_LABEL,
+    button2_url: str | None = BUTTON2_URL,
 ) -> None:
     repository = _repository()
 

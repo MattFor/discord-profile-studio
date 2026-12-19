@@ -316,9 +316,15 @@ def test_an_unexpected_open_error_shows_only_its_type(
     assert shown.call_args.args[1] == "Unexpected error: RuntimeError"
 
 
-def test_every_waiter_runs_even_when_an_earlier_one_raises(access: TokenAccess):
+def test_every_waiter_runs_even_when_an_earlier_one_raises(
+    access: TokenAccess, monkeypatch: pytest.MonkeyPatch
+):
     reported: list[BaseException] = []
-    access.parent.report_callback_exception = lambda _kind, value, _trace: reported.append(value)
+
+    def report(_kind: object, value: BaseException, _trace: object) -> None:
+        reported.append(value)
+
+    monkeypatch.setattr(access.parent, "report_callback_exception", report, raising=False)
     ran: list[str] = []
 
     def broken(_result: object) -> None:
