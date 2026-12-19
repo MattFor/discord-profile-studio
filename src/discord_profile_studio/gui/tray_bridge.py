@@ -21,11 +21,12 @@ class TrayBridge:
         root: Application,
         requests: Callable[[], Iterable[Message]],
         *,
-        close_to_tray: bool = True,
+        close_to_tray: Callable[[], bool] = lambda: True,
     ) -> None:
         self.root = root
         self.requests = requests
-        self.close_to_tray = close_to_tray
+        # Asked on every close, so a setting changed while the window is open counts
+        self.close_to_tray: Callable[[], bool] = close_to_tray
         self.tray: TrayIcon | None = None
         self.actions: queue.Queue[Action] = queue.Queue()
         self.closed = False
@@ -69,7 +70,7 @@ class TrayBridge:
     # Without a live tray, or with close_to_tray off, closing quits after the unsaved-changes
     # question
     def on_close(self) -> None:
-        if self.close_to_tray and self.tray_alive:
+        if self.tray_alive and self.close_to_tray():
             self.hide_to_tray()
         else:
             self.root.request_quit()
