@@ -1,5 +1,6 @@
 import json
 import sys
+import threading
 import time
 import tkinter as tk
 from collections.abc import Callable, Iterator
@@ -50,9 +51,24 @@ CLIENT_ID = "123456789012345678"
 class FakeRunner:
     def __init__(self) -> None:
         self.replies: dict[str, Message | None] = {}
+        self.asked: list[str] = []
+        # While set, a status check answers only once the event is set
+        self.held: threading.Event | None = None
 
     def ask(self, message: Message) -> Message | None:
-        return self.replies.get(str(message["cmd"]))
+        command = str(message["cmd"])
+        self.asked.append(command)
+        reply = self.replies.get(command)
+        held = self.held
+
+        if command == "status" and held is not None:
+            held.wait(5)
+
+        return reply
+
+    def hold_status(self) -> threading.Event:
+        self.held = threading.Event()
+        return self.held
 
     def start(self, name: str) -> Any:
         msg = f"a test must not start a presence for {name!r}"
@@ -1149,6 +1165,56 @@ def test_a_presence_lost_while_a_dropdown_has_the_focus_is_reported_and_polling_
     assert application.message.get() == "The presence of Coding stopped"
     assert application.poll_job is not None
     assert notified == []
+
+
+def test_a_second_tray_toggle_stops_what_the_first_one_showed(
+    make: Callable[..., Application],
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    runner: FakeRunner,
+):
+    favourite.presence.client_id = CLIENT_ID
+    repository.add(favourite)
+    application = make(presence=True)
+    application.load("Coding")
+    pump(application, lambda: application.status.presence.get() == "No presence running")
+    runner.replies["apply"] = {"name": "Coding"}
+    runner.replies["clear"] = {"name": "Coding"}
+    held = runner.hold_status()
+    bridge = TrayBridge(application, list)
+
+    bridge.toggle_presence()
+    pump(application, lambda: not application.presence_busy)
+    bridge.toggle_presence()
+    pump(application, lambda: not application.presence_busy)
+    held.set()
+
+    assert [command for command in runner.asked if command != "status"] == ["apply", "clear"]
+    assert not application.presence_running
+
+
+def test_a_status_check_from_before_a_stop_does_not_bring_the_presence_back(
+    make: Callable[..., Application],
+    runner: FakeRunner,
+    mocker: MockerFixture,
+):
+    runner.replies["status"] = {"name": "Coding", "connected": True}
+    application = make(presence=True)
+    pump(application, lambda: application.presence_status is not None)
+    held = runner.hold_status()
+    application.poll_presence()
+    runner.replies["clear"] = {"name": "Coding"}
+    runner.replies["status"] = None
+    application.stop_presence()
+    pump(application, lambda: not application.presence_busy)
+    shown = mocker.spy(application.status, "set_presence")
+
+    held.set()
+    pump(application, lambda: not application.polling and application.poll_job is not None)
+
+    assert application.presence_status is None
+    assert [call.args[0] for call in shown.call_args_list] == ["No presence running"]
+    assert application.message.get() == "Stopped Coding"
 
 
 def test_a_presence_lost_elsewhere_is_reported_and_notified(

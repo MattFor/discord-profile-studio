@@ -75,10 +75,10 @@ class TrayBridge:
             self.root.request_quit()
 
     def toggle_presence(self) -> None:
-        if self.root.presence_status is None:
-            self.root.show_presence()
-        else:
+        if self.root.presence_running:
             self.root.stop_presence()
+        else:
+            self.root.show_presence()
 
     def quit(self) -> None:
         if self.tray is not None:

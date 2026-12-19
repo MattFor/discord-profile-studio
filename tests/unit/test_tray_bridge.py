@@ -13,7 +13,7 @@ def root(mocker: MockerFixture) -> Any:
     window = mocker.Mock()
     window.state.return_value = "normal"
     window.after.return_value = "job"
-    window.presence_status = None
+    window.presence_running = False
     return window
 
 
@@ -86,8 +86,8 @@ def test_toggle_starts_the_presence_when_none_is_running(root: Any):
     root.stop_presence.assert_not_called()
 
 
-def test_toggle_stops_a_running_presence(root: Any, mocker: MockerFixture):
-    root.presence_status = mocker.Mock()
+def test_toggle_stops_a_running_presence(root: Any):
+    root.presence_running = True
 
     bridge_for(root).toggle_presence()
 
