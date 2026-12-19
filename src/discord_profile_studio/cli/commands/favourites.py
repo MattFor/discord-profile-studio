@@ -285,7 +285,7 @@ def _import_dps(paths: list[Path]) -> list[str]:
 @app.command(
     "export",
     cls=Command,
-    help="Write a favourite to a file that dps fav import --source dps reads.",
+    help="Write a favourite to a file.\n\nThe file is read by dps fav import --source dps.",
 )
 def export(
     name: str = NAME,

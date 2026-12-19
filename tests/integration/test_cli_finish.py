@@ -23,15 +23,6 @@ from tests.conftest import WIDGET_APP, FakeDiscord, MemoryStore
 runner = CliRunner()
 
 
-class Tokens(MemoryStore):
-    def delete(self, account: str) -> None:
-        self.get(account)
-        del self.tokens[account]
-
-    def accounts(self) -> list[str]:
-        return sorted(self.tokens)
-
-
 @pytest.fixture(autouse=True)
 def repository(store: Path, monkeypatch: pytest.MonkeyPatch) -> FavouriteRepository:
     for module in (favourites_cli, widgets_cli, options):
@@ -40,8 +31,8 @@ def repository(store: Path, monkeypatch: pytest.MonkeyPatch) -> FavouriteReposit
 
 
 @pytest.fixture
-def tokens(monkeypatch: pytest.MonkeyPatch) -> Tokens:
-    tokens = Tokens()
+def tokens(monkeypatch: pytest.MonkeyPatch) -> MemoryStore:
+    tokens = MemoryStore()
     monkeypatch.setattr(widgets_cli, "unlocked_store", lambda _backend, **_: tokens)  # pyright: ignore[reportUnknownLambdaType]
     return tokens
 
@@ -219,7 +210,7 @@ def test_add_offline_from_a_sample(repository: FavouriteRepository, tmp_path: Pa
     ]
 
 
-def test_forget_the_bot_token(tokens: Tokens):
+def test_forget_the_bot_token(tokens: MemoryStore):
     assert dps("widget", "forget", WIDGET_APP).exit_code == 0
     assert token_account(WIDGET_APP) not in tokens.tokens
     assert "No bot token is stored" in dps("widget", "forget", WIDGET_APP).stdout
@@ -239,7 +230,7 @@ def test_push_checks_values_before_the_token_store(
 
 
 @pytest.mark.usefixtures("discord")
-def test_widget_show_json(tokens: Tokens):
+def test_widget_show_json(tokens: MemoryStore):
     del tokens
     shown = json.loads(dps("widget", "show", WIDGET_APP, "--json").stdout)
 
@@ -247,7 +238,7 @@ def test_widget_show_json(tokens: Tokens):
     assert shown["fields"] == {"rank": "text", "level": "number", "cover": "image"}
 
 
-def test_a_blank_bot_token_is_refused(tokens: Tokens, discord: FakeDiscord):
+def test_a_blank_bot_token_is_refused(tokens: MemoryStore, discord: FakeDiscord):
     tokens.tokens.clear()
 
     result = dps("widget", "token", prompt="   \n")
@@ -256,7 +247,7 @@ def test_a_blank_bot_token_is_refused(tokens: Tokens, discord: FakeDiscord):
     assert discord.calls == []
 
 
-def test_a_secret_prompt_without_input_fails_instead_of_waiting(tokens: Tokens):
+def test_a_secret_prompt_without_input_fails_instead_of_waiting(tokens: MemoryStore):
     tokens.tokens.clear()
 
     result = dps("widget", "token", prompt="")
@@ -265,7 +256,7 @@ def test_a_secret_prompt_without_input_fails_instead_of_waiting(tokens: Tokens):
     assert "run this in a terminal or pipe it in" in result.stderr
 
 
-def test_a_terminal_prompt_goes_to_stderr(monkeypatch: pytest.MonkeyPatch, tokens: Tokens):
+def test_a_terminal_prompt_goes_to_stderr(monkeypatch: pytest.MonkeyPatch, tokens: MemoryStore):
     tokens.tokens.clear()
     monkeypatch.setattr(console_cli, "interactive", lambda: True)
 

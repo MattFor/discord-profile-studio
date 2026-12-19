@@ -18,7 +18,7 @@ from discord_profile_studio.cli.commands import config as config_cli, presence a
 from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import AlreadyRunningError
 from discord_profile_studio.models import Favourite
-from discord_profile_studio.rpc import control
+from discord_profile_studio.rpc import background, control
 from discord_profile_studio.rpc.background import BackgroundPresence, spawn
 from discord_profile_studio.rpc.control import Message
 from discord_profile_studio.storage.repository import FavouriteRepository
@@ -209,6 +209,31 @@ def test_status_and_clear_talk_to_the_runner():
 
 
 @pytest.mark.usefixtures("channel")
+def test_status_json_holds_what_the_text_shows():
+    listener = control.listen(lambda _: {"name": "[x] Coding", "connected": False})
+
+    try:
+        result = dps("presence", "status", "--json")
+    finally:
+        listener.close()
+
+    data = json.loads(result.output)
+    assert data["running"] is True
+    assert data["name"] == "[x] Coding"
+    assert data["connected"] is False
+    assert isinstance(data["discord_running"], bool)
+
+
+@pytest.mark.usefixtures("channel")
+def test_status_json_without_a_runner(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(presence_cli, "is_discord_running", lambda: True)
+
+    data = json.loads(dps("presence", "status", "--json").output)
+
+    assert data == {"running": False, "name": None, "connected": None, "discord_running": True}
+
+
+@pytest.mark.usefixtures("channel")
 @pytest.mark.parametrize("command", ["status", "clear"])
 def test_status_and_clear_fail_when_the_runner_replies_with_an_error(command: str):
     with control.listen(lambda _: {"error": "the running presence did not answer"}):
@@ -311,7 +336,7 @@ def test_apply_without_a_runner_starts_one(
         spawned.append(name)
         return FakeProcess(code)
 
-    monkeypatch.setattr(presence_cli, "_spawn", spawn)
+    monkeypatch.setattr(background, "spawn", spawn)
 
     result = dps("presence", "apply", "Coding")
 
@@ -322,7 +347,7 @@ def test_apply_without_a_runner_starts_one(
 
 @pytest.mark.usefixtures("channel")
 def test_apply_does_not_start_a_runner_for_a_missing_favourite(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(presence_cli, "_spawn", pytest.fail)
+    monkeypatch.setattr(background, "spawn", pytest.fail)
 
     result = dps("presence", "apply", "Missing")
 
@@ -332,7 +357,7 @@ def test_apply_does_not_start_a_runner_for_a_missing_favourite(monkeypatch: pyte
 
 @pytest.mark.usefixtures("channel")
 def test_apply_hands_off_to_the_runner(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(presence_cli, "_spawn", pytest.fail)
+    monkeypatch.setattr(background, "spawn", pytest.fail)
     listener = control.listen(lambda message: {"name": message["name"]})
 
     try:
@@ -354,7 +379,7 @@ def test_concurrent_apply_hands_off_when_a_winning_runner_takes_the_lock(
         listener_holder.append(control.listen(lambda message: {"name": message["name"]}))
         return FakeProcess(1)
 
-    monkeypatch.setattr(presence_cli, "_spawn", spawn_loser)
+    monkeypatch.setattr(background, "spawn", spawn_loser)
 
     try:
         result = dps("presence", "apply", "Coding")

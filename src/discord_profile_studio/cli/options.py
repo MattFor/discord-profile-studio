@@ -8,6 +8,7 @@ from discord_profile_studio.core.exceptions import AuthError
 from discord_profile_studio.core.paths import favourites_file
 from discord_profile_studio.models.favourite import Favourite
 from discord_profile_studio.storage.repository import FavouriteRepository
+from discord_profile_studio.widgets.spec import is_application_id
 
 
 # NAME in the usage line like a man page; Typer writes {NAME}, which reads as a set of choices
@@ -69,9 +70,8 @@ def checked_backend(value: str | None) -> str | None:
         raise typer.BadParameter(str(e)) from e
 
 
-# Digits only: the ID goes into Discord API paths, and every application ID is a snowflake
 def checked_application(value: str) -> str:
-    if not (value.isascii() and value.isdigit()):
+    if not is_application_id(value):
         msg = f"{value!r} is not an application ID, expected the number from the Developer Portal"
         raise typer.BadParameter(msg)
 

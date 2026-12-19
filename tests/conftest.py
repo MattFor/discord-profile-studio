@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from tkinter import TclError
+from typing import Any
 
 import httpx
 import pytest
@@ -157,6 +158,39 @@ def login_entry(monkeypatch: pytest.MonkeyPatch) -> FakeAutostart:
     return fake
 
 
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", ""}
+
+
+def _refuse(host: object) -> None:
+    msg = f"a test tried to reach {host!r}: fake the network, no test may use it"
+    raise AssertionError(msg)
+
+
+# Any real outgoing connection fails the test; local sockets and loopback still work
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    resolve = socket.getaddrinfo
+    connect = socket.socket.connect
+
+    def getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> Any:
+        if isinstance(host, bytes):
+            host = host.decode()
+
+        if host not in LOCAL_HOSTS:
+            _refuse(host)
+
+        return resolve(host, *args, **kwargs)
+
+    def guarded(self: socket.socket, address: Any) -> Any:
+        if self.family in (socket.AF_INET, socket.AF_INET6) and address[0] not in LOCAL_HOSTS:
+            _refuse(address[0])
+
+        return connect(self, address)
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(socket.socket, "connect", guarded)
+
+
 @pytest.fixture
 def store(tmp_path: Path) -> Path:
     return tmp_path / "favourites.json"
@@ -176,6 +210,13 @@ class MemoryStore:
 
     def set(self, account: str, token: Token) -> None:
         self.tokens[account] = token
+
+    def delete(self, account: str) -> None:
+        self.get(account)
+        del self.tokens[account]
+
+    def accounts(self) -> list[str]:
+        return sorted(self.tokens)
 
 
 class FakeDiscord:

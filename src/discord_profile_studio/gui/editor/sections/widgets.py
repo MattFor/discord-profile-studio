@@ -25,7 +25,14 @@ from discord_profile_studio.widgets.api import (
     push_all,
     token_account,
 )
-from discord_profile_studio.widgets.spec import Spec, fit, from_payload, problem, problems
+from discord_profile_studio.widgets.spec import (
+    fit,
+    from_payload,
+    is_application_id,
+    layout,
+    problem,
+    problems,
+)
 
 # Longer messages, e.g. a push refused for many values, end in "and N more"
 STATUS_LINES = 4
@@ -105,15 +112,6 @@ def _title(widget: Widget) -> str:
 
 def _sentence(text: str | None) -> str | None:
     return text[:1].upper() + text[1:] if text else None
-
-
-def _layout(fields: list[WidgetField]) -> Spec:
-    return {field.name: field.kind for field in fields}
-
-
-# isdigit() alone lets through digits like "²" that no snowflake has
-def _snowflake(text: str) -> bool:
-    return text.isascii() and text.isdigit()
 
 
 def _stored(store: TokenStore, application_id: str) -> Token | None:
@@ -247,7 +245,7 @@ class WidgetsSection(EditorSection):
         typed = self.application.variable.get()
         wanted = (typed if application_id is None else application_id).strip()
 
-        if not _snowflake(wanted):
+        if not is_application_id(wanted):
             self.status.set("Enter the numeric ID of the widget's application")
             return
 
@@ -275,7 +273,7 @@ class WidgetsSection(EditorSection):
 
         # Checked here first, so nothing reaches the token store or Discord while a value is wrong
         try:
-            check_ready((widget, _layout(widget.fields)) for widget in widgets)
+            check_ready((widget, layout(widget.fields)) for widget in widgets)
         except WidgetError as e:
             self._say(str(e))
             self._focus_problem(self.cards)
@@ -385,7 +383,7 @@ class WidgetsSection(EditorSection):
 
         application_id = self.application.variable.get().strip()
 
-        if not _snowflake(application_id):
+        if not is_application_id(application_id):
             self.status.set("Enter the numeric ID of the widget's application")
             return
 
@@ -409,17 +407,17 @@ class WidgetsSection(EditorSection):
         index = self._index(application_id)
 
         if index is None:
-            widget = Widget(application_id, "", fit(sample, _layout(sample)))
+            widget = Widget(application_id, "", fit(sample, layout(sample)))
         else:
             # Later entries win in fit, so the sample's values replace the stored ones
             current = self.cards[index].model()
-            fields = fit([*current.fields, *sample], _layout(current.fields))
+            fields = fit([*current.fields, *sample], layout(current.fields))
             widget = Widget(application_id, current.name, fields)
 
         self._place(index, widget)
         self.write()
         self.application.variable.set("")
-        missing = len(problems(widget.fields, _layout(widget.fields)))
+        missing = len(problems(widget.fields, layout(widget.fields)))
         verb = "Added" if index is None else "Updated"
         self.status.set(
             f"{verb} {_title(widget)} from {path.name}"

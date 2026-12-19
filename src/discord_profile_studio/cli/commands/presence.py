@@ -1,12 +1,13 @@
 import subprocess
 import time
 from queue import Empty, Queue
+from typing import Any
 
 import typer
 from rich.markup import escape
 
-from discord_profile_studio.cli.console import console, fail, success, warning
-from discord_profile_studio.cli.options import NAME, Command
+from discord_profile_studio.cli.console import console, fail, print_json, success, warning
+from discord_profile_studio.cli.options import JSON_OUTPUT, NAME, Command
 from discord_profile_studio.core.exceptions import (
     AlreadyRunningError,
     DiscordUnavailableError,
@@ -16,8 +17,8 @@ from discord_profile_studio.core.exceptions import (
 from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.paths import favourites_file
 from discord_profile_studio.models.favourite import Favourite
-from discord_profile_studio.rpc import PresenceClient, PresenceSession, control
-from discord_profile_studio.rpc.background import spawn as _spawn
+from discord_profile_studio.rpc import PresenceClient, PresenceSession, background, control
+from discord_profile_studio.rpc.background import BackgroundPresence
 from discord_profile_studio.rpc.control import Message
 from discord_profile_studio.rpc.ipc import is_discord_running
 from discord_profile_studio.storage.repository import FavouriteRepository
@@ -31,8 +32,6 @@ log = get(__name__)
 
 TICK = 1.0  # Short waits so Ctrl+C lands promptly on Windows too
 REPLY_TIMEOUT = 10.0
-STARTUP = 2.0
-RETRY = 0.05
 
 type Inbox = Queue[tuple[Message, Queue[Message]]]
 
@@ -109,21 +108,10 @@ def _hold(session: PresenceSession, inbox: Inbox, name: str) -> None:
                 reply.put({"error": f"unknown command {other!r}"})
 
 
-def _handoff(name: str) -> Message | None:
-    deadline = time.monotonic() + STARTUP
-
-    while True:
-        reply = control.ask({"cmd": "apply", "name": name})
-
-        if reply is not None or not control.running() or time.monotonic() >= deadline:
-            return reply
-
-        time.sleep(RETRY)
-
-
 @app.command(
     cls=Command,
-    help="Show a favourite as your presence in this terminal, until Ctrl+C or dps presence clear.",
+    help="Show a favourite as your presence in this terminal.\n\n"
+    "It stays until Ctrl+C or dps presence clear.",
 )
 def run(name: str = NAME) -> None:
     inbox: Inbox = Queue()
@@ -153,31 +141,23 @@ def run(name: str = NAME) -> None:
     "A presence that already runs switches to it.",
 )
 def apply(name: str = NAME) -> None:
-    reply = control.ask({"cmd": "apply", "name": name})
-
-    if reply is not None:
-        _report(reply)
-        return
+    def start(favourite: str) -> subprocess.Popen[Any]:
+        _load(favourite)
+        return background.spawn(favourite)
 
     try:
-        _load(name)
+        shown = BackgroundPresence(start=start).show(name)
     except StudioError as e:
         fail(str(e))
 
-    try:
-        _spawn(name).wait(timeout=STARTUP)
-    except subprocess.TimeoutExpired:
+    if shown.started:
         success(f"Showing {name!r} in the background, stop it with: dps presence clear")
-        return
-
-    # Another caller may have won the startup race while our child exited on the lock
-    reply = _handoff(name)
-
-    if reply is not None:
-        _report(reply)
-        return
-
-    fail(f"the presence stopped right away, see why with: dps presence run {name!r}")
+    else:
+        _report(
+            {"name": shown.name, "warning": shown.warning}
+            if shown.warning
+            else {"name": shown.name}
+        )
 
 
 @app.command(cls=Command, help="Stop the running presence and clear it from your profile.")
@@ -195,16 +175,27 @@ def clear() -> None:
 
 
 @app.command(cls=Command, help="Show which favourite the presence shows and if Discord has it.")
-def status() -> None:
+def status(as_json: bool = JSON_OUTPUT) -> None:
     reply = control.ask({"cmd": "status"})
+
+    if reply is not None and "error" in reply:
+        fail(reply["error"])
+
+    if as_json:
+        print_json(
+            {
+                "running": reply is not None,
+                "name": None if reply is None else reply["name"],
+                "connected": None if reply is None else bool(reply["connected"]),
+                "discord_running": is_discord_running(),
+            }
+        )
+        return
 
     if reply is None:
         discord = "running" if is_discord_running() else "not running"
         console.print(f"No presence is running, Discord is {discord}")
         return
-
-    if "error" in reply:
-        fail(reply["error"])
 
     link = "connected to Discord" if reply["connected"] else "waiting for Discord"
     console.print(f"Showing {escape(repr(reply['name']))}, {link}")

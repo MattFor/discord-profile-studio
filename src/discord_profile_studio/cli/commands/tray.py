@@ -16,7 +16,9 @@ app = typer.Typer(
 )
 
 
-@app.command(help="Open the studio hidden in the tray, or hand off to a running one.")
+@app.command(
+    help="Open the studio hidden in the tray.\n\nA running studio gets the request instead."
+)
 def run(
     favourite: str | None = typer.Option(
         None,
