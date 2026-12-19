@@ -758,6 +758,53 @@ def test_a_load_that_never_ends_is_given_up(
     assert changes == [None]
 
 
+def test_loads_share_a_few_workers_and_closing_ends_them(
+    root: tk.Tk, images: ImageStore, monkeypatch: pytest.MonkeyPatch
+):
+    release = threading.Event()
+    started: list[threading.Thread] = []
+
+    def hang(_cache: object, _source: object, size: int, _radius: int) -> Image.Image:
+        started.append(threading.current_thread())
+        release.wait(5)
+        return Image.new("RGBA", (size, size))
+
+    monkeypatch.setattr(images_module, "_rounded", hang)
+
+    for index in range(3 * images_module.WORKERS):
+        images.rounded(f"https://example.com/{index}.png", 48, 8)
+
+    deadline = time.monotonic() + 5
+
+    while images.timer is not None or len(started) < images_module.WORKERS:
+        assert time.monotonic() < deadline, "the loads never started"
+        root.update()
+        time.sleep(0.01)
+
+    time.sleep(0.1)
+    assert len(set(started)) == len(started) == images_module.WORKERS
+
+    images.close()
+    release.set()
+
+    for thread in started:
+        thread.join(5)
+
+    assert not any(thread.is_alive() for thread in started)
+    assert len(started) == images_module.WORKERS
+
+
+def test_idle_workers_end(root: tk.Tk, canvas: tk.Canvas, images: ImageStore, web: FakeWeb):
+    web.routes[URL] = png()
+
+    WidgetCard(canvas, images).draw(ART, 0, 0)
+    settle(root, images)
+    web.threads[0].join(5)
+
+    assert not web.threads[0].is_alive()
+    assert images.workers == 0
+
+
 def test_typing_a_url_downloads_nothing_invalid_or_unchanged(
     root: tk.Tk,
     canvas: tk.Canvas,
