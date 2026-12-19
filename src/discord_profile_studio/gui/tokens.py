@@ -38,6 +38,7 @@ class TokenAccess:
         self._waiting: list[Opened] | None = None
         # Raised by forget, so an open that started before it is not kept
         self._generation: int = 0
+        self._watchers: list[Callable[[], None]] = []
 
     # Hands over the unlocked store, or None when the prompt was cancelled or the backend failed
     def store(self, done: Unlocked) -> None:
@@ -58,6 +59,16 @@ class TokenAccess:
     def forget(self) -> None:
         self._store = None
         self._generation += 1
+
+    # Watchers hear when a section stored or removed a token
+    def watch(self, watcher: Callable[[], None]) -> Callable[[], None]:
+        self._watchers.append(watcher)
+
+        return lambda: self._watchers.remove(watcher)
+
+    def changed(self) -> None:
+        for watcher in list(self._watchers):
+            watcher()
 
     def _open(self) -> None:
         generation = self._generation

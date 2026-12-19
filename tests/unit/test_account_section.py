@@ -34,6 +34,7 @@ from discord_profile_studio.gui.editor.account_dialogs import SignInDialog, Sign
 from discord_profile_studio.gui.editor.panel import EditorPanel
 from discord_profile_studio.gui.editor.sections import account as account_module
 from discord_profile_studio.gui.editor.sections.account import LOCKED, AccountSection
+from discord_profile_studio.gui.editor.sections.widgets import WidgetsSection
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.widgets.api import token_account
@@ -765,3 +766,61 @@ def test_the_editor_lists_the_account_tab_last(root: tk.Tk, state: AppState):
 
     assert list(panel.sections) == [Section.RPC, Section.WIDGETS, Section.ACCOUNT]
     assert panel.sections[Section.ACCOUNT].tokens is panel.tokens
+
+
+def editor(root: tk.Tk, state: AppState) -> tuple[AccountSection, WidgetsSection]:
+    panel = EditorPanel(root, state)
+    panel.build()
+    account = panel.sections[Section.ACCOUNT]
+    widgets = panel.sections[Section.WIDGETS]
+    assert isinstance(account, AccountSection)
+    assert isinstance(widgets, WidgetsSection)
+    return account, widgets
+
+
+def settled(root: tk.Tk, widgets: WidgetsSection) -> None:
+    wait(root, lambda: not widgets.busy)
+
+
+@pytest.mark.usefixtures("keyring_store", "discord")
+def test_bot_tokens_changed_in_the_widgets_tab_show_in_the_account_tab(
+    root: tk.Tk, state: AppState, mocker: MockerFixture
+):
+    mocker.patch.object(messagebox, "askyesno", return_value=True)
+    mocker.patch.object(simpledialog, "askstring", return_value=BOT)
+    account, widgets = editor(root, state)
+    assert len(loaded(root, account)) == 3
+
+    widgets.forget_token(0)
+    settled(root, widgets)
+    wait(root, lambda: len(rows(account)) == 2)
+
+    widgets.replace_token(0)
+    settled(root, widgets)
+    wait(root, lambda: len(rows(account)) == 3)
+    settle(root, account)
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_a_token_change_before_the_account_tab_was_shown_leaves_it_alone(
+    root: tk.Tk, state: AppState, mocker: MockerFixture
+):
+    mocker.patch.object(messagebox, "askyesno", return_value=True)
+    account, widgets = editor(root, state)
+
+    widgets.forget_token(0)
+    settled(root, widgets)
+    root.update()
+
+    assert rows(account) == []
+    assert account.status.get() == ""
+
+
+def test_a_closed_account_tab_stops_listening(root: tk.Tk, state: AppState):
+    account, _ = editor(root, state)
+    account.refresh()
+    settle(root, account)
+    tokens = account.tokens
+
+    account.destroy()
+    tokens.changed()

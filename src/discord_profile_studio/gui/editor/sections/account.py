@@ -162,6 +162,8 @@ class AccountSection(EditorSection):
         self.tree.bind("<Configure>", lambda event: self.fit_columns(event.width - FRAME))
         self.tree.bind("<<TreeviewSelect>>", lambda _: self._update_buttons())
         self.bind("<Map>", lambda _: self._first_show())
+        unwatch = self.tokens.watch(self._tokens_changed)
+        self.bind("<Destroy>", lambda _: unwatch(), add="+")
         self._update_buttons()
 
     def _build_backend(self) -> None:
@@ -217,6 +219,11 @@ class AccountSection(EditorSection):
         if not self._shown:
             self._shown = True
             self.after_idle(self.refresh)
+
+    # Another tab stored or removed a token; before the first show there is nothing to update
+    def _tokens_changed(self) -> None:
+        if self._shown:
+            self.refresh()
 
     def refresh(self, note: str = "") -> None:
         self._shown = True

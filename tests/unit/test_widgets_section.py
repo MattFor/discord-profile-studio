@@ -475,11 +475,14 @@ def test_add_asks_for_a_missing_bot_token_and_stores_it(
     tokens.tokens.clear()
     mocker.patch.object(simpledialog, "askstring", return_value=" fresh-token ")
     section.application.variable.set(WIDGET_APP)
+    changes: list[None] = []
+    section.tokens.watch(lambda: changes.append(None))
 
     section.fetch()
     settle(root, section)
 
     assert tokens.tokens[token_account(WIDGET_APP)].access_token == "fresh-token"
+    assert changes == [None]
 
 
 def test_add_without_a_token_given_does_nothing(

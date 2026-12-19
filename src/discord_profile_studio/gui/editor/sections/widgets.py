@@ -1,4 +1,5 @@
 import json
+import threading
 import tkinter as tk
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -324,13 +325,11 @@ class WidgetsSection(EditorSection):
             store.set(token_account(application_id), token)
             return application.name
 
-        self._run(
-            f"Checking the bot token of application {application_id}...",
-            work,
-            lambda name: self.status.set(
-                f"Stored the bot token for {name} ({application_id}) in {store.name}"
-            ),
-        )
+        def stored(name: str) -> None:
+            self.status.set(f"Stored the bot token for {name} ({application_id}) in {store.name}")
+            self.tokens.changed()
+
+        self._run(f"Checking the bot token of application {application_id}...", work, stored)
 
     def forget_token(self, index: int) -> None:
         if self.busy:
@@ -362,12 +361,16 @@ class WidgetsSection(EditorSection):
         self._run(
             f"Forgetting the bot token of {title}...",
             work,
-            lambda found: self.status.set(
-                f"Forgot the bot token of {title}"
-                if found
-                else f"No bot token is stored for {title}"
-            ),
+            lambda found: self._forgot(title, found=found),
         )
+
+    def _forgot(self, title: str, *, found: bool) -> None:
+        if not found:
+            self.status.set(f"No bot token is stored for {title}")
+            return
+
+        self.status.set(f"Forgot the bot token of {title}")
+        self.tokens.changed()
 
     # Offline: the fields come from the sample, Refresh or Push checks them against Discord
     def add_sample(self) -> None:
@@ -451,6 +454,8 @@ class WidgetsSection(EditorSection):
             self.status.set(problem)
             return
 
+        kept = threading.Event()
+
         def work() -> tuple[str, WidgetConfig]:
             api = WidgetApi(token)
             application = api.application()
@@ -461,8 +466,14 @@ class WidgetsSection(EditorSection):
 
             if stored is None:
                 store.set(token_account(application_id), token)
+                kept.set()
 
             return application.name, api.config(application_id)
+
+        # Kept even when Discord then fails to send the config
+        def settled() -> None:
+            if kept.is_set():
+                self.tokens.changed()
 
         def ask_again() -> None:
             self._fetch_with(
@@ -478,6 +489,7 @@ class WidgetsSection(EditorSection):
             work,
             lambda result: self._fetched(application_id, *result, target),
             None if stored is None else ask_again,
+            settled,
         )
 
     def _fetched(
@@ -651,13 +663,15 @@ class WidgetsSection(EditorSection):
 
         return False
 
-    # refused runs instead of showing the error when Discord does not accept the bot token
+    # refused runs instead of showing the error when Discord does not accept the bot token,
+    # settled runs first whatever the result
     def _run[T](
         self,
         message: str,
         work: Callable[[], T],
         done: Callable[[T], None],
         refused: Callable[[], None] | None = None,
+        settled: Callable[[], None] | None = None,
     ) -> None:
         self.busy = True
         self.status.set(message)
@@ -666,6 +680,9 @@ class WidgetsSection(EditorSection):
         def finish(result: T | Exception) -> None:
             self.busy = False
             self._controls()
+
+            if settled is not None:
+                settled()
 
             if refused is not None and isinstance(result, Exception) and _refused(result):
                 refused()
