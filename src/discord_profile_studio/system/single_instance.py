@@ -4,10 +4,17 @@ import hashlib
 import json
 import os
 import secrets
+import socket
 import sys
 from collections.abc import Callable
 from multiprocessing import AuthenticationError
-from multiprocessing.connection import Client, Listener
+from multiprocessing.connection import (
+    Client,
+    Connection,
+    Listener,
+    answer_challenge,
+    deliver_challenge,
+)
 from pathlib import Path
 from queue import Queue
 from threading import Event, Lock, Thread
@@ -27,6 +34,8 @@ ACK_TIMEOUT = TIMEOUT / 2
 ACK = b"taken"
 # Seconds between accepts while the listener fails, so a broken one never spins
 RETRY = 0.05
+# Seconds a connecting client gets for each step of the key check and for its message
+READ_TIMEOUT = TIMEOUT
 
 
 # A message from a second launch, answered once the window's thread takes it
@@ -57,43 +66,77 @@ class Request:
             return self._taken
 
 
-# ponytail: one serve thread with no handshake timeout, a same-user client that connects and
-# stays silent stalls hand-offs until it hangs up; serve each connection on its own thread if hit
-def _serve(listener: Listener, handle: Callable[[Request], None], stopped: Event) -> None:
+# The key check reads through this, so a client that stays silent is dropped
+class _TimedReads:
+    def __init__(self, connection: "Connection[bytes, bytes]") -> None:
+        self._connection: Connection[bytes, bytes] = connection
+
+    def send_bytes(self, data: bytes) -> None:
+        self._connection.send_bytes(data)
+
+    def recv_bytes(self, maxlength: int | None = None) -> bytes:
+        if not self._connection.poll(READ_TIMEOUT):
+            msg = "the client sent nothing in time"
+            raise TimeoutError(msg)
+
+        return self._connection.recv_bytes(maxlength)
+
+
+def _session(
+    connection: "Connection[bytes, bytes]",
+    key: bytes,
+    handle: Callable[[Request], None],
+    stopped: Event,
+) -> None:
+    timed = cast("Connection[bytes, bytes]", cast("object", _TimedReads(connection)))
+
+    with connection:
+        try:
+            # The same check, in the same order, as a Listener given the key
+            deliver_challenge(timed, key)
+            answer_challenge(timed, key)
+            message: object = json.loads(timed.recv_bytes())
+
+            if not isinstance(message, dict) or stopped.is_set():
+                return
+
+            request = Request(cast("Message", message))
+            handle(request)
+
+            # Answered only once the window took it: a window that is quitting or stuck
+            # stays silent, and the second launch retries until it can open its own
+            if request.wait(ACK_TIMEOUT):
+                connection.send_bytes(ACK)
+        except (AuthenticationError, OSError, EOFError, ValueError):
+            return  # A wrong key, a stall or a hang-up ends only this connection
+
+
+# Each connection gets its own thread, so a client that stalls holds up no other
+def _serve(
+    listener: Listener, key: bytes, handle: Callable[[Request], None], stopped: Event
+) -> None:
     while not stopped.is_set():
         try:
             connection = listener.accept()
-        except (AuthenticationError, EOFError, ConnectionError):
-            continue  # A peer with the wrong key or one that hung up mid-handshake
         except OSError:
             stopped.wait(RETRY)
             continue
 
-        with connection:
-            if stopped.is_set():
-                return
+        if stopped.is_set():
+            connection.close()
+            return
 
-            try:
-                message: object = json.loads(connection.recv_bytes())
-
-                if not isinstance(message, dict):
-                    continue
-
-                request = Request(cast("Message", message))
-                handle(request)
-
-                # Answered only once the window took it: a window that is quitting or stuck
-                # stays silent, and the second launch retries until it can open its own
-                if request.wait(ACK_TIMEOUT):
-                    connection.send_bytes(ACK)
-            except (OSError, EOFError, ValueError):
-                continue
+        Thread(
+            target=_session,
+            args=(connection, key, handle, stopped),
+            daemon=True,
+            name="dps-hand-off",
+        ).start()
 
 
 class SingleInstance:
     _fd: int
     _listener: Listener
-    _key: bytes
     _stopped: Event
     _thread: Thread
 
@@ -125,7 +168,8 @@ class SingleInstance:
             if sys.platform != "win32":
                 Path(self.address).unlink(missing_ok=True)
 
-            listener = Listener(self.address, authkey=key)
+            # Without a key here: _session runs the key check with a timeout
+            listener = Listener(self.address)
             write_private(self.key_path, key)
         except BaseException:
             if listener is not None:
@@ -137,11 +181,10 @@ class SingleInstance:
 
         self._fd = fd
         self._listener = listener
-        self._key = key
         self._stopped = Event()
         self._thread = Thread(
             target=_serve,
-            args=(listener, self.requests.put, self._stopped),
+            args=(listener, key, self.requests.put, self._stopped),
             daemon=True,
             name="dps-single-instance",
         )
@@ -166,12 +209,17 @@ class SingleInstance:
         if not self.acquired:
             return
 
-        # Closed first, so no request is taken that nobody will handle
+        # Stopped first, so no request is taken that nobody will handle
         self._stopped.set()
 
         if sys.platform != "win32":
-            self._listener.close()
+            # Closing the socket does not end a waiting accept, a connection does
+            with socket.socket(socket.AF_UNIX) as waker, contextlib.suppress(OSError):
+                waker.settimeout(RETRY)
+                waker.connect(self.address)
+
             self._thread.join(2.0)
+            self._listener.close()
         else:
             # Let _serve exit before closing PipeListener so it cannot queue a fresh handle
             self._thread.join(0.02)
@@ -179,10 +227,7 @@ class SingleInstance:
             if self._thread.is_alive():
 
                 def wake() -> None:
-                    with (
-                        contextlib.suppress(OSError, EOFError, AuthenticationError),
-                        Client(self.address, authkey=self._key),
-                    ):
+                    with contextlib.suppress(OSError), Client(self.address):
                         pass
 
                 waker = Thread(target=wake, daemon=True)

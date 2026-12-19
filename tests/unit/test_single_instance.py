@@ -108,7 +108,9 @@ def test_held_is_false_once_the_holder_releases_the_lock(first: SingleInstance, 
     first.release()
 
     assert not SingleInstance(lock).held()
-    assert SingleInstance(lock).acquire()
+
+    with SingleInstance(lock) as second:
+        assert second.acquired
 
 
 def test_held_is_false_and_creates_nothing_when_no_instance_ever_ran(lock: Path):
@@ -230,6 +232,57 @@ def test_an_oversized_handshake_does_not_stop_the_listener(
         assert SingleInstance(lock).notify_existing({"favourite": "Coding"})
 
     assert taken == [{"favourite": "Coding"}]
+
+
+def test_a_client_that_never_answers_the_key_check_does_not_block_the_next(
+    first: SingleInstance,
+    taken: list[Message],
+    lock: Path,
+):
+    with Client(first.address):
+        assert SingleInstance(lock).notify_existing({"favourite": "Coding"})
+
+    assert taken == [{"favourite": "Coding"}]
+
+
+def test_a_client_that_never_sends_its_message_does_not_block_the_next(
+    first: SingleInstance,
+    taken: list[Message],
+    lock: Path,
+):
+    with Client(first.address, authkey=first.key_path.read_bytes()):
+        assert SingleInstance(lock).notify_existing({"favourite": "Coding"})
+
+    assert taken == [{"favourite": "Coding"}]
+
+
+def test_a_client_that_stays_silent_is_dropped_after_the_timeout(
+    first: SingleInstance,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(single_instance, "READ_TIMEOUT", 0.2)
+
+    with Client(first.address) as silent:
+        assert silent.poll(1)
+        silent.recv_bytes()  # The key check's challenge, left unanswered
+
+        # Windows may report the closed pipe from poll itself
+        with pytest.raises((EOFError, OSError)):  # noqa: PT012
+            if silent.poll(2):
+                silent.recv_bytes()
+
+
+def test_release_ends_the_listener_at_once(lock: Path):
+    guard = SingleInstance(lock)
+    assert guard.acquire()
+    started = time.monotonic()
+
+    guard.release()
+
+    assert time.monotonic() - started < 1
+
+    with SingleInstance(lock) as second:
+        assert second.acquired
 
 
 def test_a_broken_listener_is_retried_without_spinning(
