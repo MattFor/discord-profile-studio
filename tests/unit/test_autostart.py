@@ -8,7 +8,7 @@ import pytest
 from discord_profile_studio.core.exceptions import AutostartError
 from discord_profile_studio.system.autostart import linux
 from discord_profile_studio.system.autostart.base import START_MINIMIZED
-from discord_profile_studio.system.autostart.factory import backend
+from discord_profile_studio.system.autostart.factory import backend, supported
 from discord_profile_studio.system.autostart.linux import DESKTOP_FILE, LinuxAutostart
 
 if TYPE_CHECKING:
@@ -133,6 +133,17 @@ def test_backend_rejects_unsupported_platform(monkeypatch: pytest.MonkeyPatch, p
     monkeypatch.setattr(sys, "platform", platform)
     with pytest.raises(AutostartError):
         backend()
+
+
+@pytest.mark.parametrize(
+    ("platform", "expected"),
+    [("linux", True), ("win32", True), ("darwin", False), ("freebsd", False)],
+)
+def test_supported_names_the_platforms_with_a_backend(
+    monkeypatch: pytest.MonkeyPatch, platform: str, *, expected: bool
+):
+    monkeypatch.setattr(sys, "platform", platform)
+    assert supported() is expected
 
 
 @pytest.mark.windows

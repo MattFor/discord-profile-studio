@@ -155,6 +155,7 @@ class FakeAutostart(AutostartBackend):
 def login_entry(monkeypatch: pytest.MonkeyPatch) -> FakeAutostart:
     fake = FakeAutostart()
     monkeypatch.setattr(login, "backend", lambda: fake)
+    monkeypatch.setattr(login, "supported", lambda: True)
     return fake
 
 

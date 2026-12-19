@@ -2,7 +2,7 @@ import contextlib
 from collections.abc import Callable
 
 from discord_profile_studio.core.exceptions import StudioError
-from discord_profile_studio.system.autostart import AutostartBackend, backend
+from discord_profile_studio.system.autostart import AutostartBackend, backend, supported
 
 
 def _set(target: AutostartBackend, *, enabled: bool) -> None:
@@ -14,6 +14,11 @@ def _set(target: AutostartBackend, *, enabled: bool) -> None:
 
 # The login entry changes first; if storing the setting then fails, the entry goes back
 def apply(enabled: bool, store: Callable[[], None]) -> None:
+    # Without a backend there is no entry to remove, so switching off only stores the setting
+    if not enabled and not supported():
+        store()
+        return
+
     target = backend()
     before = target.enabled()
     _set(target, enabled=enabled)
@@ -27,4 +32,4 @@ def apply(enabled: bool, store: Callable[[], None]) -> None:
 
 
 def registered() -> bool:
-    return backend().enabled()
+    return supported() and backend().enabled()
