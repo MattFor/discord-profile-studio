@@ -24,6 +24,7 @@ from discord_profile_studio.auth import encrypted_store, store as store_module
 from discord_profile_studio.auth.encrypted_store import EncryptedFileStore
 from discord_profile_studio.auth.keyring_store import INDEX_KEY, SERVICE, KeyringStore
 from discord_profile_studio.auth.oauth import REVOKE_URL, TOKEN_URL
+from discord_profile_studio.auth.store import TokenStore
 from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.core import config
 from discord_profile_studio.core.config import Settings
@@ -149,7 +150,7 @@ def section(root: tk.Tk, state: AppState) -> Iterator[AccountSection]:
     settle(root, section)
 
 
-def wait(root: tk.Tk, condition: Callable[[], bool]) -> None:
+def wait(root: tk.Misc, condition: Callable[[], bool]) -> None:
     deadline = time.monotonic() + 5
 
     while not condition():
@@ -166,6 +167,13 @@ def loaded(root: tk.Tk, section: AccountSection) -> list[list[str]]:
     section.refresh()
     settle(root, section)
     return rows(section)
+
+
+def opened(root: tk.Tk, section: AccountSection) -> TokenStore | Exception:
+    found: list[TokenStore | Exception] = []
+    section.tokens.opened(found.append)
+    wait(root, lambda: bool(found))
+    return found[0]
 
 
 def rows(section: AccountSection) -> list[list[str]]:
@@ -250,13 +258,13 @@ def test_a_failed_load_says_why_and_opens_the_store_again_next_time(
         raise AuthError(msg)
 
     loaded(root, section)
-    first = section.tokens.opened()
+    first = opened(root, section)
     monkeypatch.setattr(KeyringStore, "accounts", broken)
 
     assert loaded(root, section) == []
     assert section.status.get().startswith("Could not read from the keyring")
     assert ACCESS not in section.status.get()
-    assert section.tokens.opened() is not first
+    assert opened(root, section) is not first
 
 
 @pytest.mark.usefixtures("keyring_store")
@@ -382,8 +390,56 @@ def test_switching_the_backend_saves_it_and_reopens_the_store(
     settle(root, section)
 
     assert config.load().token_backend == "encrypted-file"
-    assert isinstance(section.tokens.opened(), EncryptedFileStore)
+    assert isinstance(opened(root, section), EncryptedFileStore)
     assert section.status.get() == "The token backend is now encrypted-file"
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_the_tab_waits_for_a_slow_store_without_blocking_the_window(
+    root: tk.Tk, section: AccountSection, monkeypatch: pytest.MonkeyPatch
+):
+    gate = threading.Event()
+    threads: list[threading.Thread] = []
+
+    def slow() -> KeyringStore:
+        threads.append(threading.current_thread())
+        gate.wait(5)
+        return KeyringStore()
+
+    monkeypatch.setattr(tokens_module, "open_store", slow)
+
+    section.refresh()
+    root.update()
+
+    assert section.refresh_button.instate(["disabled"])
+    assert section.status.get() == "Reading the token store..."
+
+    gate.set()
+    settle(root, section)
+
+    assert len(rows(section)) == 3
+    assert threads[0] is not threading.main_thread()
+
+
+def test_switching_the_backend_opens_it_off_the_tk_thread(
+    root: tk.Tk, section: AccountSection, vault: MemoryKeyring, monkeypatch: pytest.MonkeyPatch
+):
+    assert vault
+    threads: list[threading.Thread] = []
+    real = store_module.open_store
+
+    def recording(name: str) -> TokenStore:
+        threads.append(threading.current_thread())
+        return real(name)
+
+    monkeypatch.setattr(account_module, "open_store", recording)
+    section.backend.set("encrypted-file")
+
+    section.use_backend()
+    settle(root, section)
+
+    assert threads
+    assert threading.main_thread() not in threads
 
 
 def test_an_unavailable_keyring_is_refused_like_the_cli(root: tk.Tk, section: AccountSection):
@@ -391,7 +447,7 @@ def test_an_unavailable_keyring_is_refused_like_the_cli(root: tk.Tk, section: Ac
     section.backend.set("keyring")
 
     section.use_backend()
-    root.update()
+    settle(root, section)
 
     assert "keyring is not available" in section.status.get()
     assert config.load().token_backend == "encrypted-file"
@@ -412,6 +468,7 @@ def test_the_buttons_follow_the_selection(root: tk.Tk, section: AccountSection):
 
 def open_sign_in(section: AccountSection) -> SignInDialog:
     section.sign_in()
+    wait(section, lambda: section.dialog is not None)
     dialog = dialog_of(section, SignInDialog)
     dialog.account.set("laptop")
     dialog.client_id.set(CLIENT_ID)
@@ -504,12 +561,13 @@ def test_sign_in_never_shows_the_secret_or_the_code(section: AccountSection):
 
 
 def test_a_cancelled_passphrase_opens_no_sign_in_dialog(
-    section: AccountSection, tmp_path: Path, mocker: MockerFixture
+    root: tk.Tk, section: AccountSection, tmp_path: Path, mocker: MockerFixture
 ):
     EncryptedFileStore(tmp_path / "tokens.enc", PASSPHRASE).set("main", Token(access_token=ACCESS))
     mocker.patch.object(simpledialog, "askstring", return_value=None)
 
     section.sign_in()
+    settle(root, section)
 
     assert section.dialog is None
     assert section.status.get() == LOCKED
@@ -542,8 +600,7 @@ def test_a_busy_dialog_cannot_be_closed(
 
 @pytest.mark.usefixtures("vault")
 def test_a_second_sign_in_raises_the_open_dialog(section: AccountSection):
-    section.sign_in()
-    first = section.dialog
+    first = open_sign_in(section)
 
     section.sign_in()
 

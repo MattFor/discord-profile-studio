@@ -1,5 +1,6 @@
 import gc
 import json
+import threading
 import time
 import tkinter as tk
 from collections.abc import Callable, Iterator
@@ -12,6 +13,7 @@ import httpx
 import pytest
 from pytest_mock import MockerFixture
 
+from discord_profile_studio.auth.store import TokenStore
 from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.gui import tokens as tokens_module
 from discord_profile_studio.gui.editor.fields import LabelledEntry
@@ -577,12 +579,45 @@ def test_one_token_store_serves_every_section(
     ]
 
 
+def test_a_fetch_waits_for_the_token_store_to_open(
+    root: tk.Tk,
+    section: WidgetsSection,
+    tokens: MemoryStore,
+    discord: FakeDiscord,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    gate = threading.Event()
+    threads: list[threading.Thread] = []
+
+    def slow() -> MemoryStore:
+        threads.append(threading.current_thread())
+        gate.wait(5)
+        return tokens
+
+    monkeypatch.setattr(tokens_module, "open_store", slow)
+    section.application.variable.set(WIDGET_APP)
+
+    section.fetch()
+    root.update()
+    section.fetch()
+
+    assert section.busy
+    assert not enabled(section.add_button)
+    gate.set()
+    settle(root, section)
+    assert [url for _, url, *_ in discord.calls] == [f"{API}/oauth2/applications/@me", CONFIG_URL]
+    assert threading.main_thread() not in threads
+
+
 def test_a_cancelled_passphrase_prompt_stops_quietly(
     section: WidgetsSection,
     discord: FakeDiscord,
     mocker: MockerFixture,
 ):
-    mocker.patch.object(section.tokens, "store", return_value=None)
+    def cancelled(done: Callable[[TokenStore | None], None]) -> None:
+        done(None)
+
+    mocker.patch.object(section.tokens, "store", side_effect=cancelled)
     section.application.variable.set(WIDGET_APP)
 
     section.fetch()
@@ -1089,6 +1124,7 @@ def test_every_dialog_is_held_open_by_the_guard(
     section.application.variable.set("555")
 
     action(section)
+    settle(root, section)
 
     assert seen == [1]
     assert depth == 0

@@ -249,16 +249,13 @@ class WidgetsSection(EditorSection):
             self.status.set("Enter the numeric ID of the widget's application")
             return
 
-        store = self._store()
-
-        if store is None:
-            return
-
         target = self.state_store.current
-        self._run(
-            f"Fetching application {wanted}...",
-            lambda: _stored(store, wanted),
-            lambda token: self._fetch_with(store, wanted, token, target),
+        self._with_store(
+            lambda store: self._run(
+                f"Fetching application {wanted}...",
+                lambda: _stored(store, wanted),
+                lambda token: self._fetch_with(store, wanted, token, target),
+            )
         )
 
     def push(self) -> None:
@@ -279,11 +276,9 @@ class WidgetsSection(EditorSection):
             self._focus_problem(self.cards)
             return
 
-        store = self._store()
+        self._with_store(lambda store: self._push(store, widgets))
 
-        if store is None:
-            return
-
+    def _push(self, store: TokenStore, widgets: list[Widget]) -> None:
         def api_for(application_id: str) -> WidgetApi:
             token = _stored(store, application_id)
 
@@ -311,10 +306,12 @@ class WidgetsSection(EditorSection):
             return
 
         application_id = self.cards[index].widget.application_id
-        store = self._store()
-        token = None if store is None else self._ask_token(application_id)
+        self._with_store(lambda store: self._replace_token(store, application_id))
 
-        if store is None or token is None:
+    def _replace_token(self, store: TokenStore, application_id: str) -> None:
+        token = self._ask_token(application_id)
+
+        if token is None:
             return
 
         def work() -> str:
@@ -350,14 +347,10 @@ class WidgetsSection(EditorSection):
                 parent=self,
             )
 
-        if not sure:
-            return
+        if sure:
+            self._with_store(lambda store: self._forget_token(store, widget, title))
 
-        store = self._store()
-
-        if store is None:
-            return
-
+    def _forget_token(self, store: TokenStore, widget: Widget, title: str) -> None:
         def work() -> bool:
             try:
                 store.delete(token_account(widget.application_id))
@@ -691,12 +684,19 @@ class WidgetsSection(EditorSection):
 
         self.status.set("\n".join(lines))
 
-    def _store(self) -> TokenStore | None:
-        try:
-            return self.tokens.store()
-        except StudioError as e:
-            self.status.set(_describe(e))
-            return None
+    # Busy while the store opens, then() gets it unlocked; nothing runs while it stays locked
+    def _with_store(self, then: Callable[[TokenStore], None]) -> None:
+        self.busy = True
+        self._controls()
+
+        def done(store: TokenStore | None) -> None:
+            self.busy = False
+            self._controls()
+
+            if store is not None:
+                then(store)
+
+        self.tokens.store(done)
 
     def _ask_token(self, application_id: str, problem: str = "") -> Token | None:
         prompt = f"Bot token of application {application_id}"

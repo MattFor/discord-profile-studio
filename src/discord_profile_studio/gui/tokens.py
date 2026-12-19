@@ -6,7 +6,9 @@ from tkinter import messagebox, simpledialog
 from discord_profile_studio.auth.encrypted_store import EncryptedFileStore
 from discord_profile_studio.auth.redaction import scrub
 from discord_profile_studio.auth.store import TokenStore, open_store
-from discord_profile_studio.core.exceptions import AuthError
+from discord_profile_studio.core.exceptions import AuthError, StudioError
+from discord_profile_studio.gui.components.background import run_in_background
+from discord_profile_studio.gui.errors import unexpected
 
 TITLE = "Token store"
 ASK = "Passphrase of the encrypted token store"
@@ -17,44 +19,78 @@ MISMATCH = "The two passphrases do not match"
 
 # Held while a dialog is open, the window passes its own so nothing else runs behind the dialog
 type Guard = Callable[[], AbstractContextManager[None]]
+type Opened = Callable[[TokenStore | Exception], None]
+type Unlocked = Callable[[TokenStore | None], None]
+
+
+def _describe(error: Exception) -> str:
+    return scrub(str(error)) if isinstance(error, StudioError) else unexpected(error)
 
 
 # One token store for the whole window, so its passphrase is asked for once.
-# Call it from the Tk thread only: it may show dialogs.
+# Call it from the Tk thread only: it may show dialogs, and answers there.
 class TokenAccess:
     def __init__(self, parent: tk.Misc, guard: Guard = nullcontext) -> None:
         self.parent: tk.Misc = parent
         self.guard: Guard = guard
         self._store: TokenStore | None = None
+        # Who waits for the open that runs, None while none runs
+        self._waiting: list[Opened] | None = None
+        # Raised by forget, so an open that started before it is not kept
+        self._generation: int = 0
 
-    # The unlocked store, or None when the prompt was cancelled or the backend failed
-    def store(self) -> TokenStore | None:
-        try:
-            store = self.opened()
-        except AuthError as e:
-            with self.guard():
-                messagebox.showerror(TITLE, scrub(str(e)), parent=self.parent)
+    # Hands over the unlocked store, or None when the prompt was cancelled or the backend failed
+    def store(self, done: Unlocked) -> None:
+        self.opened(lambda result: done(self._unlocked(result)))
 
-            return None
-
-        if isinstance(store, EncryptedFileStore) and store.locked and not self._unlock(store):
-            # Nothing kept, so the next use opens the store and asks again
-            self._store = None
-            return None
-
-        return store
-
-    # The configured store without asking for anything, an encrypted one may still be locked
-    def opened(self) -> TokenStore:
-        # Opened once: every open of a locked OS keyring can show its unlock prompt
-        if self._store is None:
-            self._store = open_store()
-
-        return self._store
+    # Hands over the configured store without asking for anything, an encrypted one may still be
+    # locked. Opened once, off the Tk thread: a locked OS keyring can wait on its unlock prompt.
+    def opened(self, done: Opened) -> None:
+        if self._store is not None:
+            done(self._store)
+        elif self._waiting is not None:
+            self._waiting.append(done)
+        else:
+            self._waiting = [done]
+            self._open()
 
     # After the backend changed, the next use opens the store again
     def forget(self) -> None:
         self._store = None
+        self._generation += 1
+
+    def _open(self) -> None:
+        generation = self._generation
+
+        def finished(result: TokenStore | Exception) -> None:
+            # Forgotten meanwhile: the callers want the store as it is configured now
+            if generation != self._generation:
+                self._open()
+                return
+
+            waiting, self._waiting = self._waiting or [], None
+
+            if not isinstance(result, Exception):
+                self._store = result
+
+            for done in waiting:
+                done(result)
+
+        run_in_background(self.parent, open_store, finished, "dps-tokens")
+
+    def _unlocked(self, result: TokenStore | Exception) -> TokenStore | None:
+        if isinstance(result, Exception):
+            with self.guard():
+                messagebox.showerror(TITLE, _describe(result), parent=self.parent)
+
+            return None
+
+        if isinstance(result, EncryptedFileStore) and result.locked and not self._unlock(result):
+            # Nothing kept, so the next use opens the store and asks again
+            self._store = None
+            return None
+
+        return result
 
     def _unlock(self, store: EncryptedFileStore) -> bool:
         problem = ""
