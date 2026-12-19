@@ -1,4 +1,5 @@
 import contextlib
+import ipaddress
 import json
 import shutil
 import socket
@@ -7,7 +8,7 @@ import sys
 import tempfile
 import threading
 import tkinter as tk
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -169,7 +170,19 @@ def login_entry(monkeypatch: pytest.MonkeyPatch) -> FakeAutostart:
     return fake
 
 
-LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", ""}
+def _local(host: object) -> bool:
+    if host is None or host in {"", "localhost"}:
+        return True
+
+    if isinstance(host, bytes):
+        host = host.decode()
+
+    try:
+        address = ipaddress.ip_address(str(host))
+    except ValueError:
+        return False
+
+    return address.is_loopback or address.is_unspecified
 
 
 def _refuse(host: object) -> None:
@@ -177,29 +190,39 @@ def _refuse(host: object) -> None:
     raise AssertionError(msg)
 
 
+def _internet(sock: socket.socket) -> bool:
+    return sock.family in (socket.AF_INET, socket.AF_INET6)
+
+
 # Any real outgoing connection fails the test; local sockets and loopback still work
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
-    resolve = socket.getaddrinfo
-    connect = socket.socket.connect
+    def names[R](original: Callable[..., R]) -> Callable[..., R]:
+        def guarded(host: Any, *args: Any, **kwargs: Any) -> R:
+            if not _local(host):
+                _refuse(host)
 
-    def getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> Any:
-        if isinstance(host, bytes):
-            host = host.decode()
+            return original(host, *args, **kwargs)
 
-        if host not in LOCAL_HOSTS:
-            _refuse(host)
+        return guarded
 
-        return resolve(host, *args, **kwargs)
+    def addressed[R](original: Callable[..., R], place: int) -> Callable[..., R]:
+        # The address is the last argument, after the data of sendto
+        def guarded(self: socket.socket, *args: Any) -> R:
+            address = args[place] if place >= 0 else args[-1]
 
-    def guarded(self: socket.socket, address: Any) -> Any:
-        if self.family in (socket.AF_INET, socket.AF_INET6) and address[0] not in LOCAL_HOSTS:
-            _refuse(address[0])
+            if _internet(self) and not _local(address[0]):
+                _refuse(address[0])
 
-        return connect(self, address)
+            return original(self, *args)
 
-    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
-    monkeypatch.setattr(socket.socket, "connect", guarded)
+        return guarded
+
+    for name in ("getaddrinfo", "gethostbyname", "gethostbyname_ex", "gethostbyaddr"):
+        monkeypatch.setattr(socket, name, names(getattr(socket, name)))
+
+    for name, place in (("connect", 0), ("connect_ex", 0), ("sendto", -1)):
+        monkeypatch.setattr(socket.socket, name, addressed(getattr(socket.socket, name), place))
 
 
 @pytest.fixture
