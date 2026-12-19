@@ -1252,7 +1252,7 @@ def test_closing_the_window_leaves_no_timer_behind(
 
     assert destroyed(application)
     assert bridge.closed is tray
-    assert application.tk.splitlist(application.tk.call("after", "info")) == ()
+    assert application.tk.eval("after info") == ""
 
 
 def test_a_presence_lost_elsewhere_is_reported_and_notified(

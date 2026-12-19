@@ -101,7 +101,7 @@ class Application(tk.Tk):
         # What the last show or stop left running, until a status check from after it answers
         self.presence_left: bool | None = None
         # Shows and stops finished, a status check that started before one may answer for before
-        self.presence_tasks = 0
+        self.presence_tasks: int = 0
         self.wanted = (layout.FAVOURITES_WIDTH, layout.PREVIEW_MIN_WIDTH)
         self.minimums: layout.Minimums = (
             layout.FAVOURITES_MIN_WIDTH,
@@ -681,7 +681,7 @@ class Application(tk.Tk):
 
     # Every timer goes with the window, one left behind would call a command that is gone
     def destroy(self) -> None:
-        for job in self.tk.splitlist(self.tk.call("after", "info")):
+        for job in self.tk.eval("after info").split():
             self.tk.call("after", "cancel", job)
 
         self.poll_job = self.fit_job = None
