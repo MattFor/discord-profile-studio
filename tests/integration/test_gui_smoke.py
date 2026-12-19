@@ -138,8 +138,17 @@ def make(
     yield build
 
     for instance in made:
-        if instance.winfo_exists():
+        if not destroyed(instance):
             instance.destroy()
+
+
+def destroyed(application: Application) -> bool:
+    try:
+        application.winfo_exists()
+    except TclError:
+        return True
+
+    return False
 
 
 @pytest.fixture
@@ -1215,6 +1224,35 @@ def test_a_status_check_from_before_a_stop_does_not_bring_the_presence_back(
     assert application.presence_status is None
     assert [call.args[0] for call in shown.call_args_list] == ["No presence running"]
     assert application.message.get() == "Stopped Coding"
+
+
+@pytest.mark.parametrize("tray", [False, True])
+def test_closing_the_window_leaves_no_timer_behind(
+    make: Callable[..., Application],
+    runner: FakeRunner,
+    *,
+    tray: bool,
+):
+    runner.replies["status"] = {"name": "Coding", "connected": True}
+    application = make(presence=True)
+    pump(application, lambda: application.poll_job is not None)
+    bridge = TrayBridge(application, list)
+
+    if tray:
+        bridge.install()
+
+    with application.dialog():
+        application.handle_request("Coding")
+
+    application.paned.event_generate("<Configure>")
+    application.after(60_000, lambda: None)
+    assert application.fit_job is not None
+
+    application.request_quit()
+
+    assert destroyed(application)
+    assert bridge.closed is tray
+    assert application.tk.splitlist(application.tk.call("after", "info")) == ()
 
 
 def test_a_presence_lost_elsewhere_is_reported_and_notified(

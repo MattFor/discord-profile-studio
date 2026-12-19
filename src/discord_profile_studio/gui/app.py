@@ -679,6 +679,14 @@ class Application(tk.Tk):
         self.save_layout()
         self.on_quit()
 
+    # Every timer goes with the window, one left behind would call a command that is gone
+    def destroy(self) -> None:
+        for job in self.tk.splitlist(self.tk.call("after", "info")):
+            self.tk.call("after", "cancel", job)
+
+        self.poll_job = self.fit_job = None
+        super().destroy()
+
     def set_theme(self, name: str) -> None:
         applied = theme.apply(self, name)
         self.theme_name.set(applied)
