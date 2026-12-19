@@ -28,6 +28,7 @@
 - Help text for every `dps` command and option, `dps --version`, and shell completion of favourite names, widget
   application IDs and setting keys.
 - `dps fav rename`, `dps fav duplicate`, tags on `dps fav save`, and a search term on `dps fav list`.
+- `dps fav save` sets every field of the Presence tab: name, type, image texts and links, party, times and two buttons.
 - `dps widget list`, `dps widget move`, `dps widget forget`, and `dps widget add --offline --sample`.
 - `--json` on `dps fav list`, `dps widget list`, `dps widget show`, `dps auth status` and `dps auth list`.
 

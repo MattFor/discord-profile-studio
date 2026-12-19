@@ -180,19 +180,42 @@ Print one favourite as JSON, every field included.
 
 Save a favourite, or change a saved one. A new favourite starts blank. Options left out keep the stored values.
 
-| Option                 | Meaning                                                                            |
-|------------------------|------------------------------------------------------------------------------------|
-| `-c`, `--client-id ID` | Application ID that shows the presence.                                            |
-| `-d`, `--details TEXT` | First line under the activity name.                                                |
-| `-s`, `--state TEXT`   | Second line under the activity name.                                               |
-| `--large-image KEY`    | Large image: an art asset key of the application, or an image URL.                 |
-| `--small-image KEY`    | Small image in the corner of the large one: an asset key or an image URL.          |
-| `-t`, `--tag TAG`      | Tag. Repeat for several. It replaces the stored tags. `--tag ''` removes them all. |
+| Option                  | Meaning                                                                            |
+|-------------------------|------------------------------------------------------------------------------------|
+| `-c`, `--client-id ID`  | Application ID that shows the presence.                                            |
+| `-d`, `--details TEXT`  | First line under the activity name.                                                |
+| `-s`, `--state TEXT`    | Second line under the activity name.                                               |
+| `--large-image KEY`     | Large image: an art asset key of the application, or an image URL.                 |
+| `--small-image KEY`     | Small image in the corner of the large one: an asset key or an image URL.          |
+| `-t`, `--tag TAG`       | Tag. Repeat for several. It replaces the stored tags. `--tag ''` removes them all. |
+| `--name TEXT`           | Activity name, the title of the presence.                                          |
+| `--type TYPE`           | `playing`, `listening`, `watching` or `competing`.                                 |
+| `--status-display WHAT` | What the member list shows: `name`, `state` or `details`.                          |
+| `--details-url URL`     | Link of the details line.                                                          |
+| `--state-url URL`       | Link of the state line.                                                            |
+| `--large-text TEXT`     | Hover text of the large image.                                                     |
+| `--large-url URL`       | Link of the large image.                                                           |
+| `--small-text TEXT`     | Hover text of the small image.                                                     |
+| `--small-url URL`       | Link of the small image.                                                           |
+| `--party-size N`        | Current party size. It needs `--party-max`.                                        |
+| `--party-max N`         | Maximum party size.                                                                |
+| `--timestamps MODE`     | `none`, `since-start`, `since-connect`, `since-update`, `local-time` or `custom`.  |
+| `--start TIME`          | Custom start, local time as `YYYY-MM-DD HH:MM:SS`. Used by `--timestamps custom`.  |
+| `--end TIME`            | Custom end, written like `--start`. It must be later than the start.               |
+| `--button1-label TEXT`  | Label of the first button, 32 characters at most.                                  |
+| `--button1-url URL`     | Link of the first button.                                                          |
+| `--button2-label TEXT`  | Label of the second button.                                                        |
+| `--button2-url URL`     | Link of the second button.                                                         |
 
-The command sets only these fields. Use the window for the name, type, party, times and buttons.
+Every option sets its field. An empty value (`--name ''`) clears it. A button needs a label and a link; give both
+empty to remove it. The values face the same checks as the window. A bad value prints one line per problem on
+stderr, exits with 1 and saves nothing. Only the fields you pass are checked.
 
 ```console
 $ dps fav save Coding -c 123456789012345678 -d "Writing docs" -s "In the editor" -t work
+$ dps fav save Coding --name "Studio" --type watching --large-text "Editor" --party-size 1 --party-max 4
+$ dps fav save Coding --timestamps custom --start "2030-01-01 10:00:00"
+$ dps fav save Coding --button1-label "Repo" --button1-url https://example.com/repo
 ```
 
 ### dps fav rename
