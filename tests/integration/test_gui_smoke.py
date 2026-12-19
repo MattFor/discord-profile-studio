@@ -24,6 +24,7 @@ from discord_profile_studio.gui.preview.images import ImageStore
 from discord_profile_studio.gui.preview.widget_card import FAILED, LOADING
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
+from discord_profile_studio.gui.tray_bridge import TrayBridge
 from discord_profile_studio.models import (
     ActivityType,
     Asset,
@@ -1103,6 +1104,51 @@ def test_a_presence_request_while_busy_is_reported_and_notified_not_dropped(
 
     assert application.message.get() == app_module.BUSY
     assert notified == [(TITLE, app_module.BUSY)]
+
+
+# What Python 3.12 raises while an open ttk.Combobox dropdown or a Tk dialog has the focus
+def unnamed_focus(application: Application, mocker: MockerFixture) -> None:
+    mocker.patch.object(application, "focus_displayof", side_effect=KeyError("popdown"))
+
+
+@pytest.mark.parametrize("action", ["show_presence", "stop_presence"])
+def test_a_refusal_while_a_dropdown_has_the_focus_is_reported_but_not_notified(
+    make: Callable[..., Application],
+    notified: list[tuple[str, str]],
+    mocker: MockerFixture,
+    action: str,
+):
+    application = make(presence=True)
+    application.presence_busy = True
+    unnamed_focus(application, mocker)
+    bridge = TrayBridge(application, list)
+    bridge.enqueue(getattr(application, action))
+
+    bridge.poll()
+    application.update()
+
+    assert application.message.get() == app_module.BUSY
+    assert notified == []
+
+
+def test_a_presence_lost_while_a_dropdown_has_the_focus_is_reported_and_polling_goes_on(
+    make: Callable[..., Application],
+    runner: FakeRunner,
+    notified: list[tuple[str, str]],
+    mocker: MockerFixture,
+):
+    runner.replies["status"] = {"name": "Coding", "connected": True}
+    application = make(presence=True)
+    pump(application, lambda: application.presence_status is not None)
+    unnamed_focus(application, mocker)
+
+    runner.replies["status"] = None
+    application.poll_presence()
+    pump(application, lambda: application.presence_status is None)
+
+    assert application.message.get() == "The presence of Coding stopped"
+    assert application.poll_job is not None
+    assert notified == []
 
 
 def test_a_presence_lost_elsewhere_is_reported_and_notified(

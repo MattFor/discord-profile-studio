@@ -281,6 +281,23 @@ def test_the_placeholder_hides_once_the_filter_has_text(panel: FavouritesPanel):
     assert not panel.placeholder.winfo_manager()
 
 
+def test_the_placeholder_shows_while_the_focus_is_in_a_window_tcl_made(
+    panel: FavouritesPanel, monkeypatch: pytest.MonkeyPatch
+):
+    panel.placeholder.place_forget()
+
+    # What Python 3.12 raises while an open ttk.Combobox dropdown has the focus
+    def unnamed() -> None:
+        name = "popdown"
+        raise KeyError(name)
+
+    monkeypatch.setattr(panel, "focus_get", unnamed)
+
+    panel.apply_filter()
+
+    assert panel.placeholder.winfo_manager() == "place"
+
+
 def test_unsaved_changes_mark_the_loaded_entry(panel: FavouritesPanel, state: AppState):
     panel.populate([state.current, GAMING])
 

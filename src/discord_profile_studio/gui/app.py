@@ -788,12 +788,19 @@ class Application(tk.Tk):
         self.report(text, error=error)
 
         # Only worth a notification when the window is not where the user is looking
-        if self.notify is None or self.focus_displayof() is not None:
+        if self.notify is None or self._focused():
             return
 
         notify = self.notify
         shown = sentence(text)
         run_in_background(self, lambda: notify(TITLE, shown), lambda _: None, "dps-notify")
+
+    def _focused(self) -> bool:
+        try:
+            return self.focus_displayof() is not None
+        except KeyError:
+            # Python 3.12 cannot name a window Tcl made: an open dropdown, a Tk dialog
+            return True
 
     def _presence_controls(self) -> None:
         available = self.controller.presence is not None
