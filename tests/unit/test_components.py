@@ -68,7 +68,11 @@ def test_a_tooltip_waits_then_shows_and_hides(root: tk.Tk):
 
 
 def test_a_click_cancels_a_pending_tooltip(root: tk.Tk):
+    # Aqua sends no generated event to a widget that is not shown
+    root.deiconify()
     button = ttk.Button(root, text="Save")
+    button.pack()
+    root.update()
     tip = Tooltip(button, "Save", delay_ms=60_000)
 
     tip.schedule()

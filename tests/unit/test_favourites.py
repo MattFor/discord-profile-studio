@@ -341,13 +341,16 @@ def test_rebuilding_the_list_ends_a_hover_on_a_vanished_entry(
     assert panel.cursor is None
 
 
+# Both on the shown panel: Aqua sends no generated event to a widget that is not shown
 def test_hovering_an_entry_previews_it_until_the_pointer_leaves(
     root: tk.Tk,
-    panel: FavouritesPanel,
+    shown: FavouritesPanel,
     state: AppState,
     monkeypatch: pytest.MonkeyPatch,
 ):
+    panel = shown
     panel.populate([GAMING])
+    root.update()
     label = panel.items[0].name_label
 
     label.event_generate("<Enter>")
@@ -366,10 +369,12 @@ def test_hovering_an_entry_previews_it_until_the_pointer_leaves(
 
 def test_hovering_the_loaded_entry_previews_the_editor_copy(
     root: tk.Tk,
-    panel: FavouritesPanel,
+    shown: FavouritesPanel,
     state: AppState,
 ):
+    panel = shown
     panel.populate([state.current, GAMING])
+    root.update()
 
     panel.items[0].name_label.event_generate("<Enter>")
     root.update()

@@ -456,7 +456,11 @@ def test_an_unavailable_keyring_is_refused_like_the_cli(root: tk.Tk, section: Ac
 
 @pytest.mark.usefixtures("keyring_store")
 def test_the_buttons_follow_the_selection(root: tk.Tk, section: AccountSection):
-    loaded(root, section)
+    # Aqua sends no generated event to a widget that is not shown
+    root.deiconify()
+    section.pack()
+    wait(root, lambda: len(rows(section)) == 3)
+    settle(root, section)
 
     select(section, "main")
     assert section.sign_out_button.instate(["!disabled"])
