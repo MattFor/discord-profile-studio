@@ -170,7 +170,7 @@ def test_apply_off_removes_an_entry_that_cannot_be_read(
     entry.chmod(0)
     stored: list[bool] = []
 
-    login.apply(False, lambda: stored.append(True))
+    login.apply(enabled=False, store=lambda: stored.append(True))
 
     assert stored == [True]
     assert not entry.exists()

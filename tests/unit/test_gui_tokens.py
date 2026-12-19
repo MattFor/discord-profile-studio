@@ -314,3 +314,21 @@ def test_an_unexpected_open_error_shows_only_its_type(
 
     assert unlocked(access) is None
     assert shown.call_args.args[1] == "Unexpected error: RuntimeError"
+
+
+def test_every_waiter_runs_even_when_an_earlier_one_raises(access: TokenAccess):
+    reported: list[BaseException] = []
+    access.parent.report_callback_exception = lambda _kind, value, _trace: reported.append(value)
+    ran: list[str] = []
+
+    def broken(_result: object) -> None:
+        msg = "first waiter failed"
+        raise RuntimeError(msg)
+
+    access.opened(broken)
+    access.opened(lambda _result: ran.append("second"))
+    wait(access.parent, lambda: bool(ran))
+
+    assert ran == ["second"]
+    wait(access.parent, lambda: bool(reported))
+    assert str(reported[0]) == "first waiter failed"

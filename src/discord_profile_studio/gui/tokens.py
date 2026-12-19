@@ -84,8 +84,17 @@ class TokenAccess:
             if not isinstance(result, Exception):
                 self._store = result
 
+            # Every waiter runs, or a tab that waits for the store stays busy for good
+            first: Exception | None = None
+
             for done in waiting:
-                done(result)
+                try:
+                    done(result)
+                except Exception as e:
+                    first = first or e
+
+            if first is not None:
+                raise first
 
         run_in_background(self.parent, open_store, finished, "dps-tokens")
 
