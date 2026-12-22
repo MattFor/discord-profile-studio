@@ -43,6 +43,20 @@ def test_a_favourite_gives_the_look_and_the_program_replaces_whole_fields(
     assert client.sent[0]["assets"] == {"large_image": "cover"}
 
 
+def test_only_what_the_program_sends_is_checked(source: PresenceSource, client: FakeClient):
+    stored = source.repository.get("Coding")
+    stored.presence.state = "x"
+    source.repository.update(stored)
+    request = {"cmd": "show", "favourite": "Coding", "presence": {"details": "A song"}}
+
+    assert source.answer(request) == {"shown": True}
+    assert client.sent[0]["state"] == "x"
+    assert (
+        "large_image.url"
+        in source.answer({**request, "presence": {"large_image": {"url": "nowhere"}}})["error"]
+    )
+
+
 def test_a_presence_needs_no_favourite(source: PresenceSource, client: FakeClient):
     presence = {"client_id": CLIENT_ID, "details": "Alone"}
 

@@ -1,10 +1,10 @@
-const HOST = "discord_profile_studio";
+const HOST = 'discord_profile_studio';
 
 // Site -> the favourite that gives its presence the look
 let sites = {};
 let registered = [];
 let host = null;
-let problem = "";
+let problem = '';
 // Port of a page -> what it plays; the page that started last is shown
 const pages = new Map();
 
@@ -18,7 +18,7 @@ function show() {
     if (!port) {
         host?.disconnect();
         host = null;
-        problem = "";
+        problem = '';
         return;
     }
 
@@ -26,10 +26,10 @@ function show() {
         const started = browser.runtime.connectNative(HOST);
         host = started;
         started.onMessage.addListener((reply) => {
-            problem = reply.error ?? reply.warning ?? "";
+            problem = reply.error ?? reply.warning ?? '';
         });
         started.onDisconnect.addListener(() => {
-            problem = started.error?.message ?? "The studio stopped";
+            problem = started.error?.message ?? 'The studio stopped';
 
             if (host === started) {
                 host = null;
@@ -37,7 +37,7 @@ function show() {
         });
     }
 
-    host.postMessage({ cmd: "show", favourite: sites[siteOf(port)], presence });
+    host.postMessage({ cmd: 'show', favourite: sites[siteOf(port)], presence });
 }
 
 browser.runtime.onConnect.addListener((port) => {
@@ -57,7 +57,7 @@ browser.runtime.onConnect.addListener((port) => {
 });
 
 async function sync() {
-    ({ sites = {} } = await browser.storage.local.get("sites"));
+    ({ sites = {} } = await browser.storage.local.get('sites'));
     await Promise.all(registered.map((script) => script.unregister()));
     registered = [];
 
@@ -66,7 +66,7 @@ async function sync() {
             continue;
         }
 
-        const js = [{ file: "/describe.js" }, { file: "/player.js" }];
+        const js = [{ file: '/describe.js' }, { file: '/player.js' }];
         const matches = origins(site).origins;
         registered.push(await browser.contentScripts.register({ matches, js }));
 

@@ -46,10 +46,15 @@ class PresenceSource:
             stored = self.repository.get(favourite).presence
             presence = replace(stored, **{key: getattr(presence, key) for key in changes})
 
-        problems = validate_presence(presence)
+        # The rest of the favourite is left to Discord, as when the studio shows it
+        problems = [
+            f"{path}: {text}"
+            for path, text in validate_presence(presence).items()
+            if path.partition(".")[0] in {"client_id", *changes}
+        ]
 
         if problems:
-            raise ValidationError("; ".join(f"{path}: {text}" for path, text in problems.items()))
+            raise ValidationError("; ".join(problems))
 
         with self._lock:
             # Sent again it would restart a "since update" timer

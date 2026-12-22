@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from mcp import Client
 from typer.testing import CliRunner
 
 from discord_profile_studio.cli import app
@@ -15,6 +14,8 @@ from discord_profile_studio.rpc import PresenceSession
 from discord_profile_studio.rpc.source import PresenceSource
 from discord_profile_studio.storage.repository import FavouriteRepository
 from tests.unit.test_presence_session import FakeClient
+
+mcp = pytest.importorskip("mcp")
 
 
 @pytest.fixture
@@ -34,7 +35,7 @@ def source(store: Path, favourite: Favourite, client: FakeClient) -> Iterator[Pr
 
 def call(source: PresenceSource, tool: str, **arguments: str) -> Any:
     async def run() -> Any:
-        async with Client(mcp_cli.build(source)) as session:
+        async with mcp.Client(mcp_cli.build(source)) as session:
             return await session.call_tool(tool, arguments)
 
     return asyncio.run(run())

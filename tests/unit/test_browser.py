@@ -79,7 +79,7 @@ def test_the_extension_uses_the_same_names():
     assert declared["browser_specific_settings"]["gecko"]["id"] == manifest.EXTENSION_ID
 
     for script in ("background.js", "popup.js"):
-        assert f'"{manifest.HOST}"' in (EXTENSION / script).read_text(encoding="utf-8")
+        assert f"'{manifest.HOST}'" in (EXTENSION / script).read_text(encoding="utf-8")
 
 
 def test_the_extension_asks_for_no_site_on_install():

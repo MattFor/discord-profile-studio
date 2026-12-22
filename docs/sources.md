@@ -1,7 +1,7 @@
 # Presences from other programs
 
 A browser extension, an AI agent or a program of your own can show a presence through Discord Profile Studio. Each one
-has its own connection to Discord. Its presence shows next to the favourite from `dps presence apply`, and ends when
+has its own connection to Discord and does not touch the favourite from `dps presence apply`. Its presence ends when
 the program ends.
 
 The look comes from a favourite: client ID, name, type, images and buttons. The program replaces only what changes,
