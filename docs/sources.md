@@ -74,7 +74,9 @@ object on stdout. Keep stdin open: the presence ends when it closes.
 import json
 import subprocess
 
-dps = subprocess.Popen(["dps", "presence", "pipe"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+dps = subprocess.Popen(
+    ["dps", "presence", "pipe"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+)
 
 
 def ask(**request):
