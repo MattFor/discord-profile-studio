@@ -37,6 +37,17 @@ def read_in_thread(pipe: RawIOBase, size: int, seconds: float) -> object:
     return outcome[0] if outcome else None
 
 
+@pytest.mark.posix
+@pytest.mark.usefixtures("discord_ipc")
+def test_a_socket_of_another_user_is_not_discord(monkeypatch: pytest.MonkeyPatch):
+    assert ipc.is_discord_running()
+
+    stranger = os.getuid() + 1
+    monkeypatch.setattr(os, "getuid", lambda: stranger)
+
+    assert not ipc.is_discord_running()
+
+
 def test_timed_pipe_gives_up_when_nothing_arrives(
     pipe_fds: tuple[int, int], monkeypatch: pytest.MonkeyPatch
 ):

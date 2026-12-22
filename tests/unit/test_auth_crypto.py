@@ -65,6 +65,11 @@ def test_derive_key_rejects_a_wrong_salt_size(size: int):
         derive_key(PASSPHRASE, b"0" * size, ITERATIONS)
 
 
+def test_derive_key_refuses_an_iteration_count_that_would_never_finish(salt: bytes):
+    with pytest.raises(AuthError, match="at most"):
+        derive_key("passphrase", salt, 10**12)
+
+
 def test_derive_key_rejects_a_useless_iteration_count(salt: bytes):
     with pytest.raises(AuthError):
         derive_key(PASSPHRASE, salt, 0)
