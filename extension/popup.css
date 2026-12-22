@@ -1,0 +1,46 @@
+:root {
+  color-scheme: light dark;
+  font: 13px/1.4 system-ui, sans-serif;
+}
+
+body {
+  width: 260px;
+  margin: 12px;
+}
+
+h1 {
+  margin: 0 0 10px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+label {
+  display: block;
+  margin-bottom: 4px;
+}
+
+select {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+}
+
+.buttons {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+button {
+  font: inherit;
+}
+
+p {
+  margin: 10px 0 0;
+  overflow-wrap: anywhere;
+}
+
+[hidden],
+p:empty {
+  display: none;
+}

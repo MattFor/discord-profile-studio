@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Discord Profile Studio</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <form id="form">
+      <h1 id="site"></h1>
+      <label for="favourite">Show it with the look of</label>
+      <select id="favourite" required></select>
+      <div class="buttons">
+        <button id="save" type="submit">Show this site</button>
+        <button id="stop" type="button" hidden>Stop</button>
+      </div>
+    </form>
+    <p id="status" role="status"></p>
+    <script src="popup.js"></script>
+  </body>
+</html>

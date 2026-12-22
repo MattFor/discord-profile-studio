@@ -1,0 +1,16 @@
+{
+  "manifest_version": 2,
+  "name": "Discord Profile Studio",
+  "version": "1.0.0",
+  "description": "Shows what a site plays as your Discord Rich Presence, in the look of a favourite from Discord Profile Studio.",
+  "browser_specific_settings": { "gecko": { "id": "discord-profile-studio@mattfor.com" } },
+  "permissions": ["activeTab", "nativeMessaging", "storage"],
+  "optional_permissions": ["*://*/*"],
+  "background": { "scripts": ["background.js"] },
+  "browser_action": {
+    "default_title": "Show this site on Discord",
+    "default_icon": "icon.png",
+    "default_popup": "popup.html"
+  },
+  "icons": { "64": "icon.png" }
+}
