@@ -6,7 +6,7 @@
 A CLI-driven Tkinter studio for designing Discord Rich Presence and profile widgets, with a live preview beside the
 editor.
 
-![The studio window: favourites on the left, the presence editor in the middle, and the live preview of the presence card on the right](docs/images/studio.png)
+![The studio window with favourites, the editor and the live preview: a presence with images and buttons, its widget in the Widgets tab, a song with a progress bar, and the light theme](docs/images/showcase.gif)
 
 ## Requirements
 
