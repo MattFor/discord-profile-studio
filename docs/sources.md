@@ -1,0 +1,119 @@
+# Presences from other programs
+
+A browser extension, an AI agent or a program of your own can show a presence through Discord Profile Studio. Each one
+has its own connection to Discord. Its presence shows next to the favourite from `dps presence apply`, and ends when
+the program ends.
+
+The look comes from a favourite: client ID, name, type, images and buttons. The program replaces only what changes,
+such as the title of a song. So first save a favourite with a client ID, in the window or with `dps fav save`.
+
+`dps presence status` and the window show only favourites, not these presences.
+
+## The browser extension
+
+The extension shows what a site plays: title, artist, cover and time. It works in Firefox and its forks (Waterfox,
+LibreWolf). It has no access to any site until you allow one.
+
+1. Allow the extension to start `dps`:
+
+   ```bash
+   dps browser install
+   ```
+
+2. Build the extension from a clone of the repository. This writes `dist/discord-profile-studio.xpi`:
+
+   ```bash
+   make extension
+   ```
+
+3. Open that file in the browser and confirm. Waterfox, LibreWolf and Firefox Developer Edition can install it. The
+   normal Firefox refuses unsigned extensions: load `extension/manifest.json` in `about:debugging` there, which lasts
+   until you quit Firefox.
+4. Open a site that plays something and click the blue dot in the toolbar.
+5. Choose a favourite, click "Show this site" and allow the access that the browser asks for.
+
+Each site has its own favourite, so a music site can say "Listening to" and a video site "Watching". With several
+pages playing, the one that started last is shown. A pause ends the presence. The popup shows the last error, for
+example a favourite without a client ID.
+
+The extension reads the page title and what the page tells the browser about its player. It sends that to `dps` on
+your computer, and `dps` sends it to Discord. The browser keeps extensions out of private windows unless you allow
+them there.
+
+To remove it, remove the extension in the browser and run `dps browser remove`. A browser from Flatpak or Snap may not
+be able to start `dps`.
+
+## AI agents (MCP)
+
+`dps mcp` is an MCP server on stdin and stdout. It needs the `mcp` extra, from the clone:
+
+```bash
+python -m pip install ".[mcp]"
+```
+
+Give your MCP client the command `dps mcp`. In Claude Code:
+
+```bash
+claude mcp add discord -- dps mcp
+```
+
+| Tool              | Effect                                                                     |
+|-------------------|----------------------------------------------------------------------------|
+| `list_favourites` | List the names of your favourites.                                         |
+| `show_presence`   | Show a favourite. `details` and `state` replace its first and second line. |
+| `clear_presence`  | Remove the presence.                                                       |
+
+The presence ends with the session of the agent. Everyone who sees your profile can read what an agent writes there.
+
+## Your own program
+
+Start `dps presence pipe` and write one JSON object on each line of its stdin. It answers each line with one JSON
+object on stdout. Keep stdin open: the presence ends when it closes.
+
+```python
+import json
+import subprocess
+
+dps = subprocess.Popen(["dps", "presence", "pipe"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+
+def ask(**request):
+    print(json.dumps(request), file=dps.stdin, flush=True)
+    return json.loads(dps.stdout.readline())
+
+
+print(ask(cmd="show", favourite="Coding", presence={"details": "Chapter 3"}))
+input("Enter stops the presence")
+```
+
+### Requests
+
+| Request                                               | Answer                      |
+|-------------------------------------------------------|-----------------------------|
+| `{"cmd": "show", "favourite": NAME, "presence": {…}}` | `{"shown": true}`           |
+| `{"cmd": "clear"}`                                    | `{"shown": false}`          |
+| `{"cmd": "favourites"}`                               | `{"favourites": [NAME, …]}` |
+
+- `favourite` and `presence` are both optional, but together they need a `client_id`.
+- A field in `presence` replaces the whole field of the favourite. Fields you leave out stay.
+- While Discord does not run, `show` answers `{"shown": false, "warning": TEXT}`. The presence shows once Discord runs.
+- A refused request answers `{"error": TEXT}`, and what was shown before stays.
+
+### Presence fields
+
+| Field                        | Value                                                                                                                                          |
+|------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------|
+| `client_id`                  | Application ID from the Developer Portal, as text.                                                                                             |
+| `name`, `details`, `state`   | Text of 2 to 128 characters.                                                                                                                   |
+| `details_url`, `state_url`   | A link of at most 256 characters.                                                                                                              |
+| `activity_type`              | 0 playing, 2 listening, 3 watching, 5 competing.                                                                                               |
+| `status_display`             | What the member list shows: 0 name, 1 state, 2 details.                                                                                        |
+| `large_image`, `small_image` | `{"key": …, "text": …, "url": …}`. The key is an image name of the application or a link.                                                      |
+| `party`                      | `{"size": 1, "maximum": 4}`                                                                                                                    |
+| `timestamps`                 | `{"mode": "custom", "start": …, "end": …}` in Unix seconds. Other modes: `none`, `since_start`, `since_connect`, `since_update`, `local_time`. |
+| `buttons`                    | At most two of `{"label": …, "url": …}`.                                                                                                       |
+
+`dps fav show NAME` prints a favourite with these fields.
+
+The browser extension uses the same requests through native messaging: the browser starts `dps-browser-host`, and the
+host accepts only the extension ID in the file that `dps browser install` writes.
