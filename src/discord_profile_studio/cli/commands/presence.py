@@ -1,5 +1,8 @@
+import json
 import subprocess
+import sys
 import time
+from contextlib import closing
 from queue import Empty, Queue
 from typing import Any
 
@@ -21,6 +24,7 @@ from discord_profile_studio.rpc import PresenceClient, PresenceSession, backgrou
 from discord_profile_studio.rpc.background import BackgroundPresence
 from discord_profile_studio.rpc.control import Message
 from discord_profile_studio.rpc.ipc import is_discord_running
+from discord_profile_studio.rpc.source import PresenceSource
 from discord_profile_studio.storage.repository import FavouriteRepository
 
 app = typer.Typer(
@@ -158,6 +162,26 @@ def apply(name: str = NAME) -> None:
             if shown.warning
             else {"name": shown.name}
         )
+
+
+@app.command(
+    cls=Command,
+    help="Show presences that a program writes to stdin.\n\n"
+    "One JSON request a line, one JSON reply a line. The presence ends with the input.",
+)
+def pipe() -> None:
+    with closing(PresenceSource(FavouriteRepository(favourites_file()))) as source:
+        # Bytes, so the text is UTF-8 on Windows too
+        for text in sys.stdin.buffer:
+            if not text.strip():
+                continue
+
+            try:
+                request: object = json.loads(text)
+            except ValueError as e:
+                typer.echo(json.dumps({"error": f"not valid JSON: {e}"}))
+            else:
+                typer.echo(json.dumps(source.answer(request)))
 
 
 @app.command(cls=Command, help="Stop the running presence and clear it from your profile.")
