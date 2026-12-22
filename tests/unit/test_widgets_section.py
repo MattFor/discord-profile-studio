@@ -1,5 +1,6 @@
 import gc
 import json
+import threading
 import time
 import tkinter as tk
 from collections.abc import Callable, Iterator
@@ -12,8 +13,8 @@ import httpx
 import pytest
 from pytest_mock import MockerFixture
 
+from discord_profile_studio.auth.store import TokenStore
 from discord_profile_studio.auth.token import Token, TokenKind
-from discord_profile_studio.core.exceptions import TokenNotFoundError
 from discord_profile_studio.gui import tokens as tokens_module
 from discord_profile_studio.gui.editor.fields import LabelledEntry
 from discord_profile_studio.gui.editor.sections.widgets import NO_DATA, UNUSABLE, WidgetsSection
@@ -29,12 +30,6 @@ CONFIG_URL = f"{API}/applications/{WIDGET_APP}/widget-configs"
 UNSENDABLE_SECRET = "abcdefgh\u200bijklmnop"
 
 
-class Store(MemoryStore):
-    def delete(self, account: str) -> None:
-        if self.tokens.pop(account, None) is None:
-            raise TokenNotFoundError(account)
-
-
 @pytest.fixture(autouse=True)
 def collected() -> Iterator[None]:
     gc.collect()
@@ -45,14 +40,14 @@ def collected() -> Iterator[None]:
 
 
 @pytest.fixture
-def tokens(monkeypatch: pytest.MonkeyPatch) -> Store:
-    tokens = Store()
+def tokens(monkeypatch: pytest.MonkeyPatch) -> MemoryStore:
+    tokens = MemoryStore()
     monkeypatch.setattr(tokens_module, "open_store", lambda: tokens)
     return tokens
 
 
 @pytest.fixture
-def section(root: tk.Tk, state: AppState, tokens: Store) -> WidgetsSection:
+def section(root: tk.Tk, state: AppState, tokens: MemoryStore) -> WidgetsSection:
     assert tokens
     section = WidgetsSection(root, state)
     section.build()
@@ -474,23 +469,26 @@ def test_return_while_a_call_runs_starts_nothing(
 def test_add_asks_for_a_missing_bot_token_and_stores_it(
     root: tk.Tk,
     section: WidgetsSection,
-    tokens: Store,
+    tokens: MemoryStore,
     mocker: MockerFixture,
 ):
     tokens.tokens.clear()
     mocker.patch.object(simpledialog, "askstring", return_value=" fresh-token ")
     section.application.variable.set(WIDGET_APP)
+    changes: list[None] = []
+    section.tokens.watch(lambda: changes.append(None))
 
     section.fetch()
     settle(root, section)
 
     assert tokens.tokens[token_account(WIDGET_APP)].access_token == "fresh-token"
+    assert changes == [None]
 
 
 def test_add_without_a_token_given_does_nothing(
     root: tk.Tk,
     section: WidgetsSection,
-    tokens: Store,
+    tokens: MemoryStore,
     discord: FakeDiscord,
     mocker: MockerFixture,
 ):
@@ -510,7 +508,7 @@ def test_add_without_a_token_given_does_nothing(
 def test_add_refuses_a_token_from_another_application(
     root: tk.Tk,
     section: WidgetsSection,
-    tokens: Store,
+    tokens: MemoryStore,
     state: AppState,
 ):
     tokens.tokens[token_account("999")] = tokens.tokens[token_account(WIDGET_APP)]
@@ -561,10 +559,10 @@ def test_one_token_store_serves_every_section(
     monkeypatch: pytest.MonkeyPatch,
     mocker: MockerFixture,
 ):
-    opened: list[Store] = []
+    opened: list[MemoryStore] = []
 
-    def open_store() -> Store:
-        opened.append(Store())
+    def open_store() -> MemoryStore:
+        opened.append(MemoryStore())
         return opened[-1]
 
     monkeypatch.setattr(tokens_module, "open_store", open_store)
@@ -584,12 +582,45 @@ def test_one_token_store_serves_every_section(
     ]
 
 
+def test_a_fetch_waits_for_the_token_store_to_open(
+    root: tk.Tk,
+    section: WidgetsSection,
+    tokens: MemoryStore,
+    discord: FakeDiscord,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    gate = threading.Event()
+    threads: list[threading.Thread] = []
+
+    def slow() -> MemoryStore:
+        threads.append(threading.current_thread())
+        gate.wait(5)
+        return tokens
+
+    monkeypatch.setattr(tokens_module, "open_store", slow)
+    section.application.variable.set(WIDGET_APP)
+
+    section.fetch()
+    root.update()
+    section.fetch()
+
+    assert section.busy
+    assert not enabled(section.add_button)
+    gate.set()
+    settle(root, section)
+    assert [url for _, url, *_ in discord.calls] == [f"{API}/oauth2/applications/@me", CONFIG_URL]
+    assert threading.main_thread() not in threads
+
+
 def test_a_cancelled_passphrase_prompt_stops_quietly(
     section: WidgetsSection,
     discord: FakeDiscord,
     mocker: MockerFixture,
 ):
-    mocker.patch.object(section.tokens, "store", return_value=None)
+    def cancelled(done: Callable[[TokenStore | None], None]) -> None:
+        done(None)
+
+    mocker.patch.object(section.tokens, "store", side_effect=cancelled)
     section.application.variable.set(WIDGET_APP)
 
     section.fetch()
@@ -667,7 +698,7 @@ def test_push_without_a_bot_token_says_how_to_store_one(
     root: tk.Tk,
     section: WidgetsSection,
     state: AppState,
-    tokens: Store,
+    tokens: MemoryStore,
     discord: FakeDiscord,
 ):
     tokens.tokens.clear()
@@ -686,7 +717,7 @@ def test_push_without_a_bot_token_says_how_to_store_one(
 def test_unexpected_errors_never_show_a_secret(
     root: tk.Tk,
     section: WidgetsSection,
-    tokens: Store,
+    tokens: MemoryStore,
     mocker: MockerFixture,
 ):
     mocker.patch.object(tokens, "get", side_effect=RuntimeError("token=abcdefghijkl"))
@@ -699,7 +730,7 @@ def test_unexpected_errors_never_show_a_secret(
 
 
 @pytest.fixture
-def unsendable(tokens: Store) -> None:
+def unsendable(tokens: MemoryStore) -> None:
     token = Token(kind=TokenKind.BOT, access_token=UNSENDABLE_SECRET)
     tokens.tokens[token_account(WIDGET_APP)] = token
 
@@ -708,7 +739,7 @@ def unsendable(tokens: Store) -> None:
 def test_a_stored_token_no_header_can_carry_is_replaced_without_being_shown(
     root: tk.Tk,
     section: WidgetsSection,
-    tokens: Store,
+    tokens: MemoryStore,
     discord: FakeDiscord,
     mocker: MockerFixture,
 ):
@@ -782,7 +813,7 @@ def test_adding_with_a_revoked_token_asks_for_a_new_one_and_stores_it(
     root: tk.Tk,
     section: WidgetsSection,
     state: AppState,
-    tokens: Store,
+    tokens: MemoryStore,
     mocker: MockerFixture,
 ):
     ask = mocker.patch.object(simpledialog, "askstring", return_value="new-token")
@@ -803,7 +834,7 @@ def test_adding_with_a_revoked_token_asks_for_a_new_one_and_stores_it(
 def test_a_revoked_token_stays_stored_when_no_new_one_is_given(
     root: tk.Tk,
     section: WidgetsSection,
-    tokens: Store,
+    tokens: MemoryStore,
     mocker: MockerFixture,
 ):
     mocker.patch.object(simpledialog, "askstring", return_value=None)
@@ -852,7 +883,7 @@ def test_an_application_id_typed_while_discord_answered_is_kept(
 def test_replace_token_checks_it_with_discord_then_stores_it(
     root: tk.Tk,
     section: WidgetsSection,
-    tokens: Store,
+    tokens: MemoryStore,
     mocker: MockerFixture,
 ):
     mocker.patch.object(simpledialog, "askstring", return_value="new-token")
@@ -869,7 +900,7 @@ def test_replace_token_refuses_one_from_another_application(
     root: tk.Tk,
     section: WidgetsSection,
     state: AppState,
-    tokens: Store,
+    tokens: MemoryStore,
     mocker: MockerFixture,
 ):
     old = Token(kind=TokenKind.BOT, access_token="old-token")
@@ -888,7 +919,7 @@ def test_replace_token_refuses_one_from_another_application(
 def test_forget_token_asks_first_then_drops_it(
     root: tk.Tk,
     section: WidgetsSection,
-    tokens: Store,
+    tokens: MemoryStore,
     mocker: MockerFixture,
 ):
     ask = mocker.patch.object(messagebox, "askyesno", return_value=True)
@@ -903,7 +934,7 @@ def test_forget_token_asks_first_then_drops_it(
 
 def test_forget_token_keeps_it_when_declined(
     section: WidgetsSection,
-    tokens: Store,
+    tokens: MemoryStore,
     mocker: MockerFixture,
 ):
     mocker.patch.object(messagebox, "askyesno", return_value=False)
@@ -917,7 +948,7 @@ def test_forget_token_keeps_it_when_declined(
 def test_forget_token_without_one_stored_says_so(
     root: tk.Tk,
     section: WidgetsSection,
-    tokens: Store,
+    tokens: MemoryStore,
     mocker: MockerFixture,
 ):
     tokens.tokens.clear()
@@ -1096,6 +1127,7 @@ def test_every_dialog_is_held_open_by_the_guard(
     section.application.variable.set("555")
 
     action(section)
+    settle(root, section)
 
     assert seen == [1]
     assert depth == 0

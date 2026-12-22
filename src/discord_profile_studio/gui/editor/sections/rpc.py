@@ -1,4 +1,3 @@
-import re
 import tkinter as tk
 from collections.abc import Callable, Mapping
 from copy import deepcopy
@@ -7,6 +6,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from tkinter import ttk
 
+from discord_profile_studio.core.entry import parse_number, parse_time
 from discord_profile_studio.core.validation import MAX_BUTTONS, validate_presence
 from discord_profile_studio.gui.components.scrollable import ScrollableFrame
 from discord_profile_studio.gui.editor.asset_picker import AssetPicker
@@ -47,11 +47,8 @@ MODES = {
     TimestampMode.CUSTOM: "Custom",
 }
 
-TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 TIME_HINT = "Custom times are local, written as YYYY-MM-DD HH:MM:SS"
 MORE_BUTTONS = f"Buttons after number {MAX_BUTTONS} are kept, but cannot be edited here"
-BAD_TIME = "expected a time like 2026-01-31 18:30:00"
-BAD_NUMBER = "expected a whole number"
 
 CUSTOM_TIMES = ("timestamps.start", "timestamps.end")
 # Problems of a whole group are shown under its last field
@@ -69,19 +66,6 @@ def _show_number(value: object) -> str:
     return str(value) if value else ""
 
 
-def _parse_number(text: str) -> int:
-    text = text.strip()
-
-    if not text:
-        return 0
-
-    # int() alone would also accept "1_000" and digits of other scripts
-    if re.fullmatch(r"-?[0-9]{1,18}", text) is None:
-        raise ValueError(BAD_NUMBER)
-
-    return int(text)
-
-
 def _show_time(value: object) -> str:
     if not isinstance(value, int):
         return ""
@@ -93,22 +77,6 @@ def _show_time(value: object) -> str:
         return str(value)
 
     return moment.replace(tzinfo=None).isoformat(" ", "seconds")
-
-
-def _parse_time(text: str) -> int | None:
-    text = text.strip()
-
-    if not text:
-        return None
-
-    # strptime() alone would also accept "18:30:4", a time that is still being typed
-    if re.fullmatch(r"[0-9]{4}(-[0-9]{2}){2} [0-9]{2}(:[0-9]{2}){2}", text) is None:
-        raise ValueError(BAD_TIME)
-
-    try:
-        return int(datetime.strptime(text, TIME_FORMAT).astimezone().timestamp())
-    except (OSError, OverflowError, ValueError) as e:
-        raise ValueError(BAD_TIME) from e
 
 
 def _choice[T: Enum](captions: Mapping[T, str]) -> Format:
@@ -126,8 +94,8 @@ def _sentence(text: str) -> str:
 
 TEXT = Format(str, str)
 CLIENT_ID = Format(str, str.strip)
-NUMBER = Format(_show_number, _parse_number)
-TIME = Format(_show_time, _parse_time)
+NUMBER = Format(_show_number, parse_number)
+TIME = Format(_show_time, parse_time)
 
 
 class RpcSection(EditorSection):
@@ -178,10 +146,22 @@ class RpcSection(EditorSection):
 
     # Edited fields whose text is not a value, with that text: saving leaves them out
     def left_out(self) -> dict[LabelledField, str]:
+        return {self.fields[path]: text for path, text in self._left_out().items()}
+
+    # What to save: a field left out keeps its stored value, not the half-typed one held live
+    def to_save(self, stored: Presence) -> Presence:
+        presence = self.to_model()
+
+        for path in self._left_out():
+            self._store(path, self._value(path, stored), presence)
+
+        return presence
+
+    def _left_out(self) -> dict[str, str]:
         custom = self._presence.timestamps.mode is TimestampMode.CUSTOM
 
         return {
-            field: text
+            path: text
             for path, field in self.fields.items()
             if path in self._broken
             and (text := field.variable.get()) != self._opened[path][0]
@@ -340,26 +320,29 @@ class RpcSection(EditorSection):
             self._broken[path] = str(e)
             return None
 
-    def _value(self, path: str) -> object:
+    def _value(self, path: str, presence: Presence | None = None) -> object:
+        presence = self._presence if presence is None else presence
         group, _, name = path.rpartition(".")
 
         if group.startswith("buttons."):
             index = int(group.removeprefix("buttons."))
-            buttons = self._presence.buttons
+            buttons = presence.buttons
             return getattr(buttons[index], name) if index < len(buttons) else ""
 
-        return getattr(getattr(self._presence, group) if group else self._presence, name)
+        return getattr(getattr(presence, group) if group else presence, name)
 
-    def _store(self, path: str, value: object) -> None:
+    def _store(self, path: str, value: object, presence: Presence | None = None) -> None:
+        presence = self._presence if presence is None else presence
         group, _, name = path.rpartition(".")
 
         if group.startswith("buttons."):
-            self._store_button(int(group.removeprefix("buttons.")), name, value)
+            self._store_button(presence, int(group.removeprefix("buttons.")), name, value)
         else:
-            setattr(getattr(self._presence, group) if group else self._presence, name, value)
+            setattr(getattr(presence, group) if group else presence, name, value)
 
-    def _store_button(self, index: int, name: str, value: object) -> None:
-        buttons = self._presence.buttons
+    @staticmethod
+    def _store_button(presence: Presence, index: int, name: str, value: object) -> None:
+        buttons = presence.buttons
 
         while len(buttons) <= index:
             buttons.append(Button())

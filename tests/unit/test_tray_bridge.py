@@ -13,7 +13,7 @@ def root(mocker: MockerFixture) -> Any:
     window = mocker.Mock()
     window.state.return_value = "normal"
     window.after.return_value = "job"
-    window.presence_status = None
+    window.presence_running = False
     return window
 
 
@@ -62,13 +62,25 @@ def test_closing_with_a_live_tray_hides_the_window(root: Any, tray: Any):
 
 
 def test_closing_with_close_to_tray_off_asks_to_quit_despite_a_live_tray(root: Any, tray: Any):
-    bridge = TrayBridge(root, list, close_to_tray=False)
+    bridge = TrayBridge(root, list, close_to_tray=lambda: False)
     bridge.tray = tray
 
     bridge.on_close()
 
     root.request_quit.assert_called_once_with()
     root.hide.assert_not_called()
+
+
+def test_close_to_tray_is_read_on_every_close(root: Any, tray: Any):
+    answers = iter([True, False])
+    bridge = TrayBridge(root, list, close_to_tray=lambda: next(answers))
+    bridge.tray = tray
+
+    bridge.on_close()
+    bridge.on_close()
+
+    root.hide.assert_called_once_with()
+    root.request_quit.assert_called_once_with()
 
 
 def test_closing_with_a_dead_tray_asks_to_quit(root: Any, tray: Any):
@@ -86,8 +98,8 @@ def test_toggle_starts_the_presence_when_none_is_running(root: Any):
     root.stop_presence.assert_not_called()
 
 
-def test_toggle_stops_a_running_presence(root: Any, mocker: MockerFixture):
-    root.presence_status = mocker.Mock()
+def test_toggle_stops_a_running_presence(root: Any):
+    root.presence_running = True
 
     bridge_for(root).toggle_presence()
 

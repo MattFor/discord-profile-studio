@@ -80,7 +80,17 @@ def test_a_future_custom_start_without_an_end_counts_down_to_it():
     now = MOMENTS["now"]
     presence = Presence(timestamps=Timestamps(mode=TimestampMode.CUSTOM, start=now + 60))
 
-    assert payload(presence)["timestamps"] == {"start": now, "end": now + 60}
+    assert payload(presence)["timestamps"] == {"start": MOMENTS["updated"], "end": now + 60}
+
+
+def test_a_future_custom_start_gives_the_same_span_at_every_refresh():
+    now = MOMENTS["now"]
+    presence = Presence(timestamps=Timestamps(mode=TimestampMode.CUSTOM, start=now + 60))
+
+    first = to_payload(presence, **MOMENTS)["timestamps"]
+    later = to_payload(presence, **{**MOMENTS, "now": now + 15})["timestamps"]
+
+    assert first == later
 
 
 @pytest.mark.parametrize("start", [500, MOMENTS["now"] + 60])

@@ -99,6 +99,39 @@ def test_entering_while_another_holds_the_lock_raises(first: SingleInstance, loc
         pass
 
 
+def test_held_sees_a_lock_another_instance_holds(first: SingleInstance, lock: Path):
+    assert first.acquired
+    assert SingleInstance(lock).held()
+
+
+def test_held_is_false_once_the_holder_releases_the_lock(first: SingleInstance, lock: Path):
+    first.release()
+
+    assert not SingleInstance(lock).held()
+
+    with SingleInstance(lock) as second:
+        assert second.acquired
+
+
+def test_held_is_false_and_creates_nothing_when_no_instance_ever_ran(lock: Path):
+    assert not SingleInstance(lock).held()
+    assert not lock.exists()
+
+
+def test_held_opens_no_listener_and_writes_no_key(lock: Path, monkeypatch: pytest.MonkeyPatch):
+    def no_listener(*_: object, **_options: object) -> None:
+        msg = "AF_UNIX path too long"
+        raise OSError(msg)
+
+    lock.touch()
+    monkeypatch.setattr(single_instance, "Listener", no_listener)
+    probe = SingleInstance(lock)
+
+    assert not probe.held()
+    assert not probe.key_path.exists()
+    assert not probe.acquired
+
+
 def test_a_killed_holder_frees_the_lock(lock: Path):
     holder = subprocess.Popen(  # noqa: S603
         [sys.executable, "-c", HOLD, str(lock)],
@@ -201,6 +234,57 @@ def test_an_oversized_handshake_does_not_stop_the_listener(
     assert taken == [{"favourite": "Coding"}]
 
 
+def test_a_client_that_never_answers_the_key_check_does_not_block_the_next(
+    first: SingleInstance,
+    taken: list[Message],
+    lock: Path,
+):
+    with Client(first.address):
+        assert SingleInstance(lock).notify_existing({"favourite": "Coding"})
+
+    assert taken == [{"favourite": "Coding"}]
+
+
+def test_a_client_that_never_sends_its_message_does_not_block_the_next(
+    first: SingleInstance,
+    taken: list[Message],
+    lock: Path,
+):
+    with Client(first.address, authkey=first.key_path.read_bytes()):
+        assert SingleInstance(lock).notify_existing({"favourite": "Coding"})
+
+    assert taken == [{"favourite": "Coding"}]
+
+
+def test_a_client_that_stays_silent_is_dropped_after_the_timeout(
+    first: SingleInstance,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(single_instance, "READ_TIMEOUT", 0.2)
+
+    with Client(first.address) as silent:
+        assert silent.poll(1)
+        silent.recv_bytes()  # The key check's challenge, left unanswered
+
+        # Windows may report the closed pipe from poll itself
+        with pytest.raises((EOFError, OSError)):  # noqa: PT012
+            if silent.poll(2):
+                silent.recv_bytes()
+
+
+def test_release_ends_the_listener_at_once(lock: Path):
+    guard = SingleInstance(lock)
+    assert guard.acquire()
+    started = time.monotonic()
+
+    guard.release()
+
+    assert time.monotonic() - started < 1
+
+    with SingleInstance(lock) as second:
+        assert second.acquired
+
+
 def test_a_broken_listener_is_retried_without_spinning(
     lock: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -263,3 +347,23 @@ def test_a_socket_left_by_a_crash_is_replaced(lock: Path):
     with guard:
         threading.Timer(0.05, guard.take_all).start()
         assert SingleInstance(lock).notify_existing({"favourite": None})
+
+
+def test_the_listener_queues_more_than_one_waiting_launch(
+    lock: Path, monkeypatch: pytest.MonkeyPatch
+):
+    queues: list[int] = []
+    real = single_instance.Listener
+
+    def listener(address: str, backlog: int = 1) -> object:
+        queues.append(backlog)
+        return real(address, backlog=backlog)
+
+    monkeypatch.setattr(single_instance, "Listener", listener)
+    guard = SingleInstance(lock)
+
+    assert guard.acquire()
+    guard.release()
+
+    assert queues == [single_instance.BACKLOG]
+    assert single_instance.BACKLOG > 1

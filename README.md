@@ -10,7 +10,28 @@ editor.
 
 ## Requirements
 
-Windows, Linux and macOS compatible.
+Windows, Linux and macOS compatible. Python 3.12 or newer with Tk. The Discord desktop app must run to show a presence.
+
+## Install
+
+The project is not on PyPI yet. Install it from source:
+
+```bash
+git clone https://github.com/MattFor/discord-profile-studio
+cd discord-profile-studio
+python -m pip install .
+```
+
+## Usage
+
+```bash
+dps --help
+dps gui
+dps fav save Coding -c 123456789012345678 -d "Writing docs"
+dps presence apply Coding
+```
+
+See the [command line reference](docs/cli.md) and the [window guide](docs/window.md).
 
 ## Contributing
 
@@ -26,14 +47,14 @@ Windows, Linux and macOS compatible.
 - [x] Connect to Discord over IPC and push a presence payload.
 - [x] Wire up the CLI commands for presence, widgets, favourites, and auth.
 - [x] Build the Tkinter window with the editor on the left and the preview on the right.
-- [ ] Fill in the RPC section of the editor and its presence card in the preview.
+- [x] Fill in the RPC section of the editor and its presence card in the preview.
 - [x] Fill in the widget section of the editor and its widget cards in the preview.
 - [x] Add a favourites list that previews an entry on hover and loads it on click.
-- [ ] Cache and render asset images for the large and small icons.
-- [ ] Put the app in the tray on both Windows and Linux with a close-to-tray option.
-- [ ] Register autostart through the Windows run key and a Linux desktop entry.
+- [x] Cache and render asset images for the large and small icons.
+- [x] Put the app in the tray on both Windows and Linux with a close-to-tray option.
+- [x] Register autostart through the Windows run key and a Linux desktop entry.
 - [x] Guard against a second instance and hand off to the running one.
-- [ ] Cover the models, storage, token store, and RPC layers with tests in CI.
+- [x] Cover the models, storage, token store, and RPC layers with tests in CI.
 - [ ] Publish the first release to PyPI.
 
 ### Tasks
@@ -48,10 +69,10 @@ MattFor
 
 Kamil
 
-- [ ] Tray integration
+- [x] Tray integration
 - [ ] Tests
-- [ ] Autostart integration
-- [ ] Custom Rich Presence section
+- [x] Autostart integration
+- [x] Custom Rich Presence section
 - [ ] Colour picker
 
 Combined

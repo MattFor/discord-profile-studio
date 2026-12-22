@@ -185,7 +185,7 @@ def login(
 
 @app.command(
     cls=Command,
-    help="Remove the stored token of an account, and with --revoke cancel it on Discord too.",
+    help="Remove the stored token of an account.\n\nWith --revoke, cancel it on Discord too.",
 )
 def logout(
     account: str = ACCOUNT,
@@ -221,8 +221,8 @@ def logout(
 
 @app.command(
     cls=Command,
-    help="Show which token stores work here and the accounts in the one in use. "
-    "Tokens show masked.",
+    help="Show which token stores work here.\n\n"
+    "It also lists the accounts in the one in use. Tokens show masked.",
 )
 def status(backend: str | None = BACKEND, as_json: bool = JSON_OUTPUT) -> None:
     backends = availability()
@@ -286,7 +286,7 @@ def list_accounts(backend: str | None = BACKEND, as_json: bool = JSON_OUTPUT) ->
 
 @app.command(
     cls=Command,
-    help="Show the token stores, or choose the one every command uses from now on.",
+    help="Show the token stores.\n\nWith a name, choose the one every command uses from now on.",
 )
 def store(
     backend: str | None = typer.Argument(

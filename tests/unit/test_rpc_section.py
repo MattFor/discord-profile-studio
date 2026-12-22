@@ -7,11 +7,10 @@ from datetime import UTC, datetime
 
 import pytest
 
+from discord_profile_studio.core.entry import BAD_NUMBER, BAD_TIME
 from discord_profile_studio.gui.editor import asset_picker
 from discord_profile_studio.gui.editor.asset_picker import LOADING
 from discord_profile_studio.gui.editor.sections.rpc import (
-    BAD_NUMBER,
-    BAD_TIME,
     DISPLAYS,
     MODES,
     TYPES,

@@ -29,7 +29,6 @@ classifiers = [
 dependencies = [
     "typer>=0.12",
     "rich>=13.7",
-    "pypresence>=4.3",
     "platformdirs>=4.2",
     "pillow>=10.3",
     "pystray>=0.19",
@@ -43,7 +42,7 @@ dev = [
     "pytest>=8.2",
     "pytest-mock>=3.14",
     "pytest-cov>=5.0",
-    "ruff==0.17.5",
+    "ruff==0.17.6",
     "basedpyright>=1.13",
     "pre-commit>=3.7",
 ]

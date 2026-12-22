@@ -604,30 +604,35 @@ def test_show_scrolls_to_the_part_the_open_tab_edits(
     assert (panel.canvas.yview()[0] == 0) is (section is not Section.WIDGETS)
 
 
-def test_the_widgets_stay_in_view_when_the_height_of_the_presence_changes(
+def test_the_widget_in_view_stays_put_when_the_height_of_the_presence_changes(
     root: tk.Tk, panel: PreviewPanel, state: AppState
 ):
     panel.pack(fill="both", expand=True)
     root.geometry("360x300")
     root.deiconify()
-    widgets = [STATS] * 6
+    widgets = [STATS] * 8
     state.set_current(Favourite(presence=Presence(name="Small"), widgets=widgets))
     root.update()
     panel.show(Section.WIDGETS)
     small = panel.widgets_top
+    panel.canvas.yview_moveto(panel.canvas.bbox(panel.cards[4].tag)[1] / panel.height)
+    place = panel.canvas.canvasy(0)
     buttons = [Button("A", "https://example.com"), Button("B", "https://example.com")]
-    big = Presence(name="Big", details="Details", state="State", buttons=buttons)
 
     def above() -> float:
-        return panel.canvas.bbox(panel.cards[0].tag)[1] - panel.canvas.canvasy(0)
+        return panel.canvas.bbox(panel.cards[4].tag)[1] - panel.canvas.canvasy(0)
 
-    state.set_hovered(Favourite(presence=big, widgets=widgets))
-    assert panel.widgets_top > small + SCROLL_STEP
-    assert 0 <= above() <= MARGIN + SCROLL_STEP / 2
+    shown = above()
 
-    state.set_hovered(None)
-    assert panel.widgets_top == small
-    assert 0 <= above() <= MARGIN + SCROLL_STEP / 2
+    for details in ("Details", "Other details", "Third"):
+        big = Presence(name="Big", details=details, state="State", buttons=buttons)
+        state.set_hovered(Favourite(presence=big, widgets=widgets))
+        assert panel.widgets_top > small + SCROLL_STEP
+        assert abs(above() - shown) <= SCROLL_STEP / 2
+
+        state.set_hovered(None)
+        assert panel.widgets_top == small
+        assert panel.canvas.canvasy(0) == place
 
 
 @pytest.mark.parametrize("section", [Section.RPC, Section.WIDGETS])
@@ -751,6 +756,53 @@ def test_a_load_that_never_ends_is_given_up(
     assert images.has_failed(URL, 48, 8)
     assert images.rounded(URL, 48, 8) is None
     assert changes == [None]
+
+
+def test_loads_share_a_few_workers_and_closing_ends_them(
+    root: tk.Tk, images: ImageStore, monkeypatch: pytest.MonkeyPatch
+):
+    release = threading.Event()
+    started: list[threading.Thread] = []
+
+    def hang(_cache: object, _source: object, size: int, _radius: int) -> Image.Image:
+        started.append(threading.current_thread())
+        release.wait(5)
+        return Image.new("RGBA", (size, size))
+
+    monkeypatch.setattr(images_module, "_rounded", hang)
+
+    for index in range(3 * images_module.WORKERS):
+        images.rounded(f"https://example.com/{index}.png", 48, 8)
+
+    deadline = time.monotonic() + 5
+
+    while images.timer is not None or len(started) < images_module.WORKERS:
+        assert time.monotonic() < deadline, "the loads never started"
+        root.update()
+        time.sleep(0.01)
+
+    time.sleep(0.1)
+    assert len(set(started)) == len(started) == images_module.WORKERS
+
+    images.close()
+    release.set()
+
+    for thread in started:
+        thread.join(5)
+
+    assert not any(thread.is_alive() for thread in started)
+    assert len(started) == images_module.WORKERS
+
+
+def test_idle_workers_end(root: tk.Tk, canvas: tk.Canvas, images: ImageStore, web: FakeWeb):
+    web.routes[URL] = png()
+
+    WidgetCard(canvas, images).draw(ART, 0, 0)
+    settle(root, images)
+    web.threads[0].join(5)
+
+    assert not web.threads[0].is_alive()
+    assert images.workers == 0
 
 
 def test_typing_a_url_downloads_nothing_invalid_or_unchanged(

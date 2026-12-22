@@ -1,4 +1,5 @@
 import contextlib
+import ipaddress
 import json
 import shutil
 import socket
@@ -7,11 +8,12 @@ import sys
 import tempfile
 import threading
 import tkinter as tk
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from tkinter import TclError
+from typing import Any
 
 import httpx
 import pytest
@@ -149,12 +151,78 @@ class FakeAutostart(AutostartBackend):
         self._check()
         self.active = False
 
+    def snapshot(self):
+        self._check()
+        before = self.active, self.minimized
+
+        def restore() -> None:
+            self._check()
+            self.active, self.minimized = before
+
+        return restore
+
 
 @pytest.fixture(autouse=True)
 def login_entry(monkeypatch: pytest.MonkeyPatch) -> FakeAutostart:
     fake = FakeAutostart()
     monkeypatch.setattr(login, "backend", lambda: fake)
+    monkeypatch.setattr(login, "supported", lambda: True)
     return fake
+
+
+def _local(host: object) -> bool:
+    if host is None or host in {"", "localhost"}:
+        return True
+
+    if isinstance(host, bytes):
+        host = host.decode()
+
+    try:
+        address = ipaddress.ip_address(str(host))
+    except ValueError:
+        return False
+
+    return address.is_loopback or address.is_unspecified
+
+
+def _refuse(host: object) -> None:
+    msg = f"a test tried to reach {host!r}: fake the network, no test may use it"
+    raise AssertionError(msg)
+
+
+def _internet(sock: socket.socket) -> bool:
+    return sock.family in (socket.AF_INET, socket.AF_INET6)
+
+
+# Any real outgoing connection fails the test; local sockets and loopback still work
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    def names[R](original: Callable[..., R]) -> Callable[..., R]:
+        def guarded(host: Any, *args: Any, **kwargs: Any) -> R:
+            if not _local(host):
+                _refuse(host)
+
+            return original(host, *args, **kwargs)
+
+        return guarded
+
+    def addressed[R](original: Callable[..., R], place: int) -> Callable[..., R]:
+        # The address is the last argument, after the data of sendto
+        def guarded(self: socket.socket, *args: Any) -> R:
+            address = args[place] if place >= 0 else args[-1]
+
+            if _internet(self) and not _local(address[0]):
+                _refuse(address[0])
+
+            return original(self, *args)
+
+        return guarded
+
+    for name in ("getaddrinfo", "gethostbyname", "gethostbyname_ex", "gethostbyaddr"):
+        monkeypatch.setattr(socket, name, names(getattr(socket, name)))
+
+    for name, place in (("connect", 0), ("connect_ex", 0), ("sendto", -1)):
+        monkeypatch.setattr(socket.socket, name, addressed(getattr(socket.socket, name), place))
 
 
 @pytest.fixture
@@ -176,6 +244,13 @@ class MemoryStore:
 
     def set(self, account: str, token: Token) -> None:
         self.tokens[account] = token
+
+    def delete(self, account: str) -> None:
+        self.get(account)
+        del self.tokens[account]
+
+    def accounts(self) -> list[str]:
+        return sorted(self.tokens)
 
 
 class FakeDiscord:

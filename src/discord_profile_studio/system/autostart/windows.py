@@ -1,6 +1,7 @@
 import shutil
 import sys
 import winreg
+from collections.abc import Callable
 from pathlib import Path
 
 from discord_profile_studio.core.exceptions import AutostartError
@@ -50,18 +51,19 @@ class WindowsAutostart(AutostartBackend):
 
     def enable(self, *, minimized: bool = True) -> None:
         try:
-            with winreg.CreateKeyEx(
-                key=winreg.HKEY_CURRENT_USER,
-                sub_key=RUN_KEY,
-                reserved=0,
-                access=winreg.KEY_SET_VALUE,
-            ) as key:
-                winreg.SetValueEx(
-                    key, self.value_name, 0, winreg.REG_SZ, self.command(minimized=minimized)
-                )
+            self._write(self.command(minimized=minimized), winreg.REG_SZ)
         except OSError as e:
             msg = f"Failed to enable autostart: {e}"
             raise AutostartError(msg) from e
+
+    def _write(self, value: str, kind: int) -> None:
+        with winreg.CreateKeyEx(
+            key=winreg.HKEY_CURRENT_USER,
+            sub_key=RUN_KEY,
+            reserved=0,
+            access=winreg.KEY_SET_VALUE,
+        ) as key:
+            winreg.SetValueEx(key, self.value_name, 0, kind, value)
 
     def disable(self) -> None:
         try:
@@ -77,3 +79,25 @@ class WindowsAutostart(AutostartBackend):
         except OSError as e:
             msg = f"Failed to disable autostart: {e}"
             raise AutostartError(msg) from e
+
+    def snapshot(self) -> Callable[[], None]:
+        try:
+            with winreg.OpenKey(
+                key=winreg.HKEY_CURRENT_USER, sub_key=RUN_KEY, reserved=0, access=winreg.KEY_READ
+            ) as key:
+                value, kind = winreg.QueryValueEx(key, self.value_name)
+        except FileNotFoundError:
+            return self.disable
+        except OSError as e:
+            msg = "Failed to read autostart state"
+            raise AutostartError(msg) from e
+
+        # The value keeps its type, so an expandable path stays expandable
+        def restore() -> None:
+            try:
+                self._write(value, kind)
+            except OSError as e:
+                msg = f"Failed to restore autostart: {e}"
+                raise AutostartError(msg) from e
+
+        return restore

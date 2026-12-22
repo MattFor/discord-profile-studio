@@ -1,5 +1,6 @@
 import json
 import sys
+import threading
 import time
 import tkinter as tk
 from collections.abc import Callable, Iterator
@@ -24,6 +25,7 @@ from discord_profile_studio.gui.preview.images import ImageStore
 from discord_profile_studio.gui.preview.widget_card import FAILED, LOADING
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
+from discord_profile_studio.gui.tray_bridge import TrayBridge
 from discord_profile_studio.models import (
     ActivityType,
     Asset,
@@ -49,9 +51,24 @@ CLIENT_ID = "123456789012345678"
 class FakeRunner:
     def __init__(self) -> None:
         self.replies: dict[str, Message | None] = {}
+        self.asked: list[str] = []
+        # While set, a status check answers only once the event is set
+        self.held: threading.Event | None = None
 
     def ask(self, message: Message) -> Message | None:
-        return self.replies.get(str(message["cmd"]))
+        command = str(message["cmd"])
+        self.asked.append(command)
+        reply = self.replies.get(command)
+        held = self.held
+
+        if command == "status" and held is not None:
+            held.wait(5)
+
+        return reply
+
+    def hold_status(self) -> threading.Event:
+        self.held = threading.Event()
+        return self.held
 
     def start(self, name: str) -> Any:
         msg = f"a test must not start a presence for {name!r}"
@@ -121,8 +138,17 @@ def make(
     yield build
 
     for instance in made:
-        if instance.winfo_exists():
+        if not destroyed(instance):
             instance.destroy()
+
+
+def destroyed(application: Application) -> bool:
+    try:
+        application.winfo_exists()
+    except TclError:
+        return True
+
+    return False
 
 
 @pytest.fixture
@@ -506,6 +532,76 @@ def test_saving_names_the_fields_it_left_out_and_keeps_their_text(
     application.save()
     assert not application.status.error
     assert not application.state_store.dirty
+
+
+def type_each(section: RpcSection, path: str, *texts: str) -> None:
+    for text in texts:
+        section.fields[path].variable.set(text)
+
+
+@pytest.mark.parametrize("save_as", [False, True])
+def test_a_half_typed_number_is_not_saved_over_the_stored_one(
+    mocker: MockerFixture,
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    *,
+    save_as: bool,
+):
+    favourite.presence.party = Party(12, 20)
+    repository.add(favourite)
+    application.load("Coding")
+    section = presence_section(application)
+    type_each(section, "party.size", "1", "1x")
+    named(mocker, "Copy")
+
+    if save_as:
+        application.save_as()
+    else:
+        application.save()
+
+    assert repository.get("Copy" if save_as else "Coding").presence.party == Party(12, 20)
+    assert application.message.get().endswith("but Size is not valid and was not saved")
+    assert section.fields["party.size"].variable.get() == "1x"
+    assert section.to_model().party.size == 1
+
+
+def test_a_half_typed_time_is_not_saved_over_the_stored_one(
+    application: Application, repository: FavouriteRepository, favourite: Favourite
+):
+    stored = int(datetime(2026, 1, 31, 18, 30, 5).astimezone().timestamp())
+    favourite.presence.timestamps = Timestamps(TimestampMode.CUSTOM, start=stored)
+    repository.add(favourite)
+    application.load("Coding")
+    type_each(
+        presence_section(application),
+        "timestamps.start",
+        "2026-02-01 10:00:00",
+        "2026-02-01 10:00:0",
+    )
+
+    application.save()
+
+    assert repository.get("Coding").presence.timestamps.start == stored
+    assert application.status.error
+
+
+def test_a_field_left_out_keeps_the_value_it_was_last_saved_with(
+    application: Application, repository: FavouriteRepository, favourite: Favourite
+):
+    favourite.presence.party = Party(12, 20)
+    repository.add(favourite)
+    application.load("Coding")
+    section = presence_section(application)
+    type_each(section, "party.size", "5")
+    application.save()
+    type_each(section, "party.size", "56")
+    type_each(section, "party.size", "56x")
+
+    application.save()
+
+    assert repository.get("Coding").presence.party.size == 5
+    assert application.status.error
 
 
 def test_saving_ignores_an_invalid_custom_time_while_it_is_disabled(
@@ -1034,6 +1130,130 @@ def test_a_presence_request_while_busy_is_reported_and_notified_not_dropped(
 
     assert application.message.get() == app_module.BUSY
     assert notified == [(TITLE, app_module.BUSY)]
+
+
+# What Python 3.12 raises while an open ttk.Combobox dropdown or a Tk dialog has the focus
+def unnamed_focus(application: Application, mocker: MockerFixture) -> None:
+    mocker.patch.object(application, "focus_displayof", side_effect=KeyError("popdown"))
+
+
+@pytest.mark.parametrize("action", ["show_presence", "stop_presence"])
+def test_a_refusal_while_a_dropdown_has_the_focus_is_reported_but_not_notified(
+    make: Callable[..., Application],
+    notified: list[tuple[str, str]],
+    mocker: MockerFixture,
+    action: str,
+):
+    application = make(presence=True)
+    application.presence_busy = True
+    unnamed_focus(application, mocker)
+    bridge = TrayBridge(application, list)
+    bridge.enqueue(getattr(application, action))
+
+    bridge.poll()
+    application.update()
+
+    assert application.message.get() == app_module.BUSY
+    assert notified == []
+
+
+def test_a_presence_lost_while_a_dropdown_has_the_focus_is_reported_and_polling_goes_on(
+    make: Callable[..., Application],
+    runner: FakeRunner,
+    notified: list[tuple[str, str]],
+    mocker: MockerFixture,
+):
+    runner.replies["status"] = {"name": "Coding", "connected": True}
+    application = make(presence=True)
+    pump(application, lambda: application.presence_status is not None)
+    unnamed_focus(application, mocker)
+
+    runner.replies["status"] = None
+    application.poll_presence()
+    pump(application, lambda: application.presence_status is None)
+
+    assert application.message.get() == "The presence of Coding stopped"
+    assert application.poll_job is not None
+    assert notified == []
+
+
+def test_a_second_tray_toggle_stops_what_the_first_one_showed(
+    make: Callable[..., Application],
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    runner: FakeRunner,
+):
+    favourite.presence.client_id = CLIENT_ID
+    repository.add(favourite)
+    application = make(presence=True)
+    application.load("Coding")
+    pump(application, lambda: application.status.presence.get() == "No presence running")
+    runner.replies["apply"] = {"name": "Coding"}
+    runner.replies["clear"] = {"name": "Coding"}
+    held = runner.hold_status()
+    bridge = TrayBridge(application, list)
+
+    bridge.toggle_presence()
+    pump(application, lambda: not application.presence_busy)
+    bridge.toggle_presence()
+    pump(application, lambda: not application.presence_busy)
+    held.set()
+
+    assert [command for command in runner.asked if command != "status"] == ["apply", "clear"]
+    assert not application.presence_running
+
+
+def test_a_status_check_from_before_a_stop_does_not_bring_the_presence_back(
+    make: Callable[..., Application],
+    runner: FakeRunner,
+    mocker: MockerFixture,
+):
+    runner.replies["status"] = {"name": "Coding", "connected": True}
+    application = make(presence=True)
+    pump(application, lambda: application.presence_status is not None)
+    held = runner.hold_status()
+    application.poll_presence()
+    runner.replies["clear"] = {"name": "Coding"}
+    runner.replies["status"] = None
+    application.stop_presence()
+    pump(application, lambda: not application.presence_busy)
+    shown = mocker.spy(application.status, "set_presence")
+
+    held.set()
+    pump(application, lambda: not application.polling and application.poll_job is not None)
+
+    assert application.presence_status is None
+    assert [call.args[0] for call in shown.call_args_list] == ["No presence running"]
+    assert application.message.get() == "Stopped Coding"
+
+
+@pytest.mark.parametrize("tray", [False, True])
+def test_closing_the_window_leaves_no_timer_behind(
+    make: Callable[..., Application],
+    runner: FakeRunner,
+    *,
+    tray: bool,
+):
+    runner.replies["status"] = {"name": "Coding", "connected": True}
+    application = make(presence=True)
+    pump(application, lambda: application.poll_job is not None)
+    bridge = TrayBridge(application, list)
+
+    if tray:
+        bridge.install()
+
+    with application.dialog():
+        application.handle_request("Coding")
+
+    application.paned.event_generate("<Configure>")
+    application.after(60_000, lambda: None)
+    assert application.fit_job is not None
+
+    application.request_quit()
+
+    assert destroyed(application)
+    assert bridge.closed is tray
+    assert application.tk.eval("after info") == ""
 
 
 def test_a_presence_lost_elsewhere_is_reported_and_notified(

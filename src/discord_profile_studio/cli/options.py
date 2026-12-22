@@ -1,3 +1,4 @@
+from enum import Enum
 from typing import Any, override
 
 import typer
@@ -7,7 +8,9 @@ from discord_profile_studio.auth.store import AUTO, BACKENDS, canonical
 from discord_profile_studio.core.exceptions import AuthError
 from discord_profile_studio.core.paths import favourites_file
 from discord_profile_studio.models.favourite import Favourite
+from discord_profile_studio.models.presence import ActivityType, StatusDisplay, TimestampMode
 from discord_profile_studio.storage.repository import FavouriteRepository
+from discord_profile_studio.widgets.spec import is_application_id
 
 
 # NAME in the usage line like a man page; Typer writes {NAME}, which reads as a set of choices
@@ -69,9 +72,8 @@ def checked_backend(value: str | None) -> str | None:
         raise typer.BadParameter(str(e)) from e
 
 
-# Digits only: the ID goes into Discord API paths, and every application ID is a snowflake
 def checked_application(value: str) -> str:
-    if not (value.isascii() and value.isdigit()):
+    if not is_application_id(value):
         msg = f"{value!r} is not an application ID, expected the number from the Developer Portal"
         raise typer.BadParameter(msg)
 
@@ -144,3 +146,37 @@ BACKEND = typer.Option(
     callback=checked_backend,
     autocompletion=complete_backend,
 )
+
+
+def _option(flag: str, metavar: str, help_text: str) -> Any:
+    return typer.Option(None, flag, metavar=metavar, help=help_text, show_default=False)
+
+
+def word(member: Enum) -> str:
+    return member.name.lower().replace("_", "-")
+
+
+def words(kind: type[Enum]) -> str:
+    return ", ".join(word(member) for member in kind)
+
+
+ACTIVITY_NAME = _option("--name", "TEXT", "Activity name, the title of the presence.")
+ACTIVITY_TYPE = _option("--type", "TYPE", f"What you are doing: {words(ActivityType)}.")
+STATUS_DISPLAY = _option(
+    "--status-display", "WHAT", f"What the member list shows: {words(StatusDisplay)}."
+)
+DETAILS_URL = _option("--details-url", "URL", "Link of the details line.")
+STATE_URL = _option("--state-url", "URL", "Link of the state line.")
+LARGE_TEXT = _option("--large-text", "TEXT", "Hover text of the large image.")
+LARGE_URL = _option("--large-url", "URL", "Link of the large image.")
+SMALL_TEXT = _option("--small-text", "TEXT", "Hover text of the small image.")
+SMALL_URL = _option("--small-url", "URL", "Link of the small image.")
+PARTY_SIZE = _option("--party-size", "N", "Current party size.")
+PARTY_MAX = _option("--party-max", "N", "Maximum party size.")
+TIMESTAMPS = _option("--timestamps", "MODE", f"Time shown: {words(TimestampMode)}.")
+START = _option("--start", "TIME", "Custom start, local time as 'YYYY-MM-DD HH:MM:SS'.")
+END = _option("--end", "TIME", "Custom end, written like --start.")
+BUTTON1_LABEL = _option("--button1-label", "TEXT", "Label of the first button.")
+BUTTON1_URL = _option("--button1-url", "URL", "Link of the first button.")
+BUTTON2_LABEL = _option("--button2-label", "TEXT", "Label of the second button.")
+BUTTON2_URL = _option("--button2-url", "URL", "Link of the second button.")

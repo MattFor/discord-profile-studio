@@ -5,12 +5,12 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner, Result
 
-from discord_profile_studio.cli import app
+from discord_profile_studio.cli import app, autostart as login
 from discord_profile_studio.cli.commands import config as config_cli, gui as gui_cli
 from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import AutostartError, ConfigError
 from discord_profile_studio.gui import app as gui_app
-from discord_profile_studio.system.autostart import linux
+from discord_profile_studio.system.autostart import factory, linux
 from discord_profile_studio.system.autostart.base import MODULE_COMMAND
 from discord_profile_studio.system.autostart.linux import LinuxAutostart
 from tests.conftest import FakeAutostart
@@ -33,6 +33,13 @@ def launches(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
     calls: list[dict[str, object]] = []
     monkeypatch.setattr(gui_cli, "_launch", lambda **options: calls.append(options))
     return calls
+
+
+@pytest.fixture
+def no_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(login, "backend", factory.backend)
+    monkeypatch.setattr(login, "supported", factory.supported)
+    monkeypatch.setattr(sys, "platform", "darwin")
 
 
 def dps(*args: str) -> Result:
@@ -156,6 +163,41 @@ def test_unsupported_platform_fails_cleanly(monkeypatch: pytest.MonkeyPatch, set
     assert not settings.exists()
 
 
+@pytest.mark.usefixtures("no_backend")
+@pytest.mark.parametrize(
+    "args", [("tray", "autostart", "--disable"), ("config", "set", "autostart", "false")]
+)
+def test_switching_off_without_a_backend_only_stores_the_setting(
+    settings: Path, args: tuple[str, ...]
+):
+    config.save(config.Settings(autostart=True))
+
+    result = dps(*args)
+
+    assert result.exit_code == 0, result.output
+    assert stored(settings) is False
+
+
+@pytest.mark.usefixtures("no_backend")
+@pytest.mark.parametrize(
+    "args", [("tray", "autostart", "--enable"), ("config", "set", "autostart", "true")]
+)
+def test_switching_on_without_a_backend_fails_clearly(settings: Path, args: tuple[str, ...]):
+    result = dps(*args)
+
+    assert result.exit_code == 1
+    assert "not supported on platform darwin" in result.output
+    assert not settings.exists()
+
+
+@pytest.mark.usefixtures("no_backend")
+def test_autostart_without_a_flag_and_without_a_backend_prints_disabled():
+    result = dps("tray", "autostart")
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout.strip() == "disabled"
+
+
 @pytest.mark.parametrize(("value", "active"), [("on", True), ("false", False)])
 def test_config_set_autostart_applies_the_login_entry(
     settings: Path, login_entry: FakeAutostart, value: str, *, active: bool
@@ -226,6 +268,23 @@ def test_tray_autostart_restores_the_login_entry_when_the_setting_cannot_be_save
     assert "Could not write the settings" in result.output
     assert not login_entry.active
     assert not settings.exists()
+
+
+@pytest.mark.parametrize(
+    "args", [("tray", "autostart", "--disable"), ("config", "set", "autostart", "off")]
+)
+def test_a_failed_save_puts_back_the_login_entry_that_was_there(
+    monkeypatch: pytest.MonkeyPatch, login_entry: FakeAutostart, args: tuple[str, ...]
+):
+    # An entry this command did not write, so a rewrite would set minimized
+    login_entry.active = True
+    monkeypatch.setattr(config, "save", failing_save)
+
+    result = dps(*args)
+
+    assert result.exit_code == 1
+    assert login_entry.active
+    assert login_entry.minimized is None
 
 
 def test_config_set_autostart_restores_the_login_entry_when_the_setting_cannot_be_saved(

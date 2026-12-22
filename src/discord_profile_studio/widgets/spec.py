@@ -204,3 +204,14 @@ def _word(kind: FieldType) -> str:
 def _fail(where: str, problem: str, value: object) -> NoReturn:
     msg = f"{where}: {problem}, got {reprlib.repr(value)}"
     raise WidgetError(msg)
+
+
+# The fields a widget holds stand in for its config until Discord is asked
+def layout(fields: list[WidgetField]) -> Spec:
+    return {field.name: field.kind for field in fields}
+
+
+# Digits only: the ID goes into Discord API paths, and every application ID is a snowflake.
+# isdigit() alone lets through digits like "²" that no snowflake has.
+def is_application_id(text: str) -> bool:
+    return text.isascii() and text.isdigit()

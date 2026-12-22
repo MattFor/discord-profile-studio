@@ -465,10 +465,17 @@ class FavouritesPanel(ttk.Frame):
         return "break"
 
     def _show_placeholder(self) -> None:
-        if self.query.get() or self.focus_get() is self.search:
+        if self.query.get() or self._searching():
             self.placeholder.place_forget()
         else:
             self.placeholder.place(x=7, rely=0.5, anchor="w")
+
+    def _searching(self) -> bool:
+        try:
+            return self.focus_get() is self.search
+        except KeyError:
+            # Python 3.12 cannot name a window Tcl made: an open dropdown, a Tk dialog
+            return False
 
     def _show_hint(self) -> None:
         if self.items and self.visible():

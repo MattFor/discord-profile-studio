@@ -3,6 +3,7 @@ from tkinter import font as tkfont, ttk
 from typing import Final
 
 from discord_profile_studio.core.logging import get
+from discord_profile_studio.gui.components.scrollable import ScrollableFrame
 
 # Every platform ships clam, and its elements take colours where the native ones ignore them
 BASE: Final[str] = "clam"
@@ -534,11 +535,19 @@ def _restyle(widget: tk.Misc, c: dict[str, str]) -> None:
         )
     elif isinstance(widget, tk.Tk | tk.Toplevel):
         widget.configure(background=c["background"])
+    elif isinstance(widget, ScrollableFrame):
+        # Not by <<ThemeChanged>>: Aqua sends no event to a frame on a hidden tab
+        widget.recolour()
     elif isinstance(widget, ttk.Combobox):
-        # Built on first use, its list is a plain Listbox
+        # Built on first use, its list is a plain Listbox; Aqua on Tk 9 uses a native menu
         popdown = widget.tk.call("ttk::combobox::PopdownWindow", widget)
+        listbox = f"{popdown}.f.l"
+
+        if not int(widget.tk.call("winfo", "exists", listbox)):
+            return
+
         widget.tk.call(
-            f"{popdown}.f.l",
+            listbox,
             "configure",
             "-background",
             c["field"],

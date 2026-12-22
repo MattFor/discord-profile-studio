@@ -1,4 +1,5 @@
 import json
+import threading
 import tkinter as tk
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -25,7 +26,14 @@ from discord_profile_studio.widgets.api import (
     push_all,
     token_account,
 )
-from discord_profile_studio.widgets.spec import Spec, fit, from_payload, problem, problems
+from discord_profile_studio.widgets.spec import (
+    fit,
+    from_payload,
+    is_application_id,
+    layout,
+    problem,
+    problems,
+)
 
 # Longer messages, e.g. a push refused for many values, end in "and N more"
 STATUS_LINES = 4
@@ -105,15 +113,6 @@ def _title(widget: Widget) -> str:
 
 def _sentence(text: str | None) -> str | None:
     return text[:1].upper() + text[1:] if text else None
-
-
-def _layout(fields: list[WidgetField]) -> Spec:
-    return {field.name: field.kind for field in fields}
-
-
-# isdigit() alone lets through digits like "²" that no snowflake has
-def _snowflake(text: str) -> bool:
-    return text.isascii() and text.isdigit()
 
 
 def _stored(store: TokenStore, application_id: str) -> Token | None:
@@ -247,20 +246,17 @@ class WidgetsSection(EditorSection):
         typed = self.application.variable.get()
         wanted = (typed if application_id is None else application_id).strip()
 
-        if not _snowflake(wanted):
+        if not is_application_id(wanted):
             self.status.set("Enter the numeric ID of the widget's application")
             return
 
-        store = self._store()
-
-        if store is None:
-            return
-
         target = self.state_store.current
-        self._run(
-            f"Fetching application {wanted}...",
-            lambda: _stored(store, wanted),
-            lambda token: self._fetch_with(store, wanted, token, target),
+        self._with_store(
+            lambda store: self._run(
+                f"Fetching application {wanted}...",
+                lambda: _stored(store, wanted),
+                lambda token: self._fetch_with(store, wanted, token, target),
+            )
         )
 
     def push(self) -> None:
@@ -275,17 +271,15 @@ class WidgetsSection(EditorSection):
 
         # Checked here first, so nothing reaches the token store or Discord while a value is wrong
         try:
-            check_ready((widget, _layout(widget.fields)) for widget in widgets)
+            check_ready((widget, layout(widget.fields)) for widget in widgets)
         except WidgetError as e:
             self._say(str(e))
             self._focus_problem(self.cards)
             return
 
-        store = self._store()
+        self._with_store(lambda store: self._push(store, widgets))
 
-        if store is None:
-            return
-
+    def _push(self, store: TokenStore, widgets: list[Widget]) -> None:
         def api_for(application_id: str) -> WidgetApi:
             token = _stored(store, application_id)
 
@@ -313,10 +307,12 @@ class WidgetsSection(EditorSection):
             return
 
         application_id = self.cards[index].widget.application_id
-        store = self._store()
-        token = None if store is None else self._ask_token(application_id)
+        self._with_store(lambda store: self._replace_token(store, application_id))
 
-        if store is None or token is None:
+    def _replace_token(self, store: TokenStore, application_id: str) -> None:
+        token = self._ask_token(application_id)
+
+        if token is None:
             return
 
         def work() -> str:
@@ -329,13 +325,11 @@ class WidgetsSection(EditorSection):
             store.set(token_account(application_id), token)
             return application.name
 
-        self._run(
-            f"Checking the bot token of application {application_id}...",
-            work,
-            lambda name: self.status.set(
-                f"Stored the bot token for {name} ({application_id}) in {store.name}"
-            ),
-        )
+        def stored(name: str) -> None:
+            self.status.set(f"Stored the bot token for {name} ({application_id}) in {store.name}")
+            self.tokens.changed()
+
+        self._run(f"Checking the bot token of application {application_id}...", work, stored)
 
     def forget_token(self, index: int) -> None:
         if self.busy:
@@ -352,14 +346,10 @@ class WidgetsSection(EditorSection):
                 parent=self,
             )
 
-        if not sure:
-            return
+        if sure:
+            self._with_store(lambda store: self._forget_token(store, widget, title))
 
-        store = self._store()
-
-        if store is None:
-            return
-
+    def _forget_token(self, store: TokenStore, widget: Widget, title: str) -> None:
         def work() -> bool:
             try:
                 store.delete(token_account(widget.application_id))
@@ -371,12 +361,16 @@ class WidgetsSection(EditorSection):
         self._run(
             f"Forgetting the bot token of {title}...",
             work,
-            lambda found: self.status.set(
-                f"Forgot the bot token of {title}"
-                if found
-                else f"No bot token is stored for {title}"
-            ),
+            lambda found: self._forgot(title, found=found),
         )
+
+    def _forgot(self, title: str, *, found: bool) -> None:
+        if not found:
+            self.status.set(f"No bot token is stored for {title}")
+            return
+
+        self.status.set(f"Forgot the bot token of {title}")
+        self.tokens.changed()
 
     # Offline: the fields come from the sample, Refresh or Push checks them against Discord
     def add_sample(self) -> None:
@@ -385,7 +379,7 @@ class WidgetsSection(EditorSection):
 
         application_id = self.application.variable.get().strip()
 
-        if not _snowflake(application_id):
+        if not is_application_id(application_id):
             self.status.set("Enter the numeric ID of the widget's application")
             return
 
@@ -409,17 +403,17 @@ class WidgetsSection(EditorSection):
         index = self._index(application_id)
 
         if index is None:
-            widget = Widget(application_id, "", fit(sample, _layout(sample)))
+            widget = Widget(application_id, "", fit(sample, layout(sample)))
         else:
             # Later entries win in fit, so the sample's values replace the stored ones
             current = self.cards[index].model()
-            fields = fit([*current.fields, *sample], _layout(current.fields))
+            fields = fit([*current.fields, *sample], layout(current.fields))
             widget = Widget(application_id, current.name, fields)
 
         self._place(index, widget)
         self.write()
         self.application.variable.set("")
-        missing = len(problems(widget.fields, _layout(widget.fields)))
+        missing = len(problems(widget.fields, layout(widget.fields)))
         verb = "Added" if index is None else "Updated"
         self.status.set(
             f"{verb} {_title(widget)} from {path.name}"
@@ -460,6 +454,8 @@ class WidgetsSection(EditorSection):
             self.status.set(problem)
             return
 
+        kept = threading.Event()
+
         def work() -> tuple[str, WidgetConfig]:
             api = WidgetApi(token)
             application = api.application()
@@ -470,8 +466,14 @@ class WidgetsSection(EditorSection):
 
             if stored is None:
                 store.set(token_account(application_id), token)
+                kept.set()
 
             return application.name, api.config(application_id)
+
+        # Kept even when Discord then fails to send the config
+        def settled() -> None:
+            if kept.is_set():
+                self.tokens.changed()
 
         def ask_again() -> None:
             self._fetch_with(
@@ -487,6 +489,7 @@ class WidgetsSection(EditorSection):
             work,
             lambda result: self._fetched(application_id, *result, target),
             None if stored is None else ask_again,
+            settled,
         )
 
     def _fetched(
@@ -660,13 +663,15 @@ class WidgetsSection(EditorSection):
 
         return False
 
-    # refused runs instead of showing the error when Discord does not accept the bot token
+    # refused runs instead of showing the error when Discord does not accept the bot token,
+    # settled runs first whatever the result
     def _run[T](
         self,
         message: str,
         work: Callable[[], T],
         done: Callable[[T], None],
         refused: Callable[[], None] | None = None,
+        settled: Callable[[], None] | None = None,
     ) -> None:
         self.busy = True
         self.status.set(message)
@@ -675,6 +680,9 @@ class WidgetsSection(EditorSection):
         def finish(result: T | Exception) -> None:
             self.busy = False
             self._controls()
+
+            if settled is not None:
+                settled()
 
             if refused is not None and isinstance(result, Exception) and _refused(result):
                 refused()
@@ -693,12 +701,19 @@ class WidgetsSection(EditorSection):
 
         self.status.set("\n".join(lines))
 
-    def _store(self) -> TokenStore | None:
-        try:
-            return self.tokens.store()
-        except StudioError as e:
-            self.status.set(_describe(e))
-            return None
+    # Busy while the store opens, then() gets it unlocked; nothing runs while it stays locked
+    def _with_store(self, then: Callable[[TokenStore], None]) -> None:
+        self.busy = True
+        self._controls()
+
+        def done(store: TokenStore | None) -> None:
+            self.busy = False
+            self._controls()
+
+            if store is not None:
+                then(store)
+
+        self.tokens.store(done)
 
     def _ask_token(self, application_id: str, problem: str = "") -> Token | None:
         prompt = f"Bot token of application {application_id}"

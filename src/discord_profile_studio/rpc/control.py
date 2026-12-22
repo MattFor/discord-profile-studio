@@ -20,6 +20,8 @@ type Message = dict[str, Any]
 
 # Seconds between accepts while the listener fails, so a broken one never spins
 RETRY = 0.05
+# Connections that wait while the runner answers one; macOS refuses any past it at once
+BACKLOG = 16
 
 
 def address() -> str:
@@ -219,7 +221,7 @@ def listen(handle: Callable[[Message], Message]) -> Server:
             ensure_private(Path(endpoint)).unlink(missing_ok=True)
 
         # Bind before writing the key so a failed bind never overwrites a live runner's key
-        listener = Listener(endpoint, authkey=key)
+        listener = Listener(endpoint, backlog=BACKLOG, authkey=key)
         write_private(key_path, key)
     except BaseException:
         if listener is not None:

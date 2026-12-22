@@ -281,6 +281,23 @@ def test_the_placeholder_hides_once_the_filter_has_text(panel: FavouritesPanel):
     assert not panel.placeholder.winfo_manager()
 
 
+def test_the_placeholder_shows_while_the_focus_is_in_a_window_tcl_made(
+    panel: FavouritesPanel, monkeypatch: pytest.MonkeyPatch
+):
+    panel.placeholder.place_forget()
+
+    # What Python 3.12 raises while an open ttk.Combobox dropdown has the focus
+    def unnamed() -> None:
+        name = "popdown"
+        raise KeyError(name)
+
+    monkeypatch.setattr(panel, "focus_get", unnamed)
+
+    panel.apply_filter()
+
+    assert panel.placeholder.winfo_manager() == "place"
+
+
 def test_unsaved_changes_mark_the_loaded_entry(panel: FavouritesPanel, state: AppState):
     panel.populate([state.current, GAMING])
 
@@ -324,13 +341,16 @@ def test_rebuilding_the_list_ends_a_hover_on_a_vanished_entry(
     assert panel.cursor is None
 
 
+# Both on the shown panel: Aqua sends no generated event to a widget that is not shown
 def test_hovering_an_entry_previews_it_until_the_pointer_leaves(
     root: tk.Tk,
-    panel: FavouritesPanel,
+    shown: FavouritesPanel,
     state: AppState,
     monkeypatch: pytest.MonkeyPatch,
 ):
+    panel = shown
     panel.populate([GAMING])
+    root.update()
     label = panel.items[0].name_label
 
     label.event_generate("<Enter>")
@@ -349,10 +369,12 @@ def test_hovering_an_entry_previews_it_until_the_pointer_leaves(
 
 def test_hovering_the_loaded_entry_previews_the_editor_copy(
     root: tk.Tk,
-    panel: FavouritesPanel,
+    shown: FavouritesPanel,
     state: AppState,
 ):
+    panel = shown
     panel.populate([state.current, GAMING])
+    root.update()
 
     panel.items[0].name_label.event_generate("<Enter>")
     root.update()

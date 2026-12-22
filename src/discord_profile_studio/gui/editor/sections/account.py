@@ -1,4 +1,5 @@
 import tkinter as tk
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from tkinter import font, messagebox, ttk
@@ -161,6 +162,8 @@ class AccountSection(EditorSection):
         self.tree.bind("<Configure>", lambda event: self.fit_columns(event.width - FRAME))
         self.tree.bind("<<TreeviewSelect>>", lambda _: self._update_buttons())
         self.bind("<Map>", lambda _: self._first_show())
+        unwatch = self.tokens.watch(self._tokens_changed)
+        self.bind("<Destroy>", lambda _: unwatch(), add="+")
         self._update_buttons()
 
     def _build_backend(self) -> None:
@@ -217,15 +220,27 @@ class AccountSection(EditorSection):
             self._shown = True
             self.after_idle(self.refresh)
 
+    # Another tab stored or removed a token; before the first show there is nothing to update
+    def _tokens_changed(self) -> None:
+        if self._shown:
+            self.refresh()
+
     def refresh(self, note: str = "") -> None:
         self._shown = True
         self._note = note or self._note
         self._show_setting()
+        self._generation += 1
+        generation = self._generation
+        self._busy("Reading the token store...")
+        self.tokens.opened(lambda result: self._opened(result, generation))
 
-        try:
-            opened = self.tokens.opened()
-        except StudioError as e:
-            self._failed(e)
+    def _opened(self, opened: TokenStore | Exception, generation: int) -> None:
+        # A newer refresh started while the store opened
+        if generation != self._generation:
+            return
+
+        if isinstance(opened, Exception):
+            self._failed(opened)
             return
 
         if isinstance(opened, EncryptedFileStore) and opened.locked and not opened.initialized:
@@ -234,8 +249,7 @@ class AccountSection(EditorSection):
             return
 
         # Kept by TokenAccess for the window; None only when the passphrase prompt was cancelled
-        store = self.tokens.store()
-        self._load(opened.name, store, locked=store is None)
+        self.tokens.store(lambda store: self._load(opened.name, store, locked=store is None))
 
     def _load(self, backend: str, store: TokenStore | None, *, locked: bool = False) -> None:
         self._generation += 1
@@ -360,8 +374,9 @@ class AccountSection(EditorSection):
         self.sign_out_button.state(["!disabled"] if row and not row.widget else ["disabled"])
         self.remove_button.state(["!disabled"] if row and row.widget else ["disabled"])
 
-    def _busy(self, message: str) -> None:
-        self.status.set(message)
+    def _busy(self, message: str = "") -> None:
+        if message:
+            self.status.set(message)
 
         for button in (
             self.refresh_button,
@@ -379,19 +394,30 @@ class AccountSection(EditorSection):
         self._update_buttons()
 
     def use_backend(self) -> None:
+        chosen = self.backend.get()
+
         # Same checks and message as `dps auth store NAME`
-        try:
-            name = canonical(self.backend.get())
-            settings = config.load()
+        def work() -> str:
+            name = canonical(chosen)
             open_store(name)
+            # Read after the store opens: a keyring prompt can take long enough for another save
+            settings = config.load()
             settings.token_backend = name
             config.save(settings)
-        except StudioError as e:
-            self.status.set(describe(e))
-            return
+            return name
 
-        self.tokens.forget()
-        self.refresh(note=f"The token backend is now {name}")
+        def finished(result: str | Exception) -> None:
+            self._idle()
+
+            if isinstance(result, Exception):
+                self.status.set(describe(result))
+                return
+
+            self.tokens.forget()
+            self.refresh(note=f"The token backend is now {result}")
+
+        self._busy("Opening the token store...")
+        run_in_background(self, work, finished)
 
     def _raise_dialog(self) -> bool:
         if self.dialog is not None and self.dialog.winfo_exists():
@@ -401,23 +427,24 @@ class AccountSection(EditorSection):
 
         return False
 
-    def _unlocked(self) -> TokenStore | None:
-        store = self.tokens.store()
+    # The buttons wait while the store opens, then then() gets it unlocked
+    def _unlocked(self, then: Callable[[TokenStore], None]) -> None:
+        def done(store: TokenStore | None) -> None:
+            self._idle()
 
-        if store is None:
-            self.status.set(LOCKED)
+            if store is None:
+                self.status.set(LOCKED)
+            else:
+                then(store)
 
-        return store
+        self._busy()
+        self.tokens.store(done)
 
     def sign_in(self) -> None:
-        if self._raise_dialog():
-            return
+        if not self._raise_dialog():
+            self._unlocked(self._sign_in)
 
-        store = self._unlocked()
-
-        if store is None:
-            return
-
+    def _sign_in(self, store: TokenStore) -> None:
         dialog = SignInDialog(self, store, self._done, self._client_id)
         dialog.build()
         dialog.show()
@@ -426,14 +453,10 @@ class AccountSection(EditorSection):
     def sign_out(self) -> None:
         row = self._selected()
 
-        if row is None or row.widget or self._raise_dialog():
-            return
+        if row is not None and not row.widget and not self._raise_dialog():
+            self._unlocked(partial(self._sign_out, row))
 
-        store = self._unlocked()
-
-        if store is None:
-            return
-
+    def _sign_out(self, row: Row, store: TokenStore) -> None:
         if row.token is not None and row.token.kind is TokenKind.OAUTH:
             dialog = SignOutDialog(self, store, row.account, self._done, self._client_id)
             dialog.build()
@@ -471,13 +494,10 @@ class AccountSection(EditorSection):
                 parent=self,
             )
 
-        if not sure:
-            return
-
-        store = self._unlocked()
-
-        if store is not None:
-            self._delete(store, row.account, f"Removed the bot token of {label}")
+        if sure:
+            self._unlocked(
+                lambda store: self._delete(store, row.account, f"Removed the bot token of {label}")
+            )
 
     def _names(self) -> dict[str, str]:
         return {widget.application_id: widget.name for widget in self.state_store.current.widgets}
