@@ -6,6 +6,8 @@ from typing import TypedDict, Unpack
 LABEL_WIDTH = 20
 # Pixels a note under the entry may never wrap narrower than
 NOTE_MIN_WRAP = 120
+# Pixels a label keeps around its text, wraplength does not count them
+LABEL_EDGES = 4
 # Characters two fields need to stand side by side, narrower than that they stack
 PAIR_WIDTH = 50
 PAIR_GAP = 14
@@ -73,7 +75,7 @@ class LabelledField(ttk.Frame):
             width=1,
         )
         self.columnconfigure(column, weight=1)
-        offset = 0 if self.stacked else wrap
+        offset = 0 if self.stacked else self.caption.winfo_reqwidth()
         self.bind("<Configure>", lambda event: self._wrap(event.width - offset))
 
     def mark(self, problem: str | None) -> None:
@@ -91,10 +93,11 @@ class LabelledField(ttk.Frame):
         return ttk.Entry(self, textvariable=self.variable, style=f"{self.prefix}TEntry")
 
     def _wrap(self, width: int) -> None:
-        self.note.configure(wraplength=max(width, NOTE_MIN_WRAP))
+        wrap = max(width - LABEL_EDGES, NOTE_MIN_WRAP)
+        self.note.configure(wraplength=wrap)
 
         if self.stacked:
-            self.caption.configure(wraplength=max(width, NOTE_MIN_WRAP))
+            self.caption.configure(wraplength=wrap)
 
 
 class LabelledEntry(LabelledField):

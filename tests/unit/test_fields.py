@@ -3,6 +3,7 @@ from tkinter import ttk
 
 import pytest
 
+from discord_profile_studio.gui import theme
 from discord_profile_studio.gui.components.scrollable import ScrollableFrame
 from discord_profile_studio.gui.editor.fields import (
     ButtonRow,
@@ -233,6 +234,27 @@ def test_a_long_caption_above_a_narrow_field_wraps(root: tk.Tk):
     root.update()
 
     assert long.caption.winfo_height() > short.caption.winfo_height()
+
+
+@pytest.mark.parametrize("stacked", [True, False])
+def test_a_note_wraps_as_soon_as_its_whole_text_no_longer_fits(root: tk.Tk, *, stacked: bool):
+    theme.apply(root, "dark")
+    root.deiconify()
+    field = LabelledEntry(root, "Start", stacked=stacked)
+    field.build()
+    field.pack(fill="x")
+    field.mark("Expected a time like 2026-01-31 18:30:00")
+    needed = ttk.Label(root, text=field.problem.get(), style="Error.TLabel").winfo_reqwidth()
+    beside = 0 if stacked else field.caption.winfo_reqwidth()
+    heights: list[int] = []
+
+    for spare in (0, -1):
+        root.geometry(f"{beside + needed + spare}x300")
+        root.update()
+        assert field.note.winfo_width() == needed + spare
+        heights.append(field.note.winfo_height())
+
+    assert heights[1] > heights[0]
 
 
 def test_two_fields_stand_side_by_side_and_stack_when_narrow(root: tk.Tk):

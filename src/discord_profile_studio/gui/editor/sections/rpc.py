@@ -10,9 +10,11 @@ from tkinter import ttk
 from discord_profile_studio.core.entry import parse_number, parse_time
 from discord_profile_studio.core.validation import MAX_BUTTONS, validate_presence
 from discord_profile_studio.gui.components.rail import Rail, RailItem
+from discord_profile_studio.gui.components.rail_form import RailForm
 from discord_profile_studio.gui.components.scrollable import ScrollableFrame
 from discord_profile_studio.gui.editor.asset_picker import AssetPicker
 from discord_profile_studio.gui.editor.fields import (
+    LABEL_EDGES,
     NOTE_MIN_WRAP,
     STACK_GAP,
     ButtonRow,
@@ -175,12 +177,10 @@ class RpcSection(EditorSection):
         self._presence: Presence = Presence()
         self._filling: bool = False
 
-        self.rail = Rail(self, self.open_page)
-        self.rail.build()
-        self.rail.pack(side="left", fill="y")
-        self.scroll = ScrollableFrame(self, surface="Panel")
-        self.scroll.build()
-        self.scroll.pack(side="left", fill="both", expand=True)
+        body = RailForm(self, self.open_page)
+        body.build()
+        body.pack(fill="both", expand=True)
+        self.rail, self.scroll = body.rail, body.scroll
         self.pages = {}
 
         self._build_application()
@@ -347,7 +347,7 @@ class RpcSection(EditorSection):
         note = ttk.Label(page, text=text, style=style, justify="left", width=1)
         note.bind(
             "<Configure>",
-            lambda event: note.configure(wraplength=max(event.width, NOTE_MIN_WRAP)),
+            lambda event: note.configure(wraplength=max(event.width - LABEL_EDGES, NOTE_MIN_WRAP)),
         )
         return note
 
