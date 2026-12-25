@@ -59,7 +59,6 @@ DARK: Final[dict[str, str]] = {
     "marker": "#ffffff",
     "hover": "#212329",
     "selected": "#2c2e35",
-    "selected_hover": "#33363e",
     "row_hover": "#212329",
     "row_selected": "#2c2e35",
     "row_selected_hover": "#33363e",
@@ -101,7 +100,6 @@ LIGHT: Final[dict[str, str]] = {
     "marker": "#1a1b1f",
     "hover": "#e2e5ea",
     "selected": "#d5d9e0",
-    "selected_hover": "#cbd0d9",
     "row_hover": "#d6dae2",
     "row_selected": "#cdd2db",
     "row_selected_hover": "#c6cbd5",
@@ -174,7 +172,7 @@ def apply(root: tk.Misc, name: str) -> str:
     style.theme_use(f"dps-{resolved}")
     _layouts(style)
     _fonts(root)
-    _styles(style, colours, tkfont.nametofont("TkDefaultFont", root=root).metrics("linespace"))
+    _styles(style, colours)
     _options(root, colours)
 
     for widget in (root, *_descendants(root)):
@@ -260,7 +258,7 @@ def _elements(root: tk.Misc, theme: str, c: dict[str, str]) -> dict[str, Any]:
         rest: Look,
         colours: tuple[str, str],
         ring: str,
-        surfaces: tuple[str, ...] = SURFACES,
+        surfaces: tuple[str, ...],
     ) -> None:
         hover, pressed = colours
         idle = c["button_disabled"]
@@ -279,25 +277,18 @@ def _elements(root: tk.Misc, theme: str, c: dict[str, str]) -> dict[str, Any]:
         )
 
     # Clam shades its separator from the colour, which turns a dark one into a bright line
-    for orient, size in (("Horizontal", (MIDDLE[0], 1)), ("Vertical", (1, MIDDLE[0]))):
-        add(f"{orient}.line", Image.new("RGB", size, c["border"]), [], 0, "nswe")
+    add("Horizontal.line", Image.new("RGB", (MIDDLE[0], 1), c["border"]), [], 0, "nswe")
 
     normal, accent, danger = c["button"], c["accent"], c["danger"]
     plain = (c["button_hover"], c["button_pressed"])
     alarm = (danger, c["danger_hover"])
-    button("Button.box", (normal, normal, 1), plain, c["text"])
+    button("Button.box", (normal, normal, 1), plain, c["text"], ("Background", "Panel"))
     button(
         "Accent.Button.box",
         (accent, accent, 1),
         (c["accent_hover"], c["accent_pressed"]),
         c["text"],
-    )
-    button(
-        "Danger.Button.box",
-        (danger, danger, 1),
-        (alarm[1], alarm[1]),
-        c["text"],
-        ("Background", "Sidebar"),
+        ("Background", "Panel"),
     )
     # Only an outline until the pointer reaches it, the form's main button stays the loudest
     button("Danger.Button.box", (c["panel"], danger, 1), alarm, c["text"], ("Panel",))
@@ -328,27 +319,22 @@ def _elements(root: tk.Misc, theme: str, c: dict[str, str]) -> dict[str, Any]:
         ("Background",),
         SMALL_RADIUS,
     )
-    for surface, rest, chosen, hover in (
-        ("Background", c["background"], c["selected"], c["hover"]),
-        ("Sidebar", c["sidebar"], c["row_selected"], c["row_hover"]),
-    ):
-        box(
-            "Tool.box",
-            (rest, rest, 1),
-            [
-                (("disabled",), (rest, rest, 1)),
-                (("selected", "focus"), (chosen, accent, 2)),
-                (("selected",), (chosen, chosen, 1)),
-                (("pressed",), (chosen, chosen, 1)),
-                (("active", "focus"), (hover, accent, 2)),
-                (("focus",), (rest, accent, 2)),
-                (("active",), (hover, hover, 1)),
-            ],
-            (surface,),
-            SMALL_RADIUS,
-        )
 
     rest, chosen, hover = c["sidebar"], c["row_selected"], c["row_hover"]
+    box(
+        "Tool.box",
+        (rest, rest, 1),
+        [
+            (("disabled",), (rest, rest, 1)),
+            (("pressed",), (chosen, chosen, 1)),
+            (("active", "focus"), (hover, accent, 2)),
+            (("focus",), (rest, accent, 2)),
+            (("active",), (hover, hover, 1)),
+        ],
+        ("Sidebar",),
+        SMALL_RADIUS,
+    )
+
     over = c["row_selected_hover"]
     box(
         "Favourite.box",
@@ -420,22 +406,26 @@ def _layouts(style: ttk.Style) -> None:
     for surface in SURFACES:
         prefix = "" if surface == "Background" else f"{surface}."
 
-        for kind in ("", "Accent.", "Danger."):
-            label = _node("Button.padding", _node("Button.label"))
-            style.layout(f"{prefix}{kind}TButton", _node(f"{surface}.{kind}Button.box", label))
-
         text = _node("Entry.padding", _node("Entry.textarea"))
         style.layout(f"{prefix}TEntry", _node(f"{surface}.Field.box", text))
 
-        arrow = ("Field.arrow", {"side": "right", "sticky": ""})
-        text = _node("Combobox.padding", _node("Combobox.textarea"))
-        style.layout(f"{prefix}TCombobox", _node(f"{surface}.Field.box", [arrow, *text]))
+    arrow = ("Field.arrow", {"side": "right", "sticky": ""})
+    text = _node("Combobox.padding", _node("Combobox.textarea"))
+    style.layout("TCombobox", _node("Background.Field.box", [arrow, *text]))
+    style.layout("Panel.TCombobox", _node("Panel.Field.box", [arrow, *text]))
 
+    label = _node("Button.padding", _node("Button.label"))
+    style.layout("TButton", _node("Background.Button.box", label))
+    style.layout("Accent.TButton", _node("Background.Accent.Button.box", label))
+
+    for kind in ("", "Accent.", "Danger."):
+        style.layout(f"Panel.{kind}TButton", _node(f"Panel.{kind}Button.box", label))
+
+    # Tk's own file dialog on X11 is built with menubuttons
     arrow = ("Button.arrow", {"side": "right", "sticky": ""})
     label = _node("Menubutton.padding", _node("Menubutton.label"))
     style.layout("TMenubutton", _node("Background.Button.box", [arrow, *label]))
     label = _node("Toolbutton.padding", _node("Toolbutton.label"))
-    style.layout("Toolbutton", _node("Background.Tool.box", label))
     style.layout("Sidebar.Toolbutton", _node("Sidebar.Tool.box", label))
     label = _node("Notebook.padding", _node("Notebook.label"))
     style.layout("TNotebook.Tab", _node("Background.Tab.box", label))
@@ -444,9 +434,7 @@ def _layouts(style: ttk.Style) -> None:
     label = _node("Checkbutton.label")
     style.layout("TCheckbutton", _node("Checkbutton.padding", [tick, *label]))
 
-    for orient in ("Horizontal", "Vertical"):
-        style.layout(f"{orient}.TSeparator", _node(f"{orient}.line"))
-
+    style.layout("Horizontal.TSeparator", _node("Horizontal.line"))
     style.layout("Favourite.TFrame", _node("Sidebar.Favourite.box"))
     # Covers a whole list row while its name is edited
     text = _node("Entry.padding", _node("Entry.textarea"))
@@ -462,10 +450,10 @@ def _node(name: str, children: list[Any] | None = None) -> list[Any]:
     return [(name, options)]
 
 
-def _styles(style: ttk.Style, c: dict[str, str], linespace: int) -> None:
+def _styles(style: ttk.Style, c: dict[str, str]) -> None:
     _base(style, c)
     _buttons(style, c)
-    _fields(style, c, linespace)
+    _fields(style, c)
     _containers(style, c)
     _favourites(style, c)
     _surfaces(style, c)
@@ -493,7 +481,6 @@ def _base(style: ttk.Style, c: dict[str, str]) -> None:
     style.configure("Muted.TLabel", foreground=c["muted"])
     style.configure("Error.TLabel", foreground=c["error"])
     style.configure("Heading.TLabel", foreground=c["heading"], font=HEADING_FONT)
-    style.configure("Small.TLabel", foreground=c["muted"], font=SMALL_FONT)
     style.configure("Tooltip.TLabel", background=c["tooltip"], foreground=c["tooltip_text"])
     style.configure("TSeparator", background=c["border"])
     style.configure("Tooltip.TFrame", background=c["tooltip"])
@@ -543,66 +530,40 @@ def _buttons(style: ttk.Style, c: dict[str, str]) -> None:
     _filled(style, "TButton", secondary, c["button_text"], c["disabled"])
     accent = (c["accent"], c["accent_hover"], c["accent_pressed"], idle)
     _filled(style, "Accent.TButton", accent, c["accent_text"], c["disabled"])
-    danger = (c["danger"], c["danger_hover"], c["danger_hover"], idle)
-    _filled(style, "Danger.TButton", danger, c["accent_text"], c["disabled"])
+    danger = (c["panel"], c["danger"], c["danger_hover"], idle)
+    _filled(style, "Panel.Danger.TButton", danger, c["error"], c["disabled"])
+    style.map(
+        "Panel.Danger.TButton",
+        foreground=[
+            ("disabled", c["disabled"]),
+            ("pressed", c["accent_text"]),
+            ("active", c["accent_text"]),
+        ],
+    )
     _filled(style, "TMenubutton", secondary, c["button_text"], c["disabled"])
     style.configure("TMenubutton", arrowcolor=c["button_text"], anchor="w", padding=(14, 9, 0, 9))
 
-    flat = [("disabled", c["background"]), ("pressed", c["selected"]), ("active", c["hover"])]
+    rest = c["sidebar"]
+    flat = [("disabled", rest), ("pressed", c["row_selected"]), ("active", c["row_hover"])]
     style.configure(
-        "Toolbutton",
-        background=c["background"],
+        "Sidebar.Toolbutton",
+        background=rest,
         foreground=c["text"],
-        bordercolor=c["background"],
-        lightcolor=c["background"],
-        darkcolor=c["background"],
-        focuscolor=c["accent"],
-        focusthickness=1,
-        relief="flat",
         padding=(10, 5),
         anchor="center",
     )
-    style.map(
-        "Toolbutton",
-        background=[("selected", c["selected"]), *flat],
-        lightcolor=[("selected", c["selected"]), *flat],
-        darkcolor=[("selected", c["selected"]), *flat],
-        bordercolor=[("selected", c["selected"]), *flat],
-        relief=[("pressed", "flat"), ("selected", "flat")],
-    )
+    style.map("Sidebar.Toolbutton", background=flat)
 
     style.configure(
         "TCheckbutton", background=c["background"], foreground=c["text"], padding=(2, 5)
     )
     style.map("TCheckbutton", background=[("active", c["background"])])
-    style.configure(
-        "TRadiobutton",
-        background=c["background"],
-        foreground=c["text"],
-        indicatorbackground=c["field"],
-        indicatorforeground=c["accent_text"],
-        upperbordercolor=c["border"],
-        lowerbordercolor=c["border"],
-        indicatormargin=(1, 1, 6, 1),
-        padding=2,
-    )
-    style.map(
-        "TRadiobutton",
-        background=[("active", c["background"])],
-        indicatorbackground=[
-            ("disabled", c["background"]),
-            ("selected", c["accent"]),
-            ("pressed", c["selected"]),
-        ],
-        upperbordercolor=[("focus", c["accent"]), ("selected", c["accent"])],
-        lowerbordercolor=[("focus", c["accent"]), ("selected", c["accent"])],
-    )
 
 
-def _fields(style: ttk.Style, c: dict[str, str], linespace: int) -> None:
+def _fields(style: ttk.Style, c: dict[str, str]) -> None:
     border = [("invalid", c["error"]), ("focus", c["accent"])]
 
-    for name in ("TEntry", "TCombobox", "TSpinbox"):
+    for name in ("TEntry", "TCombobox"):
         style.configure(
             name,
             fieldbackground=c["field"],
@@ -635,74 +596,14 @@ def _fields(style: ttk.Style, c: dict[str, str], linespace: int) -> None:
         selectbackground=[("readonly", c["field"])],
         selectforeground=[("readonly", c["text"])],
     )
-    style.configure("TSpinbox", arrowsize=10)
     style.configure("Rename.TEntry", padding=(14, 0))
     style.configure("ComboboxPopdownFrame", relief="solid", borderwidth=1, bordercolor=c["border"])
-
-    style.configure(
-        "Treeview",
-        background=c["field"],
-        fieldbackground=c["field"],
-        foreground=c["text"],
-        bordercolor=c["border"],
-        lightcolor=c["field"],
-        darkcolor=c["field"],
-        rowheight=linespace + 8,
-    )
-    style.map(
-        "Treeview",
-        background=[("disabled", c["background"]), ("selected", c["accent"])],
-        foreground=[("disabled", c["disabled"]), ("selected", c["accent_text"])],
-        bordercolor=[("focus", c["accent"])],
-    )
-    style.configure(
-        "Heading",
-        background=c["background"],
-        foreground=c["muted"],
-        bordercolor=c["border"],
-        lightcolor=c["background"],
-        darkcolor=c["background"],
-        relief="flat",
-        padding=(6, 3),
-        font=HEADING_FONT,
-    )
-    style.map("Heading", background=[("active", c["hover"])])
-
-    style.configure(
-        "TProgressbar",
-        background=c["accent"],
-        troughcolor=c["field"],
-        bordercolor=c["field"],
-        lightcolor=c["accent"],
-        darkcolor=c["accent"],
-    )
-    style.configure(
-        "TScale",
-        background=c["button"],
-        troughcolor=c["field"],
-        bordercolor=c["border"],
-        lightcolor=c["button"],
-        darkcolor=c["button"],
-    )
-    style.map("TScale", background=[("active", c["button_hover"])])
 
 
 def _containers(style: ttk.Style, c: dict[str, str]) -> None:
     style.configure("TFrame", background=c["background"])
     style.configure("TPanedwindow", background=c["background"])
     style.configure("Sash", sashthickness=6, gripcount=0, gripsize=0)
-    style.configure(
-        "TLabelframe",
-        background=c["background"],
-        bordercolor=c["border"],
-        lightcolor=c["background"],
-        darkcolor=c["background"],
-        relief="solid",
-        borderwidth=1,
-        labelmargins=(0, 0, 0, 4),
-        labeloutside=True,
-    )
-    style.configure("TLabelframe.Label", background=c["background"], foreground=c["muted"])
 
     style.configure(
         "TNotebook",
@@ -755,11 +656,13 @@ def _containers(style: ttk.Style, c: dict[str, str]) -> None:
         gripsize=0,
     )
     style.map("TScrollbar", background=thumb, lightcolor=thumb, darkcolor=thumb)
+
+    rail = c["rail"]
+    style.configure("Rail.Vertical.TScrollbar", troughcolor=rail, bordercolor=rail)
     # A scrollbar with nothing to scroll keeps its room but shows no thumb
     for prefix, flat in (
         ("", c["background"]),
         ("Panel.", c["panel"]),
-        ("Rail.", c["rail"]),
         ("Sidebar.", c["sidebar"]),
     ):
         style.configure(f"{prefix}Vertical.TScrollbar", troughcolor=flat, bordercolor=flat)
@@ -800,8 +703,8 @@ def _favourites(style: ttk.Style, c: dict[str, str]) -> None:
 def _surfaces(style: ttk.Style, c: dict[str, str]) -> None:
     for prefix, kinds in (
         ("Panel", ("TFrame", "TLabel", "Muted.TLabel", "Error.TLabel", "Title.TLabel")),
-        ("Rail", ("TFrame", "TLabel", "Muted.TLabel", "Error.TLabel")),
-        ("Sidebar", ("TFrame", "TLabel", "Muted.TLabel", "Heading.TLabel", "Toolbutton")),
+        ("Rail", ("TFrame",)),
+        ("Sidebar", ("TFrame", "Muted.TLabel", "Heading.TLabel")),
     ):
         for kind in kinds:
             style.configure(f"{prefix}.{kind}", background=c[prefix.lower()])
@@ -812,20 +715,6 @@ def _surfaces(style: ttk.Style, c: dict[str, str]) -> None:
     for kind in ("TEntry", "TCombobox"):
         style.configure(f"Panel.{kind}", padding=(12, 13))
 
-    style.configure("Panel.Danger.TButton", background=panel, foreground=c["error"])
-    style.map(
-        "Panel.Danger.TButton",
-        background=[
-            ("disabled", c["button_disabled"]),
-            ("pressed", c["danger_hover"]),
-            ("active", c["danger"]),
-        ],
-        foreground=[
-            ("disabled", c["disabled"]),
-            ("pressed", c["accent_text"]),
-            ("active", c["accent_text"]),
-        ],
-    )
     style.configure("Panel.TCheckbutton", background=panel)
     style.map("Panel.TCheckbutton", background=[("active", panel)])
 
@@ -848,8 +737,6 @@ def _options(root: tk.Misc, c: dict[str, str]) -> None:
         "*Canvas.background": c["background"],
         "*Label.background": c["background"],
         "*Label.foreground": c["text"],
-        "*Message.background": c["background"],
-        "*Message.foreground": c["text"],
         "*Button.background": c["button"],
         "*Button.foreground": c["button_text"],
         "*Button.activeBackground": c["button_hover"],

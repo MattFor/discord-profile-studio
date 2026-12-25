@@ -32,14 +32,18 @@ If no display is available, the command stops with the error `could not open the
 
 ## The three panes
 
-| Pane   | Content                                                                              |
-|--------|--------------------------------------------------------------------------------------|
-| Left   | The favourites list, with a filter box and the New button.                           |
-| Middle | The editor, with the tabs Presence, Widgets and Account. Save and Save as are below. |
-| Right  | The preview, with the Show presence and Stop buttons below.                          |
+| Pane   | Content                                                                               |
+|--------|---------------------------------------------------------------------------------------|
+| Left   | The favourites list, with a filter box and the New button.                            |
+| Middle | The editor, with the tabs Presence, Widgets and Account.                              |
+| Right  | The preview, with Push widgets below on the Widgets tab. On Account, the token store. |
 
-Drag the borders to resize the panes. The window remembers its size and pane widths. A status bar below shows the
-last message and the state of the presence. The View menu switches the theme between dark and light.
+Each tab has a rail of pages on its left side. Click a page to open it, or move with the Up and Down keys and press
+Enter or Space. A red ring marks a page with a problem.
+
+The bottom row shows the last message and the state of the presence, then the buttons Show presence, Stop, Save as
+and Save. Drag the borders to resize the panes. The window remembers its size and pane widths. The View menu switches
+the theme between dark and light. The preview cards follow it.
 
 ### Menus and keys
 
@@ -60,8 +64,8 @@ file.
 
 The list shows each favourite with its tags. The number of favourites shows in the header.
 
-- **Preview.** Rest the pointer on a favourite to see it in the preview. The delay is the `hover_preview_delay_ms`
-  setting.
+- **Preview.** Rest the pointer on a favourite to see it in the preview, except on the Account tab. The delay
+  is the `hover_preview_delay_ms` setting.
 - **Load.** Click a favourite, or select it and press Enter or Space. If the current favourite has unsaved changes,
   the window asks to save them first.
 - **Filter.** Type in the box. The list keeps the favourites whose name or tags hold every word you typed.
@@ -83,10 +87,11 @@ changes shows a `*` before its name in the title (a dot in the close button on m
 ## The Presence tab
 
 The tab edits the presence of the favourite. The preview shows it as a presence card with the large and small images.
-Each field is checked as you type, and a problem shows under the field. A field that does not parse keeps its saved
-value when you save.
+The rail has six pages and shows a summary of each one. Each field is checked as you type. A problem shows under the
+field, and the rail counts the fields to fix on each page. A field that does not parse keeps its saved value when you
+save.
 
-| Group       | Field                        | Check                                                                                                        |
+| Page        | Field                        | Check                                                                                                        |
 |-------------|------------------------------|--------------------------------------------------------------------------------------------------------------|
 | Application | Client ID                    | 17 to 20 digits. Required to show the presence.                                                              |
 |             | Name                         | 2 to 128 characters, or empty.                                                                               |
@@ -143,17 +148,22 @@ Push widgets sends nothing while a value is missing or wrong.
 
 ## The Account tab
 
-The tab lists the stored tokens: account, kind, scopes, expiry and a masked access token. A bot token added or
-removed in the Widgets tab shows here at once.
+The rail lists the stored tokens in two groups, Accounts and Widget bots. The page of a token shows its kind,
+application, scopes, expiry and a masked access token. A bot token added or removed in the Widgets tab shows here at
+once.
 
-- **Token backend.** Choose the OS keyring, the encrypted file or auto, then choose Use. The status line shows where
-  the encrypted store lives.
-- **Sign in.** Enter an account name, the client ID and secret of an OAuth2 application, the redirect URI and the
-  scopes. Open the sign-in page in the browser, then paste the redirect URL or its code and choose Sign in.
-- **Sign out.** Removes the token of the selected sign-in account. For an OAuth2 token you can also revoke it at
-  Discord, which needs the client ID and secret.
-- **Remove token.** Removes the bot token of the selected widget. Adding or pushing that widget asks for it again.
-- **Refresh.** Reads the list again. If the encrypted file is locked, the button reads Unlock and asks for the
+- **Sign in.** Choose Sign in in the rail. Enter an account name, the client ID and secret of an OAuth2 application,
+  the redirect URI and the scopes. Open the sign-in page in the browser, then paste the redirect URL or its code and
+  choose Sign in.
+- **Sign out.** Removes the token of the open account. For an OAuth2 token you can also revoke it at Discord, which
+  needs the client ID and secret.
+- **Remove token.** Removes the bot token of the open widget. Adding or pushing that widget asks for it again.
+
+The token store column on the right replaces the preview:
+
+- **Backend.** Choose the OS keyring, the encrypted file or auto, then choose Use. The text below shows the backend in
+  use, the available ones and where the encrypted store lives.
+- **Refresh.** Reads the tokens again. If the encrypted file is locked, the button reads Unlock and asks for the
   passphrase.
 
 The store opens in the background, so a slow or locked keyring does not freeze the window.

@@ -10,7 +10,7 @@ pytestmark = pytest.mark.gui
 TEXT_ON = [
     *((text, on) for text in ("text", "muted", "error") for on in ("background", "panel", "rail")),
     *((text, on) for text in ("text", "muted", "heading") for on in ("sidebar", "field")),
-    *((text, on) for text in ("text", "muted") for on in ("hover", "selected", "selected_hover")),
+    *((text, on) for text in ("text", "muted") for on in ("hover", "selected")),
     *(
         (text, on)
         for text in ("text", "muted", "heading")
@@ -42,12 +42,17 @@ PANEL_STYLES = [
     "Title.TLabel",
     "TCheckbutton",
 ]
-SHAPED = {
+SHAPED: dict[str, type[ttk.Entry | ttk.Button]] = {
     "TEntry": ttk.Entry,
+    "Panel.TEntry": ttk.Entry,
+    "Sidebar.TEntry": ttk.Entry,
     "TCombobox": ttk.Combobox,
+    "Panel.TCombobox": ttk.Combobox,
     "TButton": ttk.Button,
     "Accent.TButton": ttk.Button,
-    "Danger.TButton": ttk.Button,
+    "Panel.TButton": ttk.Button,
+    "Panel.Accent.TButton": ttk.Button,
+    "Panel.Danger.TButton": ttk.Button,
 }
 
 
@@ -102,7 +107,7 @@ def test_apply_uses_the_palette_on_clam(root: tk.Tk, name: str):
     assert style.lookup("TEntry", "fieldbackground") == colours["field"]
     assert style.lookup("Muted.TLabel", "foreground") == colours["muted"]
     assert style.lookup("Error.TLabel", "foreground") == colours["error"]
-    assert style.lookup("Danger.TButton", "background") == colours["danger"]
+    assert style.lookup("Panel.Danger.TButton", "foreground") == colours["error"]
     assert style.lookup("Accent.TButton", "background") == colours["accent"]
     assert str(style.lookup("Heading.TLabel", "font")) == theme.HEADING_FONT
 
@@ -198,29 +203,25 @@ def test_styles_named_after_a_surface_use_its_colour(root: tk.Tk, name: str):
     for kind in PANEL_STYLES:
         assert style.lookup(f"Panel.{kind}", "background") == colours["panel"]
 
-    for kind in ("TFrame", "TLabel", "Muted.TLabel", "Heading.TLabel", "Toolbutton"):
+    for kind in ("TFrame", "Muted.TLabel", "Heading.TLabel", "Toolbutton"):
         assert style.lookup(f"Sidebar.{kind}", "background") == colours["sidebar"]
 
-    for kind in PANEL_STYLES[:4]:
-        assert style.lookup(f"Rail.{kind}", "background") == colours["rail"]
-
+    assert style.lookup("Rail.TFrame", "background") == colours["rail"]
     assert style.lookup("Panel.Muted.TLabel", "foreground") == colours["muted"]
-    assert style.lookup("Rail.Error.TLabel", "foreground") == colours["error"]
     assert str(style.lookup("Panel.Title.TLabel", "font")) == theme.TITLE_FONT
 
 
-@pytest.mark.parametrize("kind", SHAPED)
-def test_controls_are_drawn_on_the_surface_they_are_named_after(root: tk.Tk, kind: str):
+@pytest.mark.parametrize("name", SHAPED)
+def test_controls_are_drawn_on_the_surface_they_are_named_after(root: tk.Tk, name: str):
     theme.apply(root, "dark")
     style = ttk.Style(root)
+    first = name.partition(".")[0]
+    surface = first if first in theme.SURFACES else "Background"
 
-    for prefix, surface in (("", "Background."), ("Panel.", "Panel."), ("Sidebar.", "Sidebar.")):
-        shape = style.layout(f"{prefix}{kind}")[0][0]
-        assert shape.startswith(surface)
-        assert shape in style.element_names()
-
-    for name in (kind, f"Panel.{kind}", f"Sidebar.{kind}"):
-        assert SHAPED[kind](root, style=name).winfo_reqheight() >= 2 * theme.RADIUS
+    shape = style.layout(name)[0][0]
+    assert shape.startswith(f"{surface}.")
+    assert shape in style.element_names()
+    assert SHAPED[name](root, style=name).winfo_reqheight() >= 2 * theme.RADIUS
 
 
 @pytest.mark.parametrize(
