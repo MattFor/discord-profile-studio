@@ -98,6 +98,9 @@ class WidgetCard:
     def clear(self) -> None:
         self.renderer.clear()
 
+    def outline(self, *, shown: bool) -> None:
+        self.renderer.outline(shown=shown)
+
     # A value as Discord would show it, then the editor's words for what is wrong with it
     def _value(self, field: WidgetField, left: int, top: int, width: int) -> int:
         paint = self.renderer

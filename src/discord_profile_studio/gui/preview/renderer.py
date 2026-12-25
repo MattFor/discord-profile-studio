@@ -25,6 +25,8 @@ LIGHT = {
 # Only light cards have an edge, white alone is too close to the light window
 LIGHT_EDGE = "#CDD1D8"
 EDGED = "card-edge"
+# Of the accent edge around the card open in the editor
+OUTLINE = 2
 
 ELLIPSIS = "…"
 # Fitted texts remembered per renderer, so a redraw per typed key only measures what changed
@@ -46,6 +48,7 @@ class Renderer:
     def __init__(self, canvas: tk.Canvas, tag: str) -> None:
         self.canvas: tk.Canvas = canvas
         self.tag: str = tag
+        self.outlined: bool = False
         self.memo: dict[tuple[str, str, int, int], list[str]] = {}
 
         # A canvas that is not on screen can miss the theme event, so it catches up once shown
@@ -102,9 +105,14 @@ class Renderer:
     def card(self, area: Box, radius: int) -> int:
         item = self.box(area, CARD, radius)
         self.canvas.addtag_withtag(EDGED, item)
-        self.canvas.itemconfigure(item, outline=self._edge())
+        self._draw_edge()
 
         return item
+
+    # Kept across clear(), so a redraw draws the same edge
+    def outline(self, *, shown: bool) -> None:
+        self.outlined = shown
+        self._draw_edge()
 
     # A smoothed polygon with doubled corner points is a rounded rectangle
     def reshape(self, item: int, area: Box, radius: int = 0) -> None:
@@ -136,13 +144,23 @@ class Renderer:
         return theme.current(self.canvas) == "light"
 
     def _edge(self) -> str:
+        if self.outlined:
+            return theme.palette(theme.current(self.canvas))["accent"]
+
         return LIGHT_EDGE if self._light() else ""
+
+    def _draw_edge(self) -> None:
+        self.canvas.itemconfigure(
+            f"{self.tag}&&{EDGED}",
+            outline=self._edge(),
+            width=OUTLINE if self.outlined else 1,
+        )
 
     def _recolour(self, _: "tk.Event[tk.Misc]") -> None:
         for fill in LIGHT:
             self.canvas.itemconfigure(f"{self.tag}&&{fill}", fill=self.colour(fill))
 
-        self.canvas.itemconfigure(f"{self.tag}&&{EDGED}", outline=self._edge())
+        self._draw_edge()
 
     def _font(self, name: str) -> tkfont.Font:
         return tkfont.nametofont(name, root=self.canvas)

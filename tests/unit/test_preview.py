@@ -658,6 +658,173 @@ def test_an_ordinary_redraw_keeps_the_place_scrolled_to(
     assert panel.canvas.canvasy(0) == place
 
 
+@pytest.fixture
+def long_panel(root: tk.Tk, panel: PreviewPanel, state: AppState) -> PreviewPanel:
+    theme.apply(root, "dark")
+    panel.pack(fill="both", expand=True)
+    root.geometry("360x300")
+    root.deiconify()
+    state.current.widgets = [Widget("1", f"App {i}", STATS.fields) for i in range(8)]
+    state.notify()
+    root.update()
+    panel.show(Section.WIDGETS)
+    return panel
+
+
+def outlined(panel: PreviewPanel) -> list[int]:
+    accent = theme.palette(theme.current(panel))["accent"]
+    return [
+        index
+        for index, card in enumerate(panel.cards)
+        for item in items_of(panel.canvas, "polygon", card.tag)
+        if option(panel.canvas, item, "outline") == accent
+    ]
+
+
+def in_view(panel: PreviewPanel, index: int) -> bool:
+    _, top, _, bottom = panel.canvas.bbox(panel.cards[index].tag)
+    start = panel.canvas.canvasy(0)
+    return start <= top and bottom <= start + panel.canvas.winfo_height()
+
+
+@pytest.mark.parametrize("index", [0, 4, 7])
+@pytest.mark.parametrize("start", [0, 1])
+def test_a_selected_widget_is_outlined_and_scrolled_into_view(
+    long_panel: PreviewPanel, index: int, start: int
+):
+    long_panel.canvas.yview_moveto(start)
+
+    long_panel.select_widget(index)
+
+    assert outlined(long_panel) == [index]
+    assert in_view(long_panel, index)
+
+
+def test_selecting_a_widget_already_in_view_does_not_scroll(long_panel: PreviewPanel):
+    long_panel.select_widget(4)
+    place = long_panel.canvas.canvasy(0)
+
+    long_panel.select_widget(4)
+
+    assert long_panel.canvas.canvasy(0) == place
+
+
+def test_a_selected_card_taller_than_the_view_shows_its_top(
+    long_panel: PreviewPanel, state: AppState
+):
+    state.current.widgets[4] = Widget("1", "Tall", STATS.fields * 4)
+    state.notify()
+
+    long_panel.select_widget(4)
+
+    top = long_panel.canvas.bbox(long_panel.cards[4].tag)[1] - long_panel.canvas.canvasy(0)
+    assert 0 <= top <= MARGIN + SCROLL_STEP / 2
+
+
+def test_typing_keeps_the_outline_and_the_place_scrolled_to(
+    long_panel: PreviewPanel, state: AppState
+):
+    long_panel.select_widget(7)
+    long_panel.canvas.yview_moveto(0)
+    place = long_panel.canvas.canvasy(0)
+
+    for value in ["1", "12", "lots"]:
+        state.current.widgets[7] = one(FieldType.NUMBER, value)
+        state.notify()
+
+        assert outlined(long_panel) == [7]
+        assert long_panel.canvas.canvasy(0) == place
+
+
+def test_selecting_nothing_removes_the_outline_without_scrolling(long_panel: PreviewPanel):
+    long_panel.select_widget(7)
+    place = long_panel.canvas.canvasy(0)
+
+    long_panel.select_widget(None)
+
+    assert outlined(long_panel) == []
+    assert long_panel.canvas.canvasy(0) == place
+
+
+@pytest.mark.parametrize("index", [-1, 8])
+def test_an_index_without_a_card_outlines_nothing(long_panel: PreviewPanel, index: int):
+    place = long_panel.canvas.canvasy(0)
+
+    long_panel.select_widget(index)
+
+    assert outlined(long_panel) == []
+    assert long_panel.canvas.canvasy(0) == place
+
+
+def test_a_widget_selected_before_it_is_drawn_is_shown_once_drawn(
+    long_panel: PreviewPanel, state: AppState
+):
+    long_panel.select_widget(8)
+    state.current.widgets.append(STATS)
+
+    state.notify()
+
+    assert outlined(long_panel) == [8]
+    assert in_view(long_panel, 8)
+
+
+def test_removing_the_selected_last_widget_outlines_no_other(
+    long_panel: PreviewPanel, state: AppState
+):
+    long_panel.select_widget(7)
+    state.current.widgets.pop()
+
+    state.notify()
+
+    assert outlined(long_panel) == []
+
+
+def test_a_hovered_favourite_has_no_outline_until_the_hover_ends(
+    long_panel: PreviewPanel, state: AppState
+):
+    long_panel.select_widget(1)
+    state.set_hovered(Favourite(widgets=[STATS] * 8))
+    hovered = outlined(long_panel)
+    long_panel.select_widget(7)
+    hovered += outlined(long_panel)
+
+    state.set_hovered(None)
+
+    assert hovered == []
+    assert outlined(long_panel) == [7]
+    assert in_view(long_panel, 7)
+
+
+def test_a_selection_scrolls_only_once_the_widgets_tab_is_open(long_panel: PreviewPanel):
+    long_panel.show(Section.RPC)
+
+    long_panel.select_widget(7)
+    place = long_panel.canvas.canvasy(0)
+    long_panel.show(Section.WIDGETS)
+
+    assert place == 0
+    assert in_view(long_panel, 7)
+
+
+def test_the_outline_survives_a_theme_switch(root: tk.Tk, long_panel: PreviewPanel):
+    long_panel.select_widget(4)
+    place = long_panel.canvas.canvasy(0)
+
+    for name in ("light", "dark"):
+        theme.apply(root, name)
+        root.update()
+
+        assert outlined(long_panel) == [4]
+        assert long_panel.canvas.canvasy(0) == place
+
+    long_panel.select_widget(None)
+    theme.apply(root, "light")
+    root.update()
+
+    assert (LIGHT[CARD], LIGHT_EDGE) in looks(long_panel.canvas)
+    assert outlined(long_panel) == []
+
+
 def test_cards_stay_centred_when_the_pane_is_wider(root: tk.Tk, panel: PreviewPanel):
     panel.pack(fill="both", expand=True)
     root.geometry("700x400")
