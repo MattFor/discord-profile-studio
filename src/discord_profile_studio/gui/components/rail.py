@@ -246,11 +246,11 @@ class Rail(ttk.Frame):
         elif active:
             glyph = c["accent_text"]
         else:
-            glyph = c["add"] if item.add else c["icon_text"]
+            glyph = c["icon_text"]
 
         centre = BADGE_LEFT + BADGE // 2
         icon = icons.PLUS if item.add else item.icon
-        badge = self._badge(icon, glyph, active=active, add=item.add, problem=item.problem)
+        badge = self._badge(icon, glyph, active=active, problem=item.problem)
         self.canvas.create_image(centre, middle, image=badge, tags=tag)
 
         if not icon:
@@ -288,14 +288,12 @@ class Rail(ttk.Frame):
         for corner in CORNERS:
             self.canvas.tag_raise(corner)
 
-    def _badge(
-        self, icon: str, glyph: str, *, active: bool, add: bool, problem: bool
-    ) -> ImageTk.PhotoImage:
+    def _badge(self, icon: str, glyph: str, *, active: bool, problem: bool) -> ImageTk.PhotoImage:
         def draw() -> Image.Image:
             c = self.colours
             side = BADGE + 2 * RING
             radius = BADGE_RADIUS if active else BADGE // 2
-            fill = c["add_active" if add else "accent"] if active else c["icon"]
+            fill = c["accent"] if active else c["icon"]
             image = Image.new("RGBA", (side, side), (0, 0, 0, 0))
 
             if problem:
@@ -309,7 +307,7 @@ class Rail(ttk.Frame):
 
             return image
 
-        return self._photo(("badge", icon, glyph, active, add, problem), draw)
+        return self._photo(("badge", icon, glyph, active, problem), draw)
 
     def _marker(self, height: int) -> ImageTk.PhotoImage:
         colour = self.colours["marker"]

@@ -25,9 +25,8 @@ TEXT_ON = [
 ]
 SHAPES_ON = [
     ("icon_text", "icon"),
-    ("add", "icon"),
+    ("online", "background"),
     ("accent_text", "accent"),
-    ("accent_text", "add_active"),
     ("marker", "rail"),
     ("problem", "rail"),
     ("accent", "rail"),
