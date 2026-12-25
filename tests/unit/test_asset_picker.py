@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterator
 
 import pytest
 
+from discord_profile_studio.gui import theme
 from discord_profile_studio.gui.editor import asset_picker
 from discord_profile_studio.gui.editor.asset_picker import CHANGED, EMPTY, LOADING, AssetPicker
 from discord_profile_studio.models.presence import Asset
@@ -192,7 +193,7 @@ def test_a_failed_load_is_shown_and_keeps_the_typed_key(
     browse(root, picker)
 
     assert picker.notice.get() == shown
-    assert picker.notice_label.cget("style") == "Error.TLabel"
+    assert picker.notice_label.cget("style") == "Panel.Error.TLabel"
     assert picker.notice_label.winfo_manager() == "grid"
     assert picker.value().key == "typed"
     assert picker.load_button.instate(["!disabled"])
@@ -330,3 +331,35 @@ def test_a_long_notice_wraps_under_the_entry(
     assert notice.winfo_rooty() >= entry.winfo_rooty() + entry.winfo_height()
     assert notice.winfo_height() > 2 * entry.winfo_height()
     assert notice.winfo_rootx() + notice.winfo_width() <= root.winfo_rootx() + root.winfo_width()
+
+
+def test_short_captions_keep_the_full_field_names(picker: AssetPicker):
+    fields = (picker.key, picker.text, picker.url)
+
+    assert [field.caption.cget("text") for field in fields] == [
+        "Large image",
+        "Text on hover",
+        "Link",
+    ]
+    assert [field.label for field in fields] == [
+        "Large image",
+        "Large image text",
+        "Large image link",
+    ]
+
+
+def test_the_button_stays_level_with_the_entry_when_a_problem_shows(
+    root: tk.Tk, picker: AssetPicker
+):
+    theme.apply(root, "dark")
+    root.deiconify()
+    root.geometry("420x400")
+    picker.key.mark("this image name is too long " * 6)
+    root.update()
+
+    button, entry, note = picker.load_button, picker.key.entry, picker.key.note
+
+    assert button.winfo_rooty() == entry.winfo_rooty()
+    assert button.winfo_height() == entry.winfo_height()
+    assert note.winfo_width() == picker.key.winfo_width()
+    assert note.winfo_height() > entry.winfo_height()

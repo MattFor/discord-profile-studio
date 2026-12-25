@@ -1,14 +1,15 @@
 import tkinter as tk
 from collections.abc import Callable
-from tkinter import font as tkfont, ttk
+from tkinter import ttk
 
 from discord_profile_studio.core.validation import validate_client_id
 from discord_profile_studio.gui.components.background import run_in_background
 from discord_profile_studio.gui.editor.fields import (
-    LABEL_WIDTH,
     NOTE_MIN_WRAP,
+    STACK_GAP,
     LabelledCombo,
     LabelledEntry,
+    side_by_side,
 )
 from discord_profile_studio.gui.errors import unexpected
 from discord_profile_studio.models.presence import Asset
@@ -31,14 +32,29 @@ class AssetPicker(ttk.Frame):
 
     # client_id is read on each use, it changes while the user types
     def __init__(self, master: tk.Misc, label: str, client_id: Callable[[], str]) -> None:
-        super().__init__(master)
+        super().__init__(master, style="Panel.TFrame")
         self.label = label
         self.client_id = client_id
         # Set by the window, called after image names were loaded
         self.on_listed: Callable[[], None] = lambda: None
-        self.key = LabelledCombo(self, label, editable=True)
-        self.text = LabelledEntry(self, f"{label} text", limit=None)
-        self.url = LabelledEntry(self, f"{label} link", limit=None)
+        self.key = LabelledCombo(self, label, editable=True, stacked=True, surface="Panel")
+        self.pair = ttk.Frame(self, style="Panel.TFrame")
+        self.text = LabelledEntry(
+            self.pair,
+            f"{label} text",
+            limit=None,
+            stacked=True,
+            surface="Panel",
+            caption="Text on hover",
+        )
+        self.url = LabelledEntry(
+            self.pair,
+            f"{label} link",
+            limit=None,
+            stacked=True,
+            surface="Panel",
+            caption="Link",
+        )
         # How loading the names went, apart from the marks on the fields
         self.notice = tk.StringVar()
         self._generation: int = 0
@@ -46,20 +62,25 @@ class AssetPicker(ttk.Frame):
     def build(self) -> None:
         self.columnconfigure(0, weight=1)
         self.key.build()
-        self.key.grid(row=0, column=0, sticky="new")
-        self.load_button = ttk.Button(self, text="Load names", command=self.browse)
-        self.load_button.grid(row=0, column=1, sticky="ne", padx=(8, 0))
+        self.key.grid(row=0, column=0, sticky="ew")
+        # Inside the field, so it stays level with the entry when a problem shows below
+        self.load_button = ttk.Button(
+            self.key, text="Load names", style="Panel.TButton", command=self.browse
+        )
+        self.load_button.grid(row=1, column=1, sticky="ns", padx=(8, 0))
+        # The problem wraps at the width of the whole field, mark() keeps the span
+        self.key.note.grid(columnspan=2)
+        self.key.note.grid_remove()
 
-        indent = tkfont.nametofont("TkDefaultFont", root=self).measure("0") * LABEL_WIDTH
         self.notice_label = ttk.Label(self, textvariable=self.notice, justify="left", width=1)
-        self.notice_label.grid(row=1, column=0, columnspan=2, sticky="ew", padx=(indent, 0))
+        self.notice_label.grid(row=1, column=0, sticky="ew")
         self.notice_label.grid_remove()
-        self.bind("<Configure>", lambda event: self._wrap(event.width - indent))
+        self.bind("<Configure>", lambda event: self._wrap(event.width))
 
         self.text.build()
-        self.text.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(4, 0))
         self.url.build()
-        self.url.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+        self.pair.grid(row=2, column=0, sticky="ew", pady=(STACK_GAP, 0))
+        side_by_side(self.pair, self.text, self.url)
 
     def load(self, asset: Asset) -> None:
         self.reset()
@@ -126,7 +147,7 @@ class AssetPicker(ttk.Frame):
 
     def _notify(self, text: str, *, error: bool = False) -> None:
         self.notice.set(text)
-        self.notice_label.configure(style="Error.TLabel" if error else "Muted.TLabel")
+        self.notice_label.configure(style="Panel.Error.TLabel" if error else "Panel.Muted.TLabel")
 
         if text:
             self.notice_label.grid()
