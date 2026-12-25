@@ -16,6 +16,9 @@ from discord_profile_studio.models.favourite import Favourite
 
 WIDTH = 200
 PADDING = 8
+EDGE = (8, 12, 4, 8)
+ROW_GAP = 2
+BAR_GAP = 4
 PAGE = 10
 EMPTY = "No favourites yet. Save one, or import CustomRP presets from the File menu."
 NO_MATCH = "No favourite matches {query!r}"
@@ -55,7 +58,7 @@ class FavouritesPanel(ttk.Frame):
     hover: HoverPreview
 
     def __init__(self, master: tk.Misc, state: AppState, actions: FavouriteActions) -> None:
-        super().__init__(master)
+        super().__init__(master, style="Sidebar.TFrame", padding=EDGE)
         self.state_store = state
         self.actions: FavouriteActions = actions
         self.items: list[FavouriteItem] = []
@@ -77,13 +80,14 @@ class FavouritesPanel(ttk.Frame):
 
         self.hover = HoverPreview(self, self.state_store, delay_ms)
 
-        self.header = ttk.Frame(self)
+        self.header = ttk.Frame(self, style="Sidebar.TFrame")
         self.header.pack(fill="x", pady=(0, 6))
-        ttk.Label(self.header, text="Favourites", style="Heading.TLabel").pack(side="left")
-        self.count = ttk.Label(self.header, style="Muted.TLabel")
+        title = ttk.Label(self.header, text="Favourites", style="Sidebar.Heading.TLabel")
+        title.pack(side="left", padx=(PADDING, 0))
+        self.count = ttk.Label(self.header, style="Sidebar.Muted.TLabel")
         self.count.pack(side="left", padx=(8, 0))
 
-        self.search = ttk.Entry(self, textvariable=self.query)
+        self.search = ttk.Entry(self, textvariable=self.query, style="Sidebar.TEntry")
         self.search.pack(fill="x", pady=(0, 6))
         self.placeholder = ttk.Label(self.search, text=PLACEHOLDER, style="Placeholder.TLabel")
         self.placeholder.bind("<Button-1>", lambda _: self.search.focus_set())
@@ -96,11 +100,11 @@ class FavouritesPanel(ttk.Frame):
         self.search.bind("<Escape>", lambda _: self.query.set(""))
         bind_select_all(self.search)
 
-        self.scroll = ScrollableFrame(self)
+        self.scroll = ScrollableFrame(self, surface="Sidebar")
         self.scroll.build()
         self.scroll.canvas.configure(width=WIDTH, takefocus=1)
         self.scroll.pack(fill="both", expand=True)
-        self.hint = ttk.Label(self.scroll.inner, style="Muted.TLabel", justify="left")
+        self.hint = ttk.Label(self.scroll.inner, style="Sidebar.Muted.TLabel", justify="left")
         self.scroll.canvas.bind("<Configure>", lambda e: self._wrap_hint(e.width), add="+")
 
         self._build_menu()
@@ -162,8 +166,8 @@ class FavouritesPanel(ttk.Frame):
 
         shown = [item for item in self.items if matches(item.favourite, query)]
 
-        for item in shown:
-            item.pack(fill="x")
+        for index, item in enumerate(shown):
+            item.pack(fill="x", padx=(0, BAR_GAP), pady=(ROW_GAP if index else 0, 0))
 
         if self.cursor is not None and self.cursor not in shown:
             self.set_cursor(None)
@@ -232,7 +236,7 @@ class FavouritesPanel(ttk.Frame):
         entry.insert(0, item.favourite.name if text is None else text)
         entry.select_range(0, "end")
         entry.icursor("end")
-        entry.place(in_=item, x=item.marker.winfo_reqwidth(), y=0, relwidth=1.0, relheight=1.0)
+        entry.place(in_=item, bordermode="outside", relwidth=1.0, relheight=1.0)
         entry.bind("<Return>", lambda _: self.commit_rename(keep_open=True))
         entry.bind("<KP_Enter>", lambda _: self.commit_rename(keep_open=True))
         entry.bind("<Escape>", lambda _: self._cancel_and_return())
@@ -468,7 +472,8 @@ class FavouritesPanel(ttk.Frame):
         if self.query.get() or self._searching():
             self.placeholder.place_forget()
         else:
-            self.placeholder.place(x=7, rely=0.5, anchor="w")
+            # Leaves the rounded border of the entry free on both sides
+            self.placeholder.place(x=7, rely=0.5, anchor="w", relwidth=1.0, width=-14)
 
     def _searching(self) -> bool:
         try:
@@ -487,4 +492,4 @@ class FavouritesPanel(ttk.Frame):
         self.hint.pack(fill="x", padx=PADDING, pady=PADDING)
 
     def _wrap_hint(self, width: int) -> None:
-        self.hint.configure(wraplength=max(width - 2 * PADDING, 80))
+        self.hint.configure(wraplength=max(width - 2 * PADDING - 2, 80))

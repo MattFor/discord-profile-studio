@@ -6,7 +6,11 @@ from discord_profile_studio.models.favourite import Favourite
 UNSAVED = " *"
 ELLIPSIS = "\N{HORIZONTAL ELLIPSIS}"
 MARKER_WIDTH = 3
-PADDING = (8, 3, 8, 3)
+# Keeps the square parts inside the rounded row and its focus ring
+INSET = (5, 6)
+PADDING = (5, 1, 3, 1)
+# A label keeps two pixels free on each side of its text
+SLACK = 4
 
 
 def shorten(text: str, font: tkfont.Font, width: int) -> str:
@@ -27,7 +31,7 @@ class FavouriteItem(ttk.Frame):
     tags_label: ttk.Label | None
 
     def __init__(self, master: tk.Misc, favourite: Favourite) -> None:
-        super().__init__(master, style="Favourite.TFrame")
+        super().__init__(master, style="Favourite.TFrame", padding=INSET)
         self.favourite = favourite
         self.selected = False
         self.active = False
@@ -38,16 +42,14 @@ class FavouriteItem(ttk.Frame):
     def build(self) -> None:
         self.marker = ttk.Frame(self, style="FavouriteMarker.TFrame", width=MARKER_WIDTH)
         self.marker.pack(side="left", fill="y")
-        self.body = ttk.Frame(self, style="Favourite.TFrame", padding=PADDING)
+        self.body = ttk.Frame(self, style="FavouriteBody.TFrame", padding=PADDING)
         self.body.pack(side="left", fill="both", expand=True)
         self.name_label = ttk.Label(self.body, style="Favourite.TLabel", anchor="w")
         self.name_label.pack(fill="x")
         self.tags_label = None
 
         if self.favourite.tags:
-            self.tags_label = ttk.Label(
-                self.body, text=", ".join(self.favourite.tags), style="FavouriteTags.TLabel"
-            )
+            self.tags_label = ttk.Label(self.body, style="FavouriteTags.TLabel", anchor="w")
             self.tags_label.pack(fill="x")
 
         self.parts = [self, self.marker, self.body, self.name_label]
@@ -62,17 +64,23 @@ class FavouriteItem(ttk.Frame):
     def text(self) -> str:
         return self.favourite.name + (UNSAVED if self.unsaved else "")
 
-    # Long names end in an ellipsis instead of running under the pane's edge
+    # Long lines end in an ellipsis instead of running under the pane's edge
     def fit(self) -> None:
-        name = str(ttk.Style(self).lookup("Favourite.TLabel", "font") or "TkDefaultFont")
+        width = self.body.winfo_width() - PADDING[0] - PADDING[2] - SLACK
+        font = self._font("Favourite.TLabel")
+        self.name_label.configure(text=shorten(self.text, font, width))
+
+        if self.tags_label is not None:
+            tags, font = ", ".join(self.favourite.tags), self._font("FavouriteTags.TLabel")
+            self.tags_label.configure(text=shorten(tags, font, width))
+
+    def _font(self, style: str) -> tkfont.Font:
+        name = str(ttk.Style(self).lookup(style, "font") or "TkDefaultFont")
 
         try:
-            font = tkfont.nametofont(name, root=self)
+            return tkfont.nametofont(name, root=self)
         except tk.TclError:
-            font = tkfont.nametofont("TkDefaultFont", root=self)
-
-        width = self.body.winfo_width() - PADDING[0] - PADDING[2]
-        self.name_label.configure(text=shorten(self.text, font, width))
+            return tkfont.nametofont("TkDefaultFont", root=self)
 
     def set_selected(self, *, selected: bool) -> None:
         self.selected = selected

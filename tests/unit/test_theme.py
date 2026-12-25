@@ -11,6 +11,11 @@ TEXT_ON = [
     *((text, on) for text in ("text", "muted", "error") for on in ("background", "panel", "rail")),
     *((text, on) for text in ("text", "muted", "heading") for on in ("sidebar", "field")),
     *((text, on) for text in ("text", "muted") for on in ("hover", "selected", "selected_hover")),
+    *(
+        (text, on)
+        for text in ("text", "muted", "heading")
+        for on in ("row_hover", "row_selected", "row_selected_hover")
+    ),
     *((text, on) for text in ("heading",) for on in ("background", "panel", "selected")),
     *(("button_text", on) for on in ("button", "button_hover", "button_pressed")),
     *(("accent_text", on) for on in ("accent", "accent_hover", "accent_pressed")),
@@ -193,6 +198,9 @@ def test_styles_named_after_a_surface_use_its_colour(root: tk.Tk, name: str):
     for kind in PANEL_STYLES:
         assert style.lookup(f"Panel.{kind}", "background") == colours["panel"]
 
+    for kind in ("TFrame", "TLabel", "Muted.TLabel", "Heading.TLabel", "Toolbutton"):
+        assert style.lookup(f"Sidebar.{kind}", "background") == colours["sidebar"]
+
     for kind in PANEL_STYLES[:4]:
         assert style.lookup(f"Rail.{kind}", "background") == colours["rail"]
 
@@ -208,12 +216,15 @@ def test_controls_are_drawn_on_the_surface_they_are_named_after(root: tk.Tk, kin
 
     assert style.layout(kind)[0][0] == "Background.fill"
     assert style.layout(f"Panel.{kind}")[0][0] == "Panel.fill"
+    assert style.layout(f"Sidebar.{kind}")[0][0] == "Sidebar.fill"
 
-    for name in (kind, f"Panel.{kind}"):
+    for name in (kind, f"Panel.{kind}", f"Sidebar.{kind}"):
         assert SHAPED[kind](root, style=name).winfo_reqheight() >= 2 * theme.RADIUS
 
 
-@pytest.mark.parametrize(("prefix", "surface"), [("", "background"), ("Panel.", "panel")])
+@pytest.mark.parametrize(
+    ("prefix", "surface"), [("", "background"), ("Panel.", "panel"), ("Sidebar.", "sidebar")]
+)
 def test_an_idle_scrollbar_disappears_into_its_surface(root: tk.Tk, prefix: str, surface: str):
     theme.apply(root, "dark")
     style = ttk.Style(root)
@@ -238,11 +249,13 @@ def test_a_checkbox_is_drawn_and_leaves_room_before_its_text(root: tk.Tk, name: 
     assert empty.winfo_reqwidth() >= theme.CHECK + theme.CHECK_GAP
 
 
-def test_a_rename_entry_keeps_square_corners_and_fits_a_row(root: tk.Tk):
+def test_a_rename_entry_is_rounded_on_the_sidebar_and_fits_a_row(root: tk.Tk):
     theme.apply(root, "dark")
 
     rename = ttk.Entry(root, style="Rename.TEntry")
-    assert ttk.Style(root).layout("Rename.TEntry")[0][0] == "Entry.field"
+    layout = str(ttk.Style(root).layout("Rename.TEntry"))
+    assert "Sidebar.fill" in layout
+    assert "Field.box" in layout
     assert rename.winfo_reqheight() < ttk.Entry(root).winfo_reqheight()
 
 

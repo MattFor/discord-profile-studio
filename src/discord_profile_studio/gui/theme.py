@@ -27,7 +27,7 @@ CHECK_GAP: Final[int] = 8
 MIDDLE: Final[int] = 32
 
 # What a style can sit on besides text-only surfaces, each one also a palette key
-SURFACES: Final[tuple[str, ...]] = ("Background", "Panel")
+SURFACES: Final[tuple[str, ...]] = ("Background", "Panel", "Sidebar")
 
 # Fill, border and border width of a rounded box, for the listed widget states
 type Look = tuple[str, str, int]
@@ -60,6 +60,9 @@ DARK: Final[dict[str, str]] = {
     "hover": "#212329",
     "selected": "#2c2e35",
     "selected_hover": "#33363e",
+    "row_hover": "#212329",
+    "row_selected": "#2c2e35",
+    "row_selected_hover": "#33363e",
     "danger": "#c93437",
     "danger_hover": "#a12828",
     "error": "#ff9296",
@@ -99,6 +102,9 @@ LIGHT: Final[dict[str, str]] = {
     "hover": "#e2e5ea",
     "selected": "#d5d9e0",
     "selected_hover": "#cbd0d9",
+    "row_hover": "#d6dae2",
+    "row_selected": "#cdd2db",
+    "row_selected_hover": "#c6cbd5",
     "danger": "#c93437",
     "danger_hover": "#a12828",
     "error": "#b4232a",
@@ -275,16 +281,35 @@ def _elements(root: tk.Misc, style: ttk.Style, theme: str, c: dict[str, str]) ->
         ],
         SMALL_RADIUS,
     )
+    for name, rest, chosen, hover in (
+        ("Tool.box", c["background"], c["selected"], c["hover"]),
+        ("Sidebar.Tool.box", c["sidebar"], c["row_selected"], c["row_hover"]),
+    ):
+        box(
+            name,
+            (rest, rest, 1),
+            [
+                (("disabled",), (rest, rest, 1)),
+                (("selected", "focus"), (chosen, accent, 2)),
+                (("selected",), (chosen, chosen, 1)),
+                (("pressed",), (chosen, chosen, 1)),
+                (("active", "focus"), (hover, accent, 2)),
+                (("focus",), (rest, accent, 2)),
+                (("active",), (hover, hover, 1)),
+            ],
+            SMALL_RADIUS,
+        )
+
+    rest, chosen, hover = c["sidebar"], c["row_selected"], c["row_hover"]
+    over = c["row_selected_hover"]
     box(
-        "Tool.box",
+        "Favourite.box",
         (rest, rest, 1),
         [
-            (("disabled",), (rest, rest, 1)),
-            (("selected", "focus"), (chosen, accent, 2)),
+            (("selected", "focus"), (over, accent, 2)),
+            (("focus",), (hover, accent, 2)),
+            (("selected", "active"), (over, over, 1)),
             (("selected",), (chosen, chosen, 1)),
-            (("pressed",), (chosen, chosen, 1)),
-            (("active", "focus"), (hover, accent, 2)),
-            (("focus",), (rest, accent, 2)),
             (("active",), (hover, hover, 1)),
         ],
         SMALL_RADIUS,
@@ -303,7 +328,7 @@ def _elements(root: tk.Misc, style: ttk.Style, theme: str, c: dict[str, str]) ->
             (("selected", "active"), _checkbox((over, over, 1), mark)),
             (("selected",), _checkbox((accent, accent, 1), mark)),
             (("focus",), _checkbox((field, accent, 2))),
-            (("pressed",), _checkbox((chosen, c["muted"], 1))),
+            (("pressed",), _checkbox((c["selected"], c["muted"], 1))),
             (("active",), _checkbox((field, c["muted"], 1))),
         ],
         0,
@@ -362,6 +387,7 @@ def _layouts(style: ttk.Style) -> None:
     style.layout("TMenubutton", _node("Background.fill", _node("Button.box", [arrow, *label])))
     label = _node("Toolbutton.padding", _node("Toolbutton.label"))
     style.layout("Toolbutton", _node("Background.fill", _node("Tool.box", label)))
+    style.layout("Sidebar.Toolbutton", _node("Sidebar.fill", _node("Sidebar.Tool.box", label)))
     label = _node("Notebook.padding", _node("Notebook.label"))
     style.layout("TNotebook.Tab", _node("Background.fill", _node("Tab.box", label)))
 
@@ -372,9 +398,10 @@ def _layouts(style: ttk.Style) -> None:
     for orient in ("Horizontal", "Vertical"):
         style.layout(f"{orient}.TSeparator", _node(f"{orient}.line"))
 
-    # Lies inside a list row, too low for rounded corners
+    style.layout("Favourite.TFrame", _node("Sidebar.fill", _node("Favourite.box")))
+    # Covers a whole list row while its name is edited
     text = _node("Entry.padding", _node("Entry.textarea"))
-    style.layout("Rename.TEntry", _node("Entry.field", text))
+    style.layout("Rename.TEntry", _node("Sidebar.fill", _node("Field.box", text)))
 
 
 def _node(name: str, children: list[Any] | None = None) -> list[Any]:
@@ -560,7 +587,7 @@ def _fields(style: ttk.Style, c: dict[str, str], linespace: int) -> None:
         selectforeground=[("readonly", c["text"])],
     )
     style.configure("TSpinbox", arrowsize=10)
-    style.configure("Rename.TEntry", padding=(4, 0))
+    style.configure("Rename.TEntry", padding=(14, 0))
     style.configure("ComboboxPopdownFrame", relief="solid", borderwidth=1, bordercolor=c["border"])
 
     style.configure(
@@ -680,7 +707,11 @@ def _containers(style: ttk.Style, c: dict[str, str]) -> None:
     )
     style.map("TScrollbar", background=thumb, lightcolor=thumb, darkcolor=thumb)
     # A scrollbar with nothing to scroll keeps its room but shows no thumb
-    for prefix, flat in (("", c["background"]), ("Panel.", c["panel"])):
+    for prefix, flat in (
+        ("", c["background"]),
+        ("Panel.", c["panel"]),
+        ("Sidebar.", c["sidebar"]),
+    ):
         style.configure(f"{prefix}Vertical.TScrollbar", troughcolor=flat, bordercolor=flat)
         idle = f"{prefix}Idle.Vertical.TScrollbar"
         style.configure(
@@ -697,31 +728,22 @@ def _containers(style: ttk.Style, c: dict[str, str]) -> None:
 def _favourites(style: ttk.Style, c: dict[str, str]) -> None:
     # selected marks the loaded favourite, active the row under the pointer or the keyboard
     row = [
-        ("selected", "active", c["selected_hover"]),
-        ("selected", c["selected"]),
-        ("active", c["hover"]),
+        ("selected", "active", c["row_selected_hover"]),
+        ("selected", c["row_selected"]),
+        ("active", c["row_hover"]),
     ]
-    style.configure("Favourite.TFrame", background=c["background"])
-    style.map("Favourite.TFrame", background=row)
-    style.configure("Favourite.TLabel", background=c["background"], foreground=c["text"])
-    style.map(
-        "Favourite.TLabel",
-        background=row,
-        foreground=[("selected", c["heading"])],
-    )
-    style.configure(
-        "FavouriteTags.TLabel",
-        background=c["background"],
-        foreground=c["muted"],
-        font=SMALL_FONT,
-    )
+    rest = c["sidebar"]
+    style.configure("Favourite.TFrame", background=rest)
+    # Fills the inside of the rounded row
+    style.configure("FavouriteBody.TFrame", background=rest)
+    style.map("FavouriteBody.TFrame", background=row)
+    style.configure("Favourite.TLabel", background=rest, foreground=c["text"])
+    style.map("Favourite.TLabel", background=row, foreground=[("selected", c["heading"])])
+    style.configure("FavouriteTags.TLabel", background=rest, foreground=c["muted"], font=SMALL_FONT)
     style.map("FavouriteTags.TLabel", background=row)
-    # The bar at the row's left edge: accent while loaded, the focus colour on the cursor row
-    style.configure("FavouriteMarker.TFrame", background=c["background"])
-    style.map(
-        "FavouriteMarker.TFrame",
-        background=[("selected", c["accent"]), ("focus", c["muted"]), *row],
-    )
+    # The bar at the row's left edge, accent while loaded
+    style.configure("FavouriteMarker.TFrame", background=rest)
+    style.map("FavouriteMarker.TFrame", background=[("selected", c["accent"]), *row])
 
 
 # Styles named after the surface under them, colours not set here come from the plain style
@@ -729,6 +751,7 @@ def _surfaces(style: ttk.Style, c: dict[str, str]) -> None:
     for prefix, kinds in (
         ("Panel", ("TFrame", "TLabel", "Muted.TLabel", "Error.TLabel", "Title.TLabel")),
         ("Rail", ("TFrame", "TLabel", "Muted.TLabel", "Error.TLabel")),
+        ("Sidebar", ("TFrame", "TLabel", "Muted.TLabel", "Heading.TLabel", "Toolbutton")),
     ):
         for kind in kinds:
             style.configure(f"{prefix}.{kind}", background=c[prefix.lower()])
