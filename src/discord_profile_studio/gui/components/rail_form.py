@@ -5,13 +5,11 @@ from tkinter import ttk
 from PIL import Image, ImageTk
 
 from discord_profile_studio.gui import shapes, theme
-from discord_profile_studio.gui.components.rail import Rail
+from discord_profile_studio.gui.components.rail import RADIUS, Rail
 from discord_profile_studio.gui.components.scrollable import ScrollableFrame
 
-RADIUS = 14
 
-
-# The rail keeps square corners, the form beside it is round on its outer side
+# One rounded block: the rail rounds its left corners, the form its right ones
 class RailForm(ttk.Frame):
     rail: Rail
     scroll: ScrollableFrame

@@ -3,7 +3,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from tkinter import font as tkfont, ttk
 
-from PIL import Image, ImageTk
+from PIL import Image, ImageChops, ImageTk
 
 from discord_profile_studio.gui import shapes, theme
 from discord_profile_studio.gui.components import icons
@@ -13,6 +13,8 @@ from discord_profile_studio.gui.favourites.item import shorten
 
 WIDTH = 204
 HEIGHT = 300
+# Of the outer corners, on the left side only
+RADIUS = 14
 TOP = 14
 GAP = 8
 ROW = 50
@@ -29,6 +31,7 @@ MARKER_OPEN = 38
 MARKER_HOVER = 18
 # Between the rail's sides and the outline of the row the keyboard is on
 OUTLINE = 6
+CORNERS = ("top_corner", "bottom_corner")
 SCROLLBAR = "Rail.Vertical.TScrollbar"
 
 
@@ -210,6 +213,13 @@ class Rail(ttk.Frame):
         self.canvas.configure(scrollregion=(0, 0, self.canvas.winfo_width(), self.total))
         self._show_scrollbar()
         self.hover = self._at(self.pointer)
+
+        for bottom in (False, True):
+            corner = self._corner(bottom=bottom)
+            anchor = "sw" if bottom else "nw"
+            self.canvas.create_image(0, 0, image=corner, anchor=anchor, tags=CORNERS[bottom])
+
+        self._place_corners()
         self._paint_all()
 
     def _paint_all(self) -> None:
@@ -277,6 +287,10 @@ class Rail(ttk.Frame):
             tags=tag,
         )
 
+        # A row scrolled to the edge passes under the corners
+        for corner in CORNERS:
+            self.canvas.tag_raise(corner)
+
     def _badge(
         self, icon: str, glyph: str, *, active: bool, add: bool, problem: bool
     ) -> ImageTk.PhotoImage:
@@ -314,6 +328,22 @@ class Rail(ttk.Frame):
             ("outline", width),
             lambda: shapes.rounded(width, height, theme.RADIUS, c["rail"], c["accent"], 2),
         )
+
+    # Only what lies outside the curve is painted, a row under it stays visible
+    def _corner(self, *, bottom: bool) -> ImageTk.PhotoImage:
+        def draw() -> Image.Image:
+            side = 2 * RADIUS
+            top = RADIUS if bottom else 0
+            inside = shapes.rounded(side, side, RADIUS, self.colours["rail"])
+            image = Image.new("RGBA", (side, side), self.colours["background"])
+            image.putalpha(ImageChops.invert(inside.getchannel("A")))
+            return image.crop((0, top, RADIUS, top + RADIUS))
+
+        return self._photo(("corner", bottom), draw)
+
+    def _place_corners(self) -> None:
+        for corner, y in zip(CORNERS, (0, self.canvas.winfo_height()), strict=True):
+            self.canvas.coords(corner, 0, self.canvas.canvasy(y))
 
     # Tk shows nothing once Python drops the image, so each one is kept
     def _photo(
@@ -419,11 +449,11 @@ class Rail(ttk.Frame):
     def _scroll(self, step: int) -> None:
         if self.total > self.canvas.winfo_height():
             self.canvas.yview_scroll(step, "units")
-            self._track()
+            self._moved()
 
     def _scroll_to(self, *args: str) -> None:
         self.tk.call(self.canvas, "yview", *args)
-        self._track()
+        self._moved()
 
     def _reveal(self, index: int) -> None:
         top = self.tops[index] - GAP if index else 0
@@ -435,6 +465,11 @@ class Rail(ttk.Frame):
         elif bottom > visible + view:
             self.canvas.yview_moveto((bottom - view) / self.total)
 
+        self._moved()
+
+    # The corners stay with the window while the rows scroll
+    def _moved(self) -> None:
+        self._place_corners()
         self._track()
 
     def _resize(self, width: int, height: int) -> None:
@@ -446,6 +481,7 @@ class Rail(ttk.Frame):
             self._draw()
         else:
             self._show_scrollbar()
+            self._moved()
 
         # An item opened before the rail had a size could not be scrolled to
         if first and self.cursor is not None:

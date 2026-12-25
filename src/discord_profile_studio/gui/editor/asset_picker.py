@@ -5,6 +5,7 @@ from tkinter import ttk
 from discord_profile_studio.core.validation import validate_client_id
 from discord_profile_studio.gui.components.background import run_in_background
 from discord_profile_studio.gui.editor.fields import (
+    LABEL_EDGES,
     NOTE_MIN_WRAP,
     STACK_GAP,
     LabelledCombo,
@@ -155,4 +156,4 @@ class AssetPicker(ttk.Frame):
             self.notice_label.grid_remove()
 
     def _wrap(self, width: int) -> None:
-        self.notice_label.configure(wraplength=max(width, NOTE_MIN_WRAP))
+        self.notice_label.configure(wraplength=max(width - LABEL_EDGES, NOTE_MIN_WRAP))

@@ -2,6 +2,7 @@ import threading
 import time
 import tkinter as tk
 from collections.abc import Callable, Iterator
+from tkinter import ttk
 
 import pytest
 
@@ -363,3 +364,23 @@ def test_the_button_stays_level_with_the_entry_when_a_problem_shows(
     assert button.winfo_height() == entry.winfo_height()
     assert note.winfo_width() == picker.key.winfo_width()
     assert note.winfo_height() > entry.winfo_height()
+
+
+def test_the_notice_wraps_as_soon_as_its_whole_text_no_longer_fits(
+    root: tk.Tk, picker: AssetPicker, listing: FakeListing
+):
+    theme.apply(root, "dark")
+    root.deiconify()
+    listing.result = "Discord could not list the images of this application right now"
+    browse(root, picker)
+    text, style = picker.notice.get(), picker.notice_label.cget("style")
+    needed = ttk.Label(root, text=text, style=style).winfo_reqwidth()
+    heights: list[int] = []
+
+    for spare in (0, -1):
+        root.geometry(f"{needed + spare}x400")
+        root.update()
+        assert picker.notice_label.winfo_width() == needed + spare
+        heights.append(picker.notice_label.winfo_height())
+
+    assert heights[1] > heights[0]

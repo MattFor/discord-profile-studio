@@ -5,7 +5,7 @@ import pytest
 
 from discord_profile_studio.gui import theme
 from discord_profile_studio.gui.components import icons
-from discord_profile_studio.gui.components.rail import Rail, RailItem, initials
+from discord_profile_studio.gui.components.rail import CORNERS, RADIUS, Rail, RailItem, initials
 
 OFF_SCREEN = "+-10000+-10000"
 PAGES = [
@@ -269,3 +269,45 @@ def test_an_item_opened_before_the_window_shows_is_scrolled_to(root: tk.Tk):
     root.update()
 
     assert 0 < row_y(rail, "20") < rail.canvas.winfo_height()
+
+
+@pytest.mark.gui
+def test_the_left_corners_stay_at_the_edges_when_scrolled_and_resized(root: tk.Tk, rail: Rail):
+    rail.set_items(MANY)
+    canvas = rail.canvas
+
+    for height, scroll in ((400, "0"), (400, "0.4"), (250, "1"), (700, "1")):
+        root.geometry(f"204x{height}{OFF_SCREEN}")
+        root.update()
+        rail.scrollbar.tk.call(rail.scrollbar.cget("command"), "moveto", scroll)
+        root.update()
+        top, bottom = (canvas.coords(corner) for corner in CORNERS)
+
+        assert top == [0, canvas.canvasy(0)]
+        assert bottom == [0, canvas.canvasy(canvas.winfo_height())]
+
+
+@pytest.mark.gui
+def test_the_left_corners_stay_above_a_repainted_row(rail: Rail):
+    rail.select("text")
+    focus(rail)
+
+    assert [rail.canvas.gettags(i)[0] for i in rail.canvas.find_all()[-2:]] == list(CORNERS)
+
+
+@pytest.mark.gui
+def test_the_left_corners_cover_only_what_lies_outside_the_curve(root: tk.Tk, rail: Rail):
+    last = RADIUS - 1
+
+    for name in ("dark", "light", "dark"):
+        theme.apply(root, name)
+        root.update()
+        background = root.winfo_rgb(theme.palette(name)["background"])
+        expected = tuple(value >> 8 for value in background)
+
+        for corner, outer in zip(CORNERS, (0, last), strict=True):
+            image = rail.canvas.itemcget(corner, "image")
+
+            assert root.tk.call(image, "get", 0, outer) == expected
+            assert not root.tk.call(image, "transparency", "get", 0, outer)
+            assert root.tk.call(image, "transparency", "get", last, last - outer)
