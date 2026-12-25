@@ -146,7 +146,9 @@ class Application(tk.Tk):
 
         self.favourites = FavouritesPanel(self.paned, self.state_store, self)
         self.favourites.build()
-        new = ttk.Button(self.favourites.header, text="New", style="Toolbutton", command=self.new)
+        new = ttk.Button(
+            self.favourites.header, text="New", style="Sidebar.Toolbutton", command=self.new
+        )
         new.pack(side="right")
         Tooltip(new, f"Start a blank favourite ({self._label('N')})")
         self.paned.add(self.favourites, weight=0)
