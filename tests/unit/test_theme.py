@@ -7,6 +7,73 @@ from discord_profile_studio.gui import theme
 
 pytestmark = pytest.mark.gui
 
+TEXT_ON = [
+    *((text, on) for text in ("text", "muted", "error") for on in ("background", "panel", "rail")),
+    *((text, on) for text in ("text", "muted", "heading") for on in ("sidebar", "field")),
+    *((text, on) for text in ("text", "muted") for on in ("hover", "selected", "selected_hover")),
+    *((text, on) for text in ("heading",) for on in ("background", "panel", "selected")),
+    *(("button_text", on) for on in ("button", "button_hover", "button_pressed")),
+    *(("accent_text", on) for on in ("accent", "accent_hover", "accent_pressed")),
+    *(("accent_text", on) for on in ("danger", "danger_hover")),
+    ("text", "menu"),
+    ("tooltip_text", "tooltip"),
+]
+SHAPES_ON = [
+    ("icon_text", "icon"),
+    ("add", "icon"),
+    ("accent_text", "accent"),
+    ("accent_text", "add_active"),
+    ("marker", "rail"),
+    ("problem", "rail"),
+    ("accent", "rail"),
+    ("accent", "panel"),
+    ("error", "field"),
+]
+PANEL_STYLES = [
+    "TFrame",
+    "TLabel",
+    "Muted.TLabel",
+    "Error.TLabel",
+    "Title.TLabel",
+    "TCheckbutton",
+]
+SHAPED = {
+    "TEntry": ttk.Entry,
+    "TCombobox": ttk.Combobox,
+    "TButton": ttk.Button,
+    "Accent.TButton": ttk.Button,
+    "Danger.TButton": ttk.Button,
+}
+
+
+def luminance(colour: str) -> float:
+    channels = [int(colour[at : at + 2], 16) / 255 for at in (1, 3, 5)]
+    red, green, blue = (
+        c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels
+    )
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def contrast(first: str, second: str) -> float:
+    dark, light = sorted((luminance(first), luminance(second)))
+    return (light + 0.05) / (dark + 0.05)
+
+
+@pytest.mark.parametrize("name", theme.THEMES)
+@pytest.mark.parametrize(("text", "surface"), TEXT_ON)
+def test_text_is_readable_on_its_surface(name: str, text: str, surface: str):
+    colours = theme.palette(name)
+
+    assert contrast(colours[text], colours[surface]) >= 4.5
+
+
+@pytest.mark.parametrize("name", theme.THEMES)
+@pytest.mark.parametrize(("shape", "surface"), SHAPES_ON)
+def test_icons_and_marks_stand_out_from_their_surface(name: str, shape: str, surface: str):
+    colours = theme.palette(name)
+
+    assert contrast(colours[shape], colours[surface]) >= 3
+
 
 def test_both_palettes_name_the_same_colours():
     assert theme.THEMES == ("dark", "light")
@@ -115,3 +182,53 @@ def test_applying_twice_is_harmless(root: tk.Tk):
 
     assert theme.apply(root, "dark") == "dark"
     assert ttk.Style(root).lookup("TFrame", "background") == theme.palette("dark")["background"]
+
+
+@pytest.mark.parametrize("name", theme.THEMES)
+def test_styles_named_after_a_surface_use_its_colour(root: tk.Tk, name: str):
+    theme.apply(root, name)
+    style = ttk.Style(root)
+    colours = theme.palette(name)
+
+    for kind in PANEL_STYLES:
+        assert style.lookup(f"Panel.{kind}", "background") == colours["panel"]
+
+    for kind in PANEL_STYLES[:4]:
+        assert style.lookup(f"Rail.{kind}", "background") == colours["rail"]
+
+    assert style.lookup("Panel.Muted.TLabel", "foreground") == colours["muted"]
+    assert style.lookup("Rail.Error.TLabel", "foreground") == colours["error"]
+    assert str(style.lookup("Panel.Title.TLabel", "font")) == theme.TITLE_FONT
+
+
+@pytest.mark.parametrize("kind", SHAPED)
+def test_controls_are_drawn_on_the_surface_they_are_named_after(root: tk.Tk, kind: str):
+    theme.apply(root, "dark")
+    style = ttk.Style(root)
+
+    assert style.layout(kind)[0][0] == "Background.fill"
+    assert style.layout(f"Panel.{kind}")[0][0] == "Panel.fill"
+
+    for name in (kind, f"Panel.{kind}"):
+        assert SHAPED[kind](root, style=name).winfo_reqheight() >= 2 * theme.RADIUS
+
+
+def test_a_rename_entry_keeps_square_corners_and_fits_a_row(root: tk.Tk):
+    theme.apply(root, "dark")
+
+    rename = ttk.Entry(root, style="Rename.TEntry")
+    assert ttk.Style(root).layout("Rename.TEntry")[0][0] == "Entry.field"
+    assert rename.winfo_reqheight() < ttk.Entry(root).winfo_reqheight()
+
+
+def test_the_images_belong_to_their_window(root: tk.Tk):
+    theme.apply(root, "dark")
+    other = tk.Tk()
+    other.withdraw()
+    theme.apply(other, "dark")
+    other.destroy()
+
+    assert "dps-dark-Field.box" in root.image_names()
+    theme.apply(root, "light")
+    theme.apply(root, "dark")
+    assert ttk.Button(root, text="Save").winfo_reqheight() >= 2 * theme.RADIUS
