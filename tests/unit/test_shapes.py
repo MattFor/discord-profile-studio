@@ -42,3 +42,11 @@ def test_a_chevron_is_centred_and_points_down():
     assert box[0] + box[2] == 28
     assert alpha.crop((0, 0, 28, 4)).getpixel((14, 0)) == 0
     assert alpha.getpixel((14, 7)) != 0
+
+
+def test_a_stretched_shape_equals_one_drawn_at_that_size():
+    look = ("#25272e", "#5865f2", 2)
+
+    small = shapes.rounded(22, 22, 10, *look)
+
+    assert shapes.stretched(small, 90, 40, 10) == shapes.rounded(90, 40, 10, *look)

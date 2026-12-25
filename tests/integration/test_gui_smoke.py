@@ -206,6 +206,22 @@ def test_the_preview_follows_the_selected_editor_tab(application: Application):
     assert application.preview.section is Section.WIDGETS
 
 
+def test_the_window_stays_invisible_until_it_is_complete(application: Application):
+    assert float(application.wm_attributes("-alpha")) == 0
+
+    application.update()
+
+    assert float(application.wm_attributes("-alpha")) == 1
+
+
+def test_the_other_theme_is_drawn_ahead_once_the_window_is_open(application: Application):
+    pump(
+        application, lambda: set(ttk.Style(application).theme_names()) >= {"dps-dark", "dps-light"}
+    )
+
+    assert theme.current(application) == "dark"
+
+
 def test_the_favourites_editor_and_preview_sit_side_by_side(application: Application):
     panes = (application.favourites, application.editor, application.preview.master)
 

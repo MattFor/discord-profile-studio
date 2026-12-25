@@ -41,6 +41,8 @@ TITLE = "Discord Profile Studio"
 BUSY = "The presence is busy, try again in a moment"
 NEW_NAME = "New favourite"
 PRESENCE_POLL_MS = 3000
+# After the window has opened, while nobody is likely to be clicking yet
+PREPARE_MS = 300
 # How often a request from a second launch checks whether the dialog in its way has closed
 PENDING_MS = 200
 SASH_TAG = "DpsSash"
@@ -135,6 +137,8 @@ class Application(tk.Tk):
         return str(windows[0]) if windows else ""
 
     def build(self) -> None:
+        # Invisible until it is complete, or it would open empty and fill in piece by piece
+        self.wm_attributes("-alpha", 0)
         self.theme_name.set(theme.apply(self, self._saved_theme()))
         self._build_menus()
         self.status.build()
@@ -185,6 +189,18 @@ class Application(tk.Tk):
         self._presence_controls()
         self.protocol("WM_DELETE_WINDOW", self.request_quit)
         self.after_idle(self.poll_presence)
+        # The first round sizes the panes, the second lays out and draws what is in them
+        self.after_idle(lambda: self.after_idle(self._appear))
+
+    def _appear(self) -> None:
+        self.update_idletasks()
+        self.wm_attributes("-alpha", 1)
+        self.after(PREPARE_MS, self._prepare_themes)
+
+    # Drawn ahead, so the first switch is as quick as the next ones
+    def _prepare_themes(self) -> None:
+        for name in theme.THEMES:
+            theme.prepare(self, name)
 
     def _build_buttons(self) -> None:
         row = self.status.buttons

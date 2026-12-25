@@ -21,6 +21,20 @@ def rounded(  # noqa: PLR0913, PLR0917
     return _shrink(image)
 
 
+# Repeats the middle in both directions, quicker than drawing a large shape
+def stretched(image: Image.Image, width: int, height: int, edge: int) -> Image.Image:
+    for size in (width, height):
+        # Turned on its side, so each pass repeats one row
+        image = image.transpose(Image.Transpose.TRANSPOSE)
+        across, old = image.size
+        grown = image.crop((0, edge, across, edge + 1)).resize((across, size))
+        grown.paste(image.crop((0, 0, across, edge)), (0, 0))
+        grown.paste(image.crop((0, old - edge, across, old)), (0, size - edge))
+        image = grown
+
+    return image
+
+
 # The arrow of a drop-down, centred in the image
 def chevron(width: int, height: int, colour: str, line: float = 1.6) -> Image.Image:
     image, draw = _sheet(width, height)

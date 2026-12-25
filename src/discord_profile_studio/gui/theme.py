@@ -23,8 +23,8 @@ ARROW: Final[tuple[int, int]] = (28, 12)
 # Side of a checkbox and the room between it and its text
 CHECK: Final[int] = 18
 CHECK_GAP: Final[int] = 8
-# The stretched middle of an image is tiled, a wide one keeps large widgets quick to draw
-MIDDLE: Final[int] = 32
+# The middle of an image is tiled, and a widget takes as long to draw as it takes tiles
+MIDDLE: Final[tuple[int, int]] = (256, 48)
 
 # What a style can sit on besides text-only surfaces, each one also a palette key
 SURFACES: Final[tuple[str, ...]] = ("Background", "Panel", "Sidebar")
@@ -121,6 +121,27 @@ LIGHT: Final[dict[str, str]] = {
 PALETTES: Final[dict[str, dict[str, str]]] = {"dark": DARK, "light": LIGHT}
 THEMES: Final[tuple[str, ...]] = tuple(PALETTES)
 
+# Replaces ttk's own walk, which sends the event in tree order. Widgets on a closed tab take as
+# long to redraw as open ones, so they wait until the visible part of the window has changed
+NOTIFY: Final[str] = """
+proc ttk::ThemeChanged {} {
+    set hidden [list]
+    for {set queue .} {[llength $queue]} {set queue $next} {
+        set next [list]
+        foreach w $queue {
+            if {[winfo viewable $w]} {event generate $w <<ThemeChanged>>} else {lappend hidden $w}
+            lappend next {*}[winfo children $w]
+        }
+    }
+    after idle [list ttk::HiddenThemeChanged $hidden]
+}
+proc ttk::HiddenThemeChanged {widgets} {
+    foreach w $widgets {
+        if {[winfo exists $w]} {event generate $w <<ThemeChanged>>}
+    }
+}
+"""
+
 log = get(__name__)
 
 
@@ -148,20 +169,10 @@ def apply(root: tk.Misc, name: str) -> str:
 
     colours = PALETTES[resolved]
     style = ttk.Style(root)
-    theme = f"dps-{resolved}"
-
-    fresh = theme not in style.theme_names()
-
-    if fresh:
-        style.theme_create(theme, parent=BASE)
-
-    style.theme_use(theme)
-
-    # Elements belong to the theme and cannot be made twice
-    if fresh:
-        _elements(root, style, theme, colours)
-        _layouts(style)
-
+    prepare(root, resolved)
+    root.tk.eval(NOTIFY)
+    style.theme_use(f"dps-{resolved}")
+    _layouts(style)
     _fonts(root)
     _styles(style, colours, tkfont.nametofont("TkDefaultFont", root=root).metrics("linespace"))
     _options(root, colours)
@@ -170,6 +181,17 @@ def apply(root: tk.Misc, name: str) -> str:
         _restyle(widget, colours)
 
     return resolved
+
+
+# Draws the theme's images, the slow part of its first use, and leaves the window as it is
+def prepare(root: tk.Misc, name: str) -> None:
+    resolved = resolve(name)
+    theme = f"dps-{resolved}"
+    style = ttk.Style(root)
+
+    # Elements belong to the theme and cannot be made twice
+    if theme not in style.theme_names():
+        style.theme_create(theme, parent=BASE, settings=_elements(root, theme, PALETTES[resolved]))
 
 
 # Derived from the platform's default font, so they follow its family and size
@@ -189,7 +211,10 @@ def _font(root: tk.Misc, name: str, family: str, size: int, weight: str) -> None
     root.tk.call("font", action, name, "-family", family, "-size", size, "-weight", weight)
 
 
-def _elements(root: tk.Misc, style: ttk.Style, theme: str, c: dict[str, str]) -> None:
+# The settings theme_create takes, so a theme can be made while another one is in use
+def _elements(root: tk.Misc, theme: str, c: dict[str, str]) -> dict[str, Any]:
+    made: dict[str, Any] = {}
+
     def add(
         name: str, rest: Image.Image, states: States[Image.Image], border: int, sticky: str
     ) -> None:
@@ -197,28 +222,46 @@ def _elements(root: tk.Misc, style: ttk.Style, theme: str, c: dict[str, str]) ->
             (*state, _image(root, f"{theme}-{name}-{index}", image))
             for index, (state, image) in enumerate(states)
         ]
-        style.element_create(
-            name,
-            "image",
-            _image(root, f"{theme}-{name}", rest),
-            *looks,
-            border=border,
-            padding=0,
-            width=2 * border or rest.width,
-            height=2 * border or rest.height,
-            sticky=sticky,
-        )
+        options = {
+            "border": border,
+            "padding": 0,
+            "width": 2 * border or rest.width,
+            "height": 2 * border or rest.height,
+            "sticky": sticky,
+        }
+        image = _image(root, f"{theme}-{name}", rest)
+        made[name] = {"element create": ("image", image, *looks, options)}
 
-    def box(name: str, rest: Look, states: States[Look], radius: int = RADIUS) -> None:
-        side = 2 * radius + MIDDLE
+    # One element per surface, with the surface in its corners: Tk copies the tiles of an opaque
+    # image and blends those of a transparent one, which takes several times as long
+    def box(
+        name: str,
+        rest: Look,
+        states: States[Look],
+        surfaces: tuple[str, ...],
+        radius: int = RADIUS,
+    ) -> None:
+        side = 2 * radius + 2
+        width, height = (2 * radius + middle for middle in MIDDLE)
+        drawn = [
+            shapes.rounded(side, side, radius, fill, border, line)
+            for fill, border, line in (rest, *(look for _, look in states))
+        ]
 
-        def draw(look: Look) -> Image.Image:
-            fill, border, line = look
-            return shapes.rounded(side, side, radius, fill, border, line)
+        for surface in surfaces:
+            flat = Image.new("RGBA", (side, side), c[surface.lower()])
+            blended = (Image.alpha_composite(flat, shape).convert("RGB") for shape in drawn)
+            first, *others = (shapes.stretched(image, width, height, radius) for image in blended)
+            looks = [(state, image) for (state, _), image in zip(states, others, strict=True)]
+            add(f"{surface}.{name}", first, looks, radius, "nswe")
 
-        add(name, draw(rest), [(state, draw(look)) for state, look in states], radius, "nswe")
-
-    def button(name: str, rest: Look, colours: tuple[str, str], ring: str) -> None:
+    def button(
+        name: str,
+        rest: Look,
+        colours: tuple[str, str],
+        ring: str,
+        surfaces: tuple[str, ...] = SURFACES,
+    ) -> None:
         hover, pressed = colours
         idle = c["button_disabled"]
         box(
@@ -232,16 +275,12 @@ def _elements(root: tk.Misc, style: ttk.Style, theme: str, c: dict[str, str]) ->
                 (("pressed",), (pressed, pressed, 1)),
                 (("active",), (hover, hover, 1)),
             ],
+            surfaces,
         )
 
-    # Lies under the rounded shape, so its corners show the surface and not the style's colour
-    for surface in SURFACES:
-        flat = Image.new("RGBA", (MIDDLE, MIDDLE), c[surface.lower()])
-        add(f"{surface}.fill", flat, [], 1, "nswe")
-
     # Clam shades its separator from the colour, which turns a dark one into a bright line
-    for orient, size in (("Horizontal", (MIDDLE, 1)), ("Vertical", (1, MIDDLE))):
-        add(f"{orient}.line", Image.new("RGBA", size, c["border"]), [], 0, "nswe")
+    for orient, size in (("Horizontal", (MIDDLE[0], 1)), ("Vertical", (1, MIDDLE[0]))):
+        add(f"{orient}.line", Image.new("RGB", size, c["border"]), [], 0, "nswe")
 
     normal, accent, danger = c["button"], c["accent"], c["danger"]
     plain = (c["button_hover"], c["button_pressed"])
@@ -253,9 +292,15 @@ def _elements(root: tk.Misc, style: ttk.Style, theme: str, c: dict[str, str]) ->
         (c["accent_hover"], c["accent_pressed"]),
         c["text"],
     )
-    button("Danger.Button.box", (danger, danger, 1), (alarm[1], alarm[1]), c["text"])
+    button(
+        "Danger.Button.box",
+        (danger, danger, 1),
+        (alarm[1], alarm[1]),
+        c["text"],
+        ("Background", "Sidebar"),
+    )
     # Only an outline until the pointer reaches it, the form's main button stays the loudest
-    button("Panel.Danger.Button.box", (c["panel"], danger, 1), alarm, c["text"])
+    button("Danger.Button.box", (c["panel"], danger, 1), alarm, c["text"], ("Panel",))
 
     field = c["field"]
     box(
@@ -268,6 +313,7 @@ def _elements(root: tk.Misc, style: ttk.Style, theme: str, c: dict[str, str]) ->
             (("focus",), (field, accent, 2)),
             (("hover",), (field, c["button_pressed"], 1)),
         ],
+        SURFACES,
     )
 
     rest, chosen, hover = c["background"], c["selected"], c["hover"]
@@ -279,14 +325,15 @@ def _elements(root: tk.Misc, style: ttk.Style, theme: str, c: dict[str, str]) ->
             (("selected",), (chosen, chosen, 1)),
             (("active",), (hover, hover, 1)),
         ],
+        ("Background",),
         SMALL_RADIUS,
     )
-    for name, rest, chosen, hover in (
-        ("Tool.box", c["background"], c["selected"], c["hover"]),
-        ("Sidebar.Tool.box", c["sidebar"], c["row_selected"], c["row_hover"]),
+    for surface, rest, chosen, hover in (
+        ("Background", c["background"], c["selected"], c["hover"]),
+        ("Sidebar", c["sidebar"], c["row_selected"], c["row_hover"]),
     ):
         box(
-            name,
+            "Tool.box",
             (rest, rest, 1),
             [
                 (("disabled",), (rest, rest, 1)),
@@ -297,6 +344,7 @@ def _elements(root: tk.Misc, style: ttk.Style, theme: str, c: dict[str, str]) ->
                 (("focus",), (rest, accent, 2)),
                 (("active",), (hover, hover, 1)),
             ],
+            (surface,),
             SMALL_RADIUS,
         )
 
@@ -312,6 +360,7 @@ def _elements(root: tk.Misc, style: ttk.Style, theme: str, c: dict[str, str]) ->
             (("selected",), (chosen, chosen, 1)),
             (("active",), (hover, hover, 1)),
         ],
+        ("Sidebar",),
         SMALL_RADIUS,
     )
 
@@ -339,6 +388,8 @@ def _elements(root: tk.Misc, style: ttk.Style, theme: str, c: dict[str, str]) ->
         idle = shapes.chevron(*ARROW, c["disabled"])
         add(name, shapes.chevron(*ARROW, colour), [(("disabled",), idle)], 0, "")
 
+    return made
+
 
 # With a tick in the given colour, the gap to the text is part of the image
 def _checkbox(look: Look, tick: str | None = None) -> Image.Image:
@@ -359,7 +410,8 @@ def _checkbox(look: Look, tick: str | None = None) -> Image.Image:
 # Made in Tcl like the fonts, so an image lives as long as its window without a Python reference
 def _image(root: tk.Misc, name: str, image: Image.Image) -> str:
     data = BytesIO()
-    image.save(data, "PNG")
+    # Uncompressed where nothing is transparent, which is quicker to write and to read
+    image.save(data, "PPM" if image.mode == "RGB" else "PNG")
     root.tk.call("image", "create", "photo", name, "-data", data.getvalue())
     return name
 
@@ -367,29 +419,26 @@ def _image(root: tk.Misc, name: str, image: Image.Image) -> str:
 def _layouts(style: ttk.Style) -> None:
     for surface in SURFACES:
         prefix = "" if surface == "Background" else f"{surface}."
-        fill = f"{surface}.fill"
 
         for kind in ("", "Accent.", "Danger."):
-            own = f"{prefix}{kind}Button.box"
-            shape = own if own in style.element_names() else f"{kind}Button.box"
             label = _node("Button.padding", _node("Button.label"))
-            style.layout(f"{prefix}{kind}TButton", _node(fill, _node(shape, label)))
+            style.layout(f"{prefix}{kind}TButton", _node(f"{surface}.{kind}Button.box", label))
 
         text = _node("Entry.padding", _node("Entry.textarea"))
-        style.layout(f"{prefix}TEntry", _node(fill, _node("Field.box", text)))
+        style.layout(f"{prefix}TEntry", _node(f"{surface}.Field.box", text))
 
         arrow = ("Field.arrow", {"side": "right", "sticky": ""})
         text = _node("Combobox.padding", _node("Combobox.textarea"))
-        style.layout(f"{prefix}TCombobox", _node(fill, _node("Field.box", [arrow, *text])))
+        style.layout(f"{prefix}TCombobox", _node(f"{surface}.Field.box", [arrow, *text]))
 
     arrow = ("Button.arrow", {"side": "right", "sticky": ""})
     label = _node("Menubutton.padding", _node("Menubutton.label"))
-    style.layout("TMenubutton", _node("Background.fill", _node("Button.box", [arrow, *label])))
+    style.layout("TMenubutton", _node("Background.Button.box", [arrow, *label]))
     label = _node("Toolbutton.padding", _node("Toolbutton.label"))
-    style.layout("Toolbutton", _node("Background.fill", _node("Tool.box", label)))
-    style.layout("Sidebar.Toolbutton", _node("Sidebar.fill", _node("Sidebar.Tool.box", label)))
+    style.layout("Toolbutton", _node("Background.Tool.box", label))
+    style.layout("Sidebar.Toolbutton", _node("Sidebar.Tool.box", label))
     label = _node("Notebook.padding", _node("Notebook.label"))
-    style.layout("TNotebook.Tab", _node("Background.fill", _node("Tab.box", label)))
+    style.layout("TNotebook.Tab", _node("Background.Tab.box", label))
 
     tick = ("Check.box", {"side": "left", "sticky": ""})
     label = _node("Checkbutton.label")
@@ -398,10 +447,10 @@ def _layouts(style: ttk.Style) -> None:
     for orient in ("Horizontal", "Vertical"):
         style.layout(f"{orient}.TSeparator", _node(f"{orient}.line"))
 
-    style.layout("Favourite.TFrame", _node("Sidebar.fill", _node("Favourite.box")))
+    style.layout("Favourite.TFrame", _node("Sidebar.Favourite.box"))
     # Covers a whole list row while its name is edited
     text = _node("Entry.padding", _node("Entry.textarea"))
-    style.layout("Rename.TEntry", _node("Sidebar.fill", _node("Field.box", text)))
+    style.layout("Rename.TEntry", _node("Sidebar.Field.box", text))
 
 
 def _node(name: str, children: list[Any] | None = None) -> list[Any]:
@@ -710,6 +759,7 @@ def _containers(style: ttk.Style, c: dict[str, str]) -> None:
     for prefix, flat in (
         ("", c["background"]),
         ("Panel.", c["panel"]),
+        ("Rail.", c["rail"]),
         ("Sidebar.", c["sidebar"]),
     ):
         style.configure(f"{prefix}Vertical.TScrollbar", troughcolor=flat, bordercolor=flat)

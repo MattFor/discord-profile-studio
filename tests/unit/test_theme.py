@@ -214,9 +214,10 @@ def test_controls_are_drawn_on_the_surface_they_are_named_after(root: tk.Tk, kin
     theme.apply(root, "dark")
     style = ttk.Style(root)
 
-    assert style.layout(kind)[0][0] == "Background.fill"
-    assert style.layout(f"Panel.{kind}")[0][0] == "Panel.fill"
-    assert style.layout(f"Sidebar.{kind}")[0][0] == "Sidebar.fill"
+    for prefix, surface in (("", "Background."), ("Panel.", "Panel."), ("Sidebar.", "Sidebar.")):
+        shape = style.layout(f"{prefix}{kind}")[0][0]
+        assert shape.startswith(surface)
+        assert shape in style.element_names()
 
     for name in (kind, f"Panel.{kind}", f"Sidebar.{kind}"):
         assert SHAPED[kind](root, style=name).winfo_reqheight() >= 2 * theme.RADIUS
@@ -254,8 +255,7 @@ def test_a_rename_entry_is_rounded_on_the_sidebar_and_fits_a_row(root: tk.Tk):
 
     rename = ttk.Entry(root, style="Rename.TEntry")
     layout = str(ttk.Style(root).layout("Rename.TEntry"))
-    assert "Sidebar.fill" in layout
-    assert "Field.box" in layout
+    assert "Sidebar.Field.box" in layout
     assert rename.winfo_reqheight() < ttk.Entry(root).winfo_reqheight()
 
 
@@ -266,7 +266,58 @@ def test_the_images_belong_to_their_window(root: tk.Tk):
     theme.apply(other, "dark")
     other.destroy()
 
-    assert "dps-dark-Field.box" in root.image_names()
+    assert "dps-dark-Panel.Field.box" in root.image_names()
     theme.apply(root, "light")
     theme.apply(root, "dark")
     assert ttk.Button(root, text="Save").winfo_reqheight() >= 2 * theme.RADIUS
+
+
+def test_preparing_a_theme_changes_nothing_on_screen(root: tk.Tk):
+    theme.apply(root, "dark")
+    root.update_idletasks()
+    sent: list[str] = []
+    root.bind("<<ThemeChanged>>", lambda _: sent.append("changed"))
+
+    theme.prepare(root, "light")
+    root.update_idletasks()
+
+    assert sent == []
+    assert theme.current(root) == "dark"
+    assert "dps-light-Panel.Field.box" in root.image_names()
+
+
+def test_a_switch_reaches_every_widget_once_and_the_visible_ones_first(root: tk.Tk):
+    root.deiconify()
+    theme.apply(root, "dark")
+    tabs = ttk.Notebook(root)
+    tabs.pack()
+    closed, opened = ttk.Frame(tabs), ttk.Frame(tabs)
+    tabs.add(opened)
+    tabs.add(closed)
+    inner = ttk.Label(opened, text="Open")
+    inner.pack()
+    root.update()
+    sent: list[tk.Misc] = []
+
+    for widget in (closed, opened, inner):
+        widget.bind("<<ThemeChanged>>", lambda _, widget=widget: sent.append(widget))
+
+    theme.apply(root, "light")
+    root.update()
+
+    assert sent == [opened, inner, closed]
+
+
+def test_a_widget_destroyed_during_a_switch_does_not_stop_it(root: tk.Tk):
+    theme.apply(root, "dark")
+    first, second = ttk.Frame(root), ttk.Frame(root)
+    root.update_idletasks()
+    sent: list[str] = []
+    first.bind("<<ThemeChanged>>", lambda _: second.destroy())
+    root.bind("<<ThemeChanged>>", lambda _: sent.append("root"))
+
+    theme.apply(root, "light")
+    root.update_idletasks()
+
+    assert sent
+    assert not second.winfo_exists()

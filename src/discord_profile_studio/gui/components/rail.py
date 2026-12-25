@@ -32,7 +32,6 @@ MARKER_HOVER = 18
 # Between the rail's sides and the outline of the row the keyboard is on
 OUTLINE = 6
 CORNERS = ("top_corner", "bottom_corner")
-SCROLLBAR = "Rail.Vertical.TScrollbar"
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +93,9 @@ class Rail(ttk.Frame):
         # The scrollbar takes its room from the rows, the rail keeps its width
         self.pack_propagate(flag=False)
         self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0, takefocus=1)
-        self.scrollbar = ttk.Scrollbar(self, orient="vertical", command=self._scroll_to)
+        self.scrollbar = ttk.Scrollbar(
+            self, orient="vertical", command=self._scroll_to, style="Rail.Vertical.TScrollbar"
+        )
         self.canvas.configure(yscrollcommand=self.scrollbar.set)
         self.canvas.pack(side="left", fill="both", expand=True)
         self.tip = _RowTip(self.canvas, self._tip_text)
@@ -169,19 +170,15 @@ class Rail(ttk.Frame):
     def _recolour(self) -> None:
         name = theme.current(self)
 
-        # Any change to any style sends the event, the one below included
+        # Any change to any style sends the event
         if name == self.theme:
             return
 
         self.theme = name
         self.colours = theme.palette(name)
-        self.images.clear()
         self.title_font = tkfont.Font(self, font=theme.HEADING_FONT)
         self.small_font = tkfont.Font(self, font=theme.SMALL_FONT)
-        rail = self.colours["rail"]
-        self.canvas.configure(background=rail)
-        ttk.Style(self).configure(SCROLLBAR, troughcolor=rail, bordercolor=rail)
-        self.scrollbar.configure(style=SCROLLBAR)
+        self.canvas.configure(background=self.colours["rail"])
         self._draw()
 
     def _draw(self) -> None:
@@ -349,6 +346,8 @@ class Rail(ttk.Frame):
     def _photo(
         self, key: tuple[object, ...], draw: Callable[[], Image.Image]
     ) -> ImageTk.PhotoImage:
+        key = (self.theme, *key)
+
         if key not in self.images:
             self.images[key] = ImageTk.PhotoImage(draw(), master=self)
 
