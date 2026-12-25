@@ -30,7 +30,13 @@ from discord_profile_studio.core import config
 from discord_profile_studio.core.config import Settings
 from discord_profile_studio.core.exceptions import AuthError
 from discord_profile_studio.gui import tokens as tokens_module
-from discord_profile_studio.gui.editor.account_dialogs import SignInDialog, SignOutDialog
+from discord_profile_studio.gui.editor.account_dialogs import (
+    BUSY_EVENT,
+    SignInDialog,
+    SignInForm,
+    SignOutDialog,
+    SignOutForm,
+)
 from discord_profile_studio.gui.editor.panel import EditorPanel
 from discord_profile_studio.gui.editor.sections import account as account_module
 from discord_profile_studio.gui.editor.sections.account import LOCKED, AccountSection
@@ -195,8 +201,13 @@ def dialog_of[T](section: AccountSection, kind: type[T]) -> T:
     return section.dialog
 
 
-def finished(root: tk.Tk, dialog: tk.Toplevel) -> None:
-    wait(root, lambda: not dialog.winfo_exists() or not getattr(dialog, "busy", False))
+def finished(root: tk.Tk, dialog: SignInDialog | SignOutDialog) -> None:
+    wait(root, lambda: not dialog.winfo_exists() or not dialog.form.busy)
+
+
+def entries(widget: tk.Misc) -> list[ttk.Entry]:
+    found = [widget] if isinstance(widget, ttk.Entry) else []
+    return found + [entry for child in widget.winfo_children() for entry in entries(child)]
 
 
 def save_backend(name: str) -> None:
@@ -475,9 +486,9 @@ def open_sign_in(section: AccountSection) -> SignInDialog:
     section.sign_in()
     wait(section, lambda: section.dialog is not None)
     dialog = dialog_of(section, SignInDialog)
-    dialog.account.set("laptop")
-    dialog.client_id.set(CLIENT_ID)
-    dialog.client_secret.set(CLIENT_SECRET)
+    dialog.form.account.set("laptop")
+    dialog.form.client_id.set(CLIENT_ID)
+    dialog.form.client_secret.set(CLIENT_SECRET)
     return dialog
 
 
@@ -490,14 +501,16 @@ def test_sign_in_stores_the_exchanged_token(
 ):
     dialog = open_sign_in(section)
 
-    dialog.open_browser()
+    dialog.form.open_browser()
     url = str(isolated.call_args.args[0])
     query = parse_qs(urlparse(url).query)
     assert query["client_id"] == [CLIENT_ID]
-    assert dialog.link.get() == url
+    assert dialog.form.link.get() == url
 
-    dialog.answer.set(f"{dialog.redirect_uri.get()}?code={CODE}&state={query['state'][0]}")
-    dialog.submit()
+    dialog.form.answer.set(
+        f"{dialog.form.redirect_uri.get()}?code={CODE}&state={query['state'][0]}"
+    )
+    dialog.form.submit()
     finished(root, dialog)
     settle(root, section)
 
@@ -515,15 +528,15 @@ def test_sign_in_keeps_the_dialog_open_when_discord_refuses(
 ):
     poster.status = 400
     dialog = open_sign_in(section)
-    dialog.open_browser()
-    dialog.answer.set(CODE)
+    dialog.form.open_browser()
+    dialog.form.answer.set(CODE)
 
-    dialog.submit()
+    dialog.form.submit()
     finished(root, dialog)
 
     assert dialog.winfo_exists()
-    assert dialog.status.get().startswith("Discord rejected the request: 400")
-    assert dialog.sign_in_button.instate(["!disabled"])
+    assert dialog.form.status.get().startswith("Discord rejected the request: 400")
+    assert dialog.form.sign_in_button.instate(["!disabled"])
 
 
 @pytest.mark.parametrize(
@@ -533,6 +546,8 @@ def test_sign_in_keeps_the_dialog_open_when_discord_refuses(
         ("account", "widget:1", "kept for widget bot tokens"),
         ("client_secret", "", "client secret"),
         ("client_id", "999", "Open the sign-in page first"),
+        ("redirect_uri", "http://127.0.0.1:1/other", "Open the sign-in page first"),
+        ("scopes", "identify", "Open the sign-in page first"),
         ("answer", f"http://127.0.0.1:6420/callback?code={CODE}&state=x", "state"),
     ],
 )
@@ -541,28 +556,118 @@ def test_sign_in_checks_its_fields_before_calling_discord(
     section: AccountSection, name: str, value: str, message: str
 ):
     dialog = open_sign_in(section)
-    dialog.open_browser()
-    dialog.answer.set(CODE)
+    dialog.form.open_browser()
+    dialog.form.answer.set(CODE)
 
-    variable: tk.StringVar = getattr(dialog, name)
+    variable: tk.StringVar = getattr(dialog.form, name)
     variable.set(value)
-    dialog.submit()
+    dialog.form.submit()
 
-    assert message in dialog.status.get()
-    assert not dialog.busy
+    assert message in dialog.form.status.get()
+    assert not dialog.form.busy
 
 
 @pytest.mark.usefixtures("vault")
 def test_sign_in_never_shows_the_secret_or_the_code(section: AccountSection):
     dialog = open_sign_in(section)
 
-    shown = [
-        child
-        for child in dialog.winfo_children()[0].winfo_children()
-        if isinstance(child, ttk.Entry) and child.cget("show") == "*"
-    ]
+    masked = {str(e.cget("textvariable")) for e in entries(dialog) if e.cget("show") == "*"}
 
-    assert len(shown) == 2
+    assert masked == {str(dialog.form.client_secret), str(dialog.form.answer)}
+
+
+@pytest.fixture
+def done() -> MagicMock:
+    return MagicMock()
+
+
+@pytest.fixture
+def cancelled() -> MagicMock:
+    return MagicMock()
+
+
+@pytest.fixture
+def sign_in_form(
+    root: tk.Tk, keyring_store: KeyringStore, done: MagicMock, cancelled: MagicMock
+) -> SignInForm:
+    form = SignInForm(ttk.Frame(root), keyring_store, done, cancelled, CLIENT_ID)
+    form.build()
+    form.account.set("laptop")
+    form.client_secret.set(CLIENT_SECRET)
+    form.open_browser()
+    form.answer.set(CODE)
+    return form
+
+
+def left_behind(form: SignInForm) -> list[str]:
+    return [form.client_secret.get(), form.answer.get(), form.link.get(), form.expected_state]
+
+
+def test_a_cancelled_sign_in_form_empties_its_secrets(
+    sign_in_form: SignInForm, done: MagicMock, cancelled: MagicMock
+):
+    sign_in_form.cancel()
+
+    assert left_behind(sign_in_form) == ["", "", "", ""]
+    assert not sign_in_form.winfo_exists()
+    cancelled.assert_called_once_with()
+    done.assert_not_called()
+
+
+def test_a_sign_in_form_empties_its_secrets_when_its_page_goes_away(sign_in_form: SignInForm):
+    sign_in_form.master.destroy()
+
+    assert left_behind(sign_in_form) == ["", "", "", ""]
+
+
+@pytest.mark.usefixtures("poster")
+def test_a_finished_sign_in_form_empties_its_secrets_before_it_reports(
+    root: tk.Tk, sign_in_form: SignInForm, done: MagicMock, cancelled: MagicMock
+):
+    seen: list[list[str]] = []
+    done.side_effect = lambda *_: seen.append(left_behind(sign_in_form))
+
+    sign_in_form.submit()
+    wait(root, lambda: done.called)
+
+    assert seen == [["", "", "", ""]]
+    done.assert_called_once_with("Stored a token for 'laptop' in the keyring backend", CLIENT_ID)
+    cancelled.assert_not_called()
+
+
+def test_a_form_reports_when_it_is_busy_and_refuses_to_cancel(
+    root: tk.Tk, sign_in_form: SignInForm, cancelled: MagicMock, poster: Poster
+):
+    poster.status = 400
+    changes: list[bool] = []
+    sign_in_form.bind(BUSY_EVENT, lambda _: changes.append(sign_in_form.busy))
+
+    sign_in_form.submit()
+    sign_in_form.cancel()
+
+    assert changes == [True]
+    assert sign_in_form.winfo_exists()
+    cancelled.assert_not_called()
+
+    wait(root, lambda: not sign_in_form.busy)
+    assert changes == [True, False]
+
+
+def test_sign_out_asks_for_the_client_only_to_revoke(root: tk.Tk, keyring_store: KeyringStore):
+    form = SignOutForm(root, keyring_store, "main", MagicMock(), MagicMock())
+    form.build()
+    assert not form.credentials.winfo_manager()
+
+    form.check.invoke()
+    assert form.credentials.winfo_manager()
+    assert [e.cget("show") for e in entries(form.credentials)] == ["", "*"]
+
+    form.client_secret.set(CLIENT_SECRET)
+    form.check.invoke()
+    assert not form.credentials.winfo_manager()
+
+    form.cancel()
+    assert not form.client_secret.get()
 
 
 def test_a_cancelled_passphrase_opens_no_sign_in_dialog(
@@ -590,9 +695,9 @@ def test_a_busy_dialog_cannot_be_closed(
 
     monkeypatch.setattr(httpx, "post", slow)
     dialog = open_sign_in(section)
-    dialog.open_browser()
-    dialog.answer.set(CODE)
-    dialog.submit()
+    dialog.form.open_browser()
+    dialog.form.answer.set(CODE)
+    dialog.form.submit()
 
     dialog.cancel()
     root.update()
@@ -620,7 +725,7 @@ def test_sign_out_removes_the_token(
 
     section.sign_out()
     dialog = dialog_of(section, SignOutDialog)
-    dialog.submit()
+    dialog.form.submit()
     finished(root, dialog)
     settle(root, section)
 
@@ -635,11 +740,11 @@ def test_sign_out_can_revoke_first(
     select(section, "main")
     section.sign_out()
     dialog = dialog_of(section, SignOutDialog)
-    dialog.revoke.set(True)
-    dialog.client_id.set(CLIENT_ID)
-    dialog.client_secret.set(CLIENT_SECRET)
+    dialog.form.revoke.set(True)
+    dialog.form.client_id.set(CLIENT_ID)
+    dialog.form.client_secret.set(CLIENT_SECRET)
 
-    dialog.submit()
+    dialog.form.submit()
     finished(root, dialog)
 
     assert poster.calls == [
@@ -664,15 +769,15 @@ def test_a_failed_revoke_keeps_the_token(
     select(section, "main")
     section.sign_out()
     dialog = dialog_of(section, SignOutDialog)
-    dialog.revoke.set(True)
-    dialog.client_id.set(CLIENT_ID)
-    dialog.client_secret.set(CLIENT_SECRET)
+    dialog.form.revoke.set(True)
+    dialog.form.client_id.set(CLIENT_ID)
+    dialog.form.client_secret.set(CLIENT_SECRET)
 
-    dialog.submit()
+    dialog.form.submit()
     finished(root, dialog)
 
     assert dialog.winfo_exists()
-    assert "Discord rejected the request" in dialog.status.get()
+    assert "Discord rejected the request" in dialog.form.status.get()
     assert "main" in keyring_store.accounts()
 
 
@@ -682,11 +787,11 @@ def test_revoking_needs_the_client_credentials(root: tk.Tk, section: AccountSect
     select(section, "main")
     section.sign_out()
     dialog = dialog_of(section, SignOutDialog)
-    dialog.revoke.set(True)
+    dialog.form.revoke.set(True)
 
-    dialog.submit()
+    dialog.form.submit()
 
-    assert "client ID and secret" in dialog.status.get()
+    assert "client ID and secret" in dialog.form.status.get()
 
 
 @pytest.mark.parametrize("record", ['{"kind": "bot", "access_token": "x"}', "{broken"])
