@@ -1,7 +1,7 @@
 import tkinter as tk
 import webbrowser
 from collections.abc import Callable
-from tkinter import font as tkfont, ttk
+from tkinter import ttk
 
 from discord_profile_studio.auth.oauth import (
     DEFAULT_REDIRECT_URI,
@@ -25,9 +25,6 @@ from discord_profile_studio.gui.errors import unexpected
 from discord_profile_studio.widgets.api import token_account
 
 GAP = 8
-DIALOG_PADDING = 20
-# Characters a dialog is wide, enough for two fields side by side
-DIALOG_WIDTH = 64
 # Sent by a form each time its busy flag changes, the form must stay open while it is set
 BUSY_EVENT = "<<Busy>>"
 WIDGET_PREFIX = token_account("")
@@ -359,70 +356,3 @@ class SignOutForm(_Form):
             return f"Removed the token for {account!r} from the {store.name} backend"
 
         self._work("Signing out...", work)
-
-
-class _Dialog[F: (SignInForm, SignOutForm)](tk.Toplevel):
-    form: F
-
-    def __init__(self, master: tk.Misc) -> None:
-        super().__init__(master)
-        self.body: ttk.Frame = ttk.Frame(self, style="Panel.TFrame", padding=DIALOG_PADDING)
-
-    def _open(self, title: str) -> None:
-        self.title(title)
-        self.resizable(width=True, height=False)
-        width = tkfont.nametofont("TkDefaultFont", root=self).measure("0") * DIALOG_WIDTH
-        self.minsize(width + 2 * DIALOG_PADDING, 1)
-        self.body.columnconfigure(0, weight=1, minsize=width)
-        self.body.pack(fill="both", expand=True)
-        self.form.build()
-        self.form.grid(sticky="ew")
-        self.form.first.focus_set()
-
-    def show(self) -> None:
-        self.transient(self.master.winfo_toplevel())
-        self.protocol("WM_DELETE_WINDOW", self.cancel)
-        self.bind("<Escape>", lambda _: self.cancel())
-
-    def cancel(self) -> None:
-        self.form.cancel()
-
-    def _closing(self, done: Callable[[str, str], None]) -> Callable[[str, str], None]:
-        def finished(message: str, client_id: str) -> None:
-            self.destroy()
-            done(message, client_id)
-
-        return finished
-
-
-class SignInDialog(_Dialog[SignInForm]):
-    def __init__(
-        self,
-        master: tk.Misc,
-        store: TokenStore,
-        done: Callable[[str, str], None],
-        client_id: str = "",
-    ) -> None:
-        super().__init__(master)
-        self.form = SignInForm(self.body, store, self._closing(done), self.destroy, client_id)
-
-    def build(self) -> None:
-        self._open("Sign in with Discord")
-
-
-class SignOutDialog(_Dialog[SignOutForm]):
-    def __init__(
-        self,
-        master: tk.Misc,
-        store: TokenStore,
-        account: str,
-        done: Callable[[str, str], None],
-        client_id: str = "",
-    ) -> None:
-        super().__init__(master)
-        self.form = SignOutForm(
-            self.body, store, account, self._closing(done), self.destroy, client_id
-        )
-
-    def build(self) -> None:
-        self._open("Sign out")

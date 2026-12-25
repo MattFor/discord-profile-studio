@@ -2,7 +2,7 @@ import tkinter as tk
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
-from tkinter import font, messagebox, ttk
+from tkinter import messagebox, ttk
 
 from discord_profile_studio.auth.encrypted_store import EncryptedFileStore
 from discord_profile_studio.auth.redaction import mask
@@ -19,28 +19,30 @@ from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import AuthError, StudioError, TokenNotFoundError
 from discord_profile_studio.core.paths import token_file
 from discord_profile_studio.gui.components.background import run_in_background
+from discord_profile_studio.gui.components.rail import Rail, RailItem
+from discord_profile_studio.gui.components.rail_form import RailForm
+from discord_profile_studio.gui.components.scrollable import ScrollableFrame
 from discord_profile_studio.gui.editor.account_dialogs import (
+    BUSY_EVENT,
     WIDGET_PREFIX,
-    SignInDialog,
-    SignOutDialog,
+    SignInForm,
+    SignOutForm,
     describe,
+)
+from discord_profile_studio.gui.editor.fields import (
+    LABEL_EDGES,
+    NOTE_MIN_WRAP,
+    STACK_GAP,
+    LabelledCombo,
 )
 from discord_profile_studio.gui.editor.sections.base import EditorSection
 from discord_profile_studio.gui.sections import Section
 
-# Column id, heading and a usual widest value, measured in the list's font to size the column
-COLUMNS = (
-    ("account", "Account", "Stats (1234567890)"),
-    ("kind", "Kind", "widget bot"),
-    ("scopes", "Scopes", "identify rpc"),
-    ("expires", "Expires", "2026-12-31 (expired)"),
-    ("token", "Access token", mask("0" * 12)),
-)
-# Hidden in this order when the list is too narrow, so the account names never get cut;
-# the account column takes whatever width is left
-OPTIONAL = ("scopes", "token")
-CELL_PAD = 14
-FRAME = 10
+PAGE_PADDING = (20, 18)
+GAP = 8
+# The rail's key of the sign-in page, no account name can hold a null character
+SIGN_IN = "\0"
+FACTS = ("Kind", "Application", "Scopes", "Expires", "Access token")
 LOCKED = "The encrypted token store is locked, unlock it to list its tokens"
 
 
@@ -87,105 +89,184 @@ def _expiry(token: Token) -> str:
     return f"{moment:%Y-%m-%d} (expired)" if token.expired else f"{moment:%Y-%m-%d %H:%M}"
 
 
+def _facts(row: Row) -> dict[str, str]:
+    application = row.account.removeprefix(WIDGET_PREFIX) if row.widget else ""
+    token = row.token
+
+    if token is None:
+        return {"Application": application, "Expires": "unreadable"}
+
+    return {
+        "Kind": "widget bot" if row.widget else token.kind.value,
+        "Application": application,
+        "Scopes": " ".join(token.scopes or []),
+        "Expires": _expiry(token),
+        "Access token": mask(token.access_token),
+    }
+
+
+def _advice(row: Row) -> str:
+    if row.token is None:
+        fix = "Remove it" if row.widget else "Sign out to remove it, then sign in again"
+        return f"{row.problem}\n{fix}."
+
+    if row.token.expired:
+        return (
+            "Discord no longer accepts this token. "
+            "Sign in again with the same account name to replace it."
+        )
+
+    return ""
+
+
+def _item(row: Row, names: dict[str, str]) -> RailItem:
+    token = row.token
+    expired = token is not None and token.expired
+    title, summary = row.account, "Never expires"
+
+    if row.widget:
+        summary = row.account.removeprefix(WIDGET_PREFIX)
+        title = names.get(summary) or "Widget"
+    elif token is not None and token.expires_at is not None:
+        summary = f"Until {token.expires_at.astimezone():%Y-%m-%d}"
+
+    if token is None or expired:
+        summary = "Expired" if expired else "Unreadable"
+
+    group = "Widget bots" if row.widget else "Accounts"
+
+    return RailItem(row.account, title, summary, problem=token is None or expired, group=group)
+
+
+# width=1: a wrapping label must not ask for width, or wrapping and layout chase each other
+def _text(parent: ttk.Frame, variable: tk.StringVar, style: str) -> ttk.Label:
+    label = ttk.Label(parent, textvariable=variable, style=style, justify="left", width=1)
+    label.bind(
+        "<Configure>",
+        lambda event: label.configure(wraplength=max(event.width - LABEL_EDGES, NOTE_MIN_WRAP)),
+    )
+
+    return label
+
+
 class AccountSection(EditorSection):
     section: Section = Section.ACCOUNT
     status: tk.StringVar
+    message: ttk.Label
     backend: tk.StringVar
     backend_info: tk.StringVar
+    # In the aside, they exist only once it is built
     backend_box: ttk.Combobox
     use_button: ttk.Button
     refresh_button: ttk.Button
+    rail: Rail
+    scroll: ScrollableFrame
+    page: ttk.Frame
+    title: tk.StringVar
+    home: ttk.Frame
+    details: ttk.Frame
+    retry_button: ttk.Button
     sign_in_button: ttk.Button
     sign_out_button: ttk.Button
     remove_button: ttk.Button
-    tree: ttk.Treeview
 
     def build(self) -> None:
         self._rows: list[Row] = []
         self._generation: int = 0
         self._shown: bool = False
         self._note: str = ""
+        self._note_problem: bool = False
         self._client_id: str = ""
-        self.dialog: tk.Toplevel | None = None
+        # The rail's key of the open page, None while the home page shows
+        self.opened: str | None = None
+        self.form: SignInForm | SignOutForm | None = None
+        self.busy: bool = False
         self.status = tk.StringVar()
         self.backend = tk.StringVar()
-        self.backend_info = tk.StringVar()
+        self.backend_info = tk.StringVar(value=self._where())
+        self.refresh_text: tk.StringVar = tk.StringVar(value="Refresh")
 
-        # Packed bottom up first, so at the minimum height the list shrinks, not the buttons
-        status = ttk.Label(self, textvariable=self.status, justify="left")
-        status.pack(side="bottom", fill="x", pady=(6, 0))
-        status.bind("<Configure>", lambda event: status.configure(wraplength=event.width))
+        # Packed first, so at the minimum height the page shrinks, not the message
+        self.message = _text(self, self.status, "TLabel")
+        self.message.pack(side="bottom", fill="x", pady=(6, 0))
+        body = RailForm(self, self.open_page)
+        body.build()
+        body.pack(fill="both", expand=True)
+        self.rail, self.scroll = body.rail, body.scroll
 
-        actions = ttk.Frame(self)
-        actions.pack(side="bottom", fill="x", pady=(8, 0))
-        self.refresh_button = ttk.Button(actions, text="Refresh", command=self.refresh)
-        self.refresh_button.pack(side="left")
-        self.sign_in_button = ttk.Button(actions, text="Sign in...", command=self.sign_in)
-        self.sign_in_button.pack(side="left", padx=(8, 0))
-        self.remove_button = ttk.Button(
-            actions, text="Remove token", style="Danger.TButton", command=self.remove
-        )
-        self.remove_button.pack(side="right")
-        self.sign_out_button = ttk.Button(
-            actions, text="Sign out", style="Danger.TButton", command=self.sign_out
-        )
-        self.sign_out_button.pack(side="right", padx=(0, 8))
+        self.page = ttk.Frame(self.scroll.inner, style="Panel.TFrame", padding=PAGE_PADDING)
+        self.page.pack(fill="x")
+        self.title = tk.StringVar(value="Accounts")
+        _text(self.page, self.title, "Panel.Title.TLabel").pack(fill="x")
+        self._build_home()
+        self._build_details()
+        # What a running store or sign-in blocks, the aside adds its own
+        self.controls: list[ttk.Button] = [self.retry_button, self.sign_in_button]
 
-        self._build_backend()
-
-        listing = ttk.Frame(self)
-        listing.pack(fill="both", expand=True, pady=(10, 0))
-        self.tree = ttk.Treeview(
-            listing,
-            columns=[column for column, *_ in COLUMNS],
-            show="headings",
-            selectmode="browse",
-            height=5,
-        )
-        scrollbar = ttk.Scrollbar(listing, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=scrollbar.set)
-        scrollbar.pack(side="right", fill="y")
-        self.tree.pack(side="left", fill="both", expand=True)
-
-        style = ttk.Style(self)
-        body = font.Font(self, font=style.lookup("Treeview", "font") or "TkDefaultFont")
-        head = font.Font(self, font=style.lookup("Treeview.Heading", "font") or "TkHeadingFont")
-        self.widths: dict[str, int] = {}
-
-        for column, heading, sample in COLUMNS:
-            width = max(body.measure(sample), head.measure(heading)) + CELL_PAD
-            self.widths[column] = width
-            self.tree.heading(column, text=heading, anchor="w")
-            self.tree.column(column, width=width, minwidth=width, stretch=False)
-
-        # The border and padding take a few pixels of the reported width
-        self.tree.bind("<Configure>", lambda event: self.fit_columns(event.width - FRAME))
-        self.tree.bind("<<TreeviewSelect>>", lambda _: self._update_buttons())
         self.bind("<Map>", lambda _: self._first_show())
         unwatch = self.tokens.watch(self._tokens_changed)
         self.bind("<Destroy>", lambda _: unwatch(), add="+")
+        self._render()
+
+    # Shown while no token can be: before the first load, or with an empty, locked or broken store
+    def _build_home(self) -> None:
+        self.home = ttk.Frame(self.page, style="Panel.TFrame")
+        self.home_title: tk.StringVar = tk.StringVar(value="Accounts")
+        self.home_note: tk.StringVar = tk.StringVar()
+        _text(self.home, self.home_note, "Panel.Muted.TLabel").pack(fill="x")
+        self.retry_button = ttk.Button(
+            self.home, style="Panel.Accent.TButton", command=self.refresh
+        )
+        self.sign_in_button = ttk.Button(
+            self.home, text="Sign in...", style="Panel.Accent.TButton", command=self.sign_in
+        )
+
+    def _build_details(self) -> None:
+        self.details = ttk.Frame(self.page, style="Panel.TFrame")
+        self.details.columnconfigure(1, weight=1)
+        self.facts: dict[str, tk.StringVar] = {}
+        self.fact_labels: dict[str, tuple[ttk.Label, ttk.Label]] = {}
+
+        for index, name in enumerate(FACTS):
+            self.facts[name] = tk.StringVar()
+            caption = ttk.Label(self.details, text=name, style="Panel.Muted.TLabel")
+            caption.grid(row=index, column=0, sticky="nw", padx=(0, 24), pady=(0, 14))
+            value = _text(self.details, self.facts[name], "Panel.TLabel")
+            value.grid(row=index, column=1, sticky="ew", pady=(0, 14))
+            self.fact_labels[name] = caption, value
+
+        self.advice: tk.StringVar = tk.StringVar()
+        self.advice_label: ttk.Label = _text(self.details, self.advice, "Panel.Muted.TLabel")
+        self.advice_label.grid(row=len(FACTS), column=0, columnspan=2, sticky="ew", pady=(0, 14))
+        self.sign_out_button = ttk.Button(
+            self.details, text="Sign out", style="Panel.Danger.TButton", command=self.sign_out
+        )
+        self.remove_button = ttk.Button(
+            self.details, text="Remove token", style="Panel.Danger.TButton", command=self.remove
+        )
+
+        for button in (self.sign_out_button, self.remove_button):
+            button.grid(row=len(FACTS) + 1, column=0, columnspan=2, sticky="e", pady=(4, 0))
+
+    def build_aside(self, master: tk.Misc) -> ttk.Frame:
+        aside = ttk.Frame(master, padding=PAGE_PADDING)
+        ttk.Label(aside, text="Token store", style="Heading.TLabel").pack(anchor="w")
+        field = LabelledCombo(aside, "Backend", (AUTO, *BACKENDS), stacked=True)
+        field.variable = self.backend
+        field.build()
+        field.pack(fill="x", pady=(STACK_GAP, 0))
+        self.backend_box = field.combo
+        self.use_button = ttk.Button(field, text="Use", command=self.use_backend)
+        self.use_button.grid(row=1, column=1, sticky="ns", padx=(GAP, 0))
+        _text(aside, self.backend_info, "Muted.TLabel").pack(fill="x", pady=(STACK_GAP, 0))
+        self.refresh_button = ttk.Button(
+            aside, textvariable=self.refresh_text, command=self.refresh
+        )
+        self.refresh_button.pack(anchor="w", pady=(STACK_GAP, 0))
+        self.controls += [self.use_button, self.refresh_button]
         self._update_buttons()
 
-    def _build_backend(self) -> None:
-        box = ttk.Frame(self)
-        box.pack(fill="x")
-        box.columnconfigure(3, weight=1)
-        self.backend_info.set(self._where())
-
-        ttk.Label(box, text="Token backend").grid(row=1, column=0, sticky="w", padx=(0, 8))
-        self.backend_box = ttk.Combobox(
-            box,
-            textvariable=self.backend,
-            values=(AUTO, *BACKENDS),
-            state="readonly",
-            width=16,
-        )
-        self.backend_box.grid(row=1, column=1, sticky="w")
-        self.use_button = ttk.Button(box, text="Use", command=self.use_backend)
-        self.use_button.grid(row=1, column=2, sticky="w", padx=(8, 0))
-        info = ttk.Label(box, textvariable=self.backend_info, style="Muted.TLabel")
-        info.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(4, 0))
-        info.bind("<Configure>", lambda event: info.configure(wraplength=event.width))
+        return aside
 
     @staticmethod
     def _where() -> str:
@@ -198,21 +279,15 @@ class AccountSection(EditorSection):
     def write(self) -> None:
         pass
 
-    def fit_columns(self, width: int) -> None:
-        shown = [column for column, *_ in COLUMNS]
+    def open_page(self, key: str) -> None:
+        if key == SIGN_IN:
+            self.sign_in()
+        elif key != self.opened and self._leave():
+            self.opened = key
+            self.scroll.canvas.yview_moveto(0)
 
-        for column in OPTIONAL:
-            if sum(self.widths[name] for name in shown) <= width:
-                break
-
-            shown.remove(column)
-
-        if list(self.tree.cget("displaycolumns")) != shown:
-            self.tree.configure(displaycolumns=shown)
-
-        # Sized by hand, Tk's own stretching keeps an overflow from before the first layout
-        rest = sum(self.widths[name] for name in shown if name != "account")
-        self.tree.column("account", width=max(self.widths["account"], width - rest))
+        # Also puts the rail back on the page that stays when nothing was opened
+        self._render()
 
     # Opening the store can ask for its passphrase, so it waits until the tab is first shown
     def _first_show(self) -> None:
@@ -225,9 +300,12 @@ class AccountSection(EditorSection):
         if self._shown:
             self.refresh()
 
-    def refresh(self, note: str = "") -> None:
+    def refresh(self, note: str = "", *, problem: bool = False) -> None:
         self._shown = True
-        self._note = note or self._note
+
+        if note:
+            self._note, self._note_problem = note, problem
+
         self._show_setting()
         self._generation += 1
         generation = self._generation
@@ -274,6 +352,16 @@ class AccountSection(EditorSection):
             return
 
         self._rows = result.rows
+
+        if result.locked:
+            self._set_home(
+                "Token store is locked",
+                "The tokens show up here once the store is unlocked.",
+                "Unlock...",
+            )
+        else:
+            self._set_home("No tokens yet", "Sign in to add the first account.")
+
         self._render()
 
         available = ", ".join(name for name, ready in result.available.items() if ready)
@@ -281,8 +369,14 @@ class AccountSection(EditorSection):
         self.backend_info.set(
             f"In use: {result.backend}{state}. Available: {available or 'none'}. {self._where()}"
         )
-        self.refresh_button.configure(text="Unlock..." if result.locked else "Refresh")
-        self.status.set(self._note or self._summary(result))
+        self.refresh_text.set("Unlock..." if result.locked else "Refresh")
+
+        if self._note:
+            self._say(self._note, problem=self._note_problem)
+        else:
+            broken = any(row.token is None for row in result.rows)
+            self._say(self._summary(result), problem=broken)
+
         self._note = ""
 
     def _summary(self, listing: Listing) -> str:
@@ -307,15 +401,23 @@ class AccountSection(EditorSection):
 
         self._idle()
         self._rows = []
+        self._set_home(
+            "Token store cannot be read",
+            "The reason is shown at the bottom. Try again or choose another backend.",
+            "Try again",
+        )
+        # Nothing is known about the store any more
+        self.backend_info.set(self._where())
+        self.refresh_text.set("Refresh")
         self._render()
-        self.status.set(describe(error))
+        self._say(describe(error), problem=True)
         self._note = ""
 
     def _show_setting(self) -> None:
         try:
             name = config.load().token_backend
         except StudioError as e:
-            self.status.set(describe(e))
+            self._say(describe(e), problem=True)
             return
 
         try:
@@ -323,19 +425,95 @@ class AccountSection(EditorSection):
         except AuthError:
             self.backend.set(name)
 
+    def _set_home(self, title: str, note: str, retry: str = "") -> None:
+        self.home_title.set(title)
+        self.home_note.set(note)
+        self.retry_button.configure(text=retry)
+        shown, hidden = self.retry_button, self.sign_in_button
+
+        if not retry:
+            shown, hidden = hidden, shown
+
+        hidden.pack_forget()
+        shown.pack(anchor="w", pady=(STACK_GAP, 0))
+
     def _render(self) -> None:
-        names = self._names()
-        selected = self._selected()
+        accounts = [row.account for row in self._rows]
 
-        self.tree.delete(*self.tree.get_children())
+        # The token of an open sign-out page was removed elsewhere
+        if self.opened != SIGN_IN and self.opened not in accounts:
+            self._leave()
 
-        for row in self._rows:
-            self.tree.insert("", "end", iid=row.account, values=self._values(row, names))
+        if self.form is None and self.opened not in accounts:
+            self.opened = accounts[0] if accounts else None
 
-        if selected is not None and self.tree.exists(selected.account):
-            self.tree.selection_set(selected.account)
+        self._render_rail()
+        row = self._selected()
+
+        if self.form is not None:
+            self.title.set(
+                "Sign in with Discord" if isinstance(self.form, SignInForm) else "Sign out"
+            )
+            self._show(self.form)
+        elif row is not None:
+            self._show_token(row)
+        else:
+            self.title.set(self.home_title.get())
+            self._show(self.home)
 
         self._update_buttons()
+
+    def _render_rail(self) -> None:
+        names = self._names()
+        accounts = [_item(row, names) for row in self._rows if not row.widget]
+        bots = [_item(row, names) for row in self._rows if row.widget]
+        sign_in = RailItem(SIGN_IN, "Sign in", "Add an account", add=True, group="Accounts")
+        items = [*accounts, sign_in, *bots]
+        opened = next((item.key for item in items if item.key == self.opened), None)
+
+        # Only a row that goes away loses its mark
+        if opened is None and self.rail.selected is not None:
+            self.rail.set_items([])
+
+        self.rail.set_items(items)
+
+        if opened is not None and self.rail.selected != opened:
+            self.rail.select(opened)
+
+    def _show_token(self, row: Row) -> None:
+        self.title.set(_item(row, self._names()).title)
+        facts = _facts(row)
+
+        for name, labels in self.fact_labels.items():
+            value = facts.get(name, "")
+            self.facts[name].set(value)
+
+            for label in labels:
+                label.grid() if value else label.grid_remove()
+
+        broken = row.token is None or row.token.expired
+        self.fact_labels["Expires"][1].configure(
+            style="Panel.Error.TLabel" if broken else "Panel.TLabel"
+        )
+        self.advice.set(_advice(row))
+        shown, hidden = self.sign_out_button, self.remove_button
+
+        if row.widget:
+            shown, hidden = hidden, shown
+
+        hidden.grid_remove()
+        shown.grid()
+        self.advice_label.grid() if broken else self.advice_label.grid_remove()
+        self._show(self.details)
+
+    def _show(self, content: ttk.Frame) -> None:
+        if content.winfo_manager():
+            return
+
+        for other in (self.home, self.details):
+            other.pack_forget()
+
+        content.pack(fill="x", pady=(STACK_GAP, 0))
 
     @staticmethod
     def label(account: str, names: dict[str, str] | None = None) -> str:
@@ -346,51 +524,37 @@ class AccountSection(EditorSection):
 
         return f"{(names or {}).get(application_id) or 'Widget'} ({application_id})"
 
-    def _values(self, row: Row, names: dict[str, str]) -> tuple[str, ...]:
-        label = self.label(row.account, names)
-
-        if row.token is None:
-            return (label, "", "", "unreadable", "")
-
-        token = row.token
-        kind = "widget bot" if row.widget else token.kind.value
-
-        return (
-            label,
-            kind,
-            " ".join(token.scopes or []),
-            _expiry(token),
-            mask(token.access_token),
-        )
-
     def _selected(self) -> Row | None:
-        chosen = self.tree.selection()
+        return next((row for row in self._rows if row.account == self.opened), None)
 
-        return next((row for row in self._rows if chosen and row.account == chosen[0]), None)
-
+    # A form that signs in or out blocks the same buttons and keeps its page open
     def _update_buttons(self) -> None:
-        row = self._selected()
+        signing = self.form is not None and self.form.busy
+        blocked = self.busy or signing
+        row = None if blocked else self._selected()
+
+        for button in self.controls:
+            button.state(["disabled" if blocked else "!disabled"])
 
         self.sign_out_button.state(["!disabled"] if row and not row.widget else ["disabled"])
         self.remove_button.state(["!disabled"] if row and row.widget else ["disabled"])
 
+        if self.rail.locked != signing:
+            self.rail.lock(locked=signing)
+
+    def _say(self, message: str, *, problem: bool = False) -> None:
+        self.message.configure(style="Error.TLabel" if problem else "TLabel")
+        self.status.set(message)
+
     def _busy(self, message: str = "") -> None:
         if message:
-            self.status.set(message)
+            self._say(message)
 
-        for button in (
-            self.refresh_button,
-            self.sign_in_button,
-            self.sign_out_button,
-            self.remove_button,
-            self.use_button,
-        ):
-            button.state(["disabled"])
+        self.busy = True
+        self._update_buttons()
 
     def _idle(self) -> None:
-        for button in (self.refresh_button, self.sign_in_button, self.use_button):
-            button.state(["!disabled"])
-
+        self.busy = False
         self._update_buttons()
 
     def use_backend(self) -> None:
@@ -410,22 +574,28 @@ class AccountSection(EditorSection):
             self._idle()
 
             if isinstance(result, Exception):
-                self.status.set(describe(result))
+                self._say(describe(result), problem=True)
                 return
 
+            # An open form would still write to the old store
+            self._leave()
+            self._render()
             self.tokens.forget()
             self.refresh(note=f"The token backend is now {result}")
 
         self._busy("Opening the token store...")
         run_in_background(self, work, finished)
 
-    def _raise_dialog(self) -> bool:
-        if self.dialog is not None and self.dialog.winfo_exists():
-            self.dialog.lift()
-            self.dialog.focus_set()
-            return True
+    # False while the form is signing in or out, a worker would outlive its page
+    def _leave(self) -> bool:
+        if self.form is not None:
+            if self.form.busy:
+                return False
 
-        return False
+            self.form.destroy()
+            self.form = None
+
+        return True
 
     # The buttons wait while the store opens, then then() gets it unlocked
     def _unlocked(self, then: Callable[[TokenStore], None]) -> None:
@@ -433,7 +603,7 @@ class AccountSection(EditorSection):
             self._idle()
 
             if store is None:
-                self.status.set(LOCKED)
+                self._say(LOCKED)
             else:
                 then(store)
 
@@ -441,27 +611,28 @@ class AccountSection(EditorSection):
         self.tokens.store(done)
 
     def sign_in(self) -> None:
-        if not self._raise_dialog():
+        if not self.busy and not isinstance(self.form, SignInForm):
             self._unlocked(self._sign_in)
 
     def _sign_in(self, store: TokenStore) -> None:
-        dialog = SignInDialog(self, store, self._done, self._client_id)
-        dialog.build()
-        dialog.show()
-        self.dialog = dialog
+        if self._leave():
+            form = SignInForm(self.page, store, self._done, self._cancelled, self._client_id)
+            self._open_form(form, SIGN_IN)
 
     def sign_out(self) -> None:
         row = self._selected()
 
-        if row is not None and not row.widget and not self._raise_dialog():
+        if row is not None and not row.widget and self.form is None:
             self._unlocked(partial(self._sign_out, row))
 
     def _sign_out(self, row: Row, store: TokenStore) -> None:
         if row.token is not None and row.token.kind is TokenKind.OAUTH:
-            dialog = SignOutDialog(self, store, row.account, self._done, self._client_id)
-            dialog.build()
-            dialog.show()
-            self.dialog = dialog
+            if self._leave():
+                form = SignOutForm(
+                    self.page, store, row.account, self._done, self._cancelled, self._client_id
+                )
+                self._open_form(form, row.account)
+
             return
 
         with self.guard():
@@ -505,12 +676,40 @@ class AccountSection(EditorSection):
     def _delete(self, store: TokenStore, account: str, message: str) -> None:
         def finished(result: Exception | None) -> None:
             self._idle()
-            self.refresh(note=describe(result) if isinstance(result, Exception) else message)
+            failed = isinstance(result, Exception)
+            self.refresh(note=describe(result) if failed else message, problem=failed)
 
         self._busy("Removing...")
         run_in_background(self, partial(store.delete, account), finished)
 
+    def _open_form(self, form: SignInForm | SignOutForm, key: str) -> None:
+        self.form = form
+        self.opened = key
+        form.build()
+        form.bind(BUSY_EVENT, lambda _: self._update_buttons())
+        self._bind_keys(form)
+        self._render()
+        self.scroll.canvas.yview_moveto(0)
+
+        # Opening the store can take long enough to leave the tab
+        if self.winfo_viewable():
+            form.first.focus_set()
+
+    def _bind_keys(self, widget: tk.Misc) -> None:
+        for child in widget.winfo_children():
+            child.bind("<FocusIn>", lambda _, child=child: self.scroll.reveal(child), add="+")
+            child.bind("<Escape>", lambda _: self.form and self.form.cancel())
+            self._bind_keys(child)
+
+    def _cancelled(self) -> None:
+        self.form = None
+        self._render()
+
     def _done(self, message: str, client_id: str) -> None:
-        self.dialog = None
+        # The new account opens once it is listed
+        if isinstance(self.form, SignInForm):
+            self.opened = self.form.account.get().strip()
+
+        self.form = None
         self._client_id = client_id or self._client_id
         self.refresh(note=message)

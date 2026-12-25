@@ -32,14 +32,12 @@ from discord_profile_studio.core.exceptions import AuthError
 from discord_profile_studio.gui import tokens as tokens_module
 from discord_profile_studio.gui.editor.account_dialogs import (
     BUSY_EVENT,
-    SignInDialog,
     SignInForm,
-    SignOutDialog,
     SignOutForm,
 )
 from discord_profile_studio.gui.editor.panel import EditorPanel
 from discord_profile_studio.gui.editor.sections import account as account_module
-from discord_profile_studio.gui.editor.sections.account import LOCKED, AccountSection
+from discord_profile_studio.gui.editor.sections.account import LOCKED, SIGN_IN, AccountSection
 from discord_profile_studio.gui.editor.sections.widgets import WidgetsSection
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
@@ -153,6 +151,7 @@ def poster(monkeypatch: pytest.MonkeyPatch) -> Poster:
 def section(root: tk.Tk, state: AppState) -> Iterator[AccountSection]:
     section = AccountSection(root, state)
     section.build()
+    section.build_aside(root)
     yield section
     settle(root, section)
 
@@ -167,10 +166,10 @@ def wait(root: tk.Misc, condition: Callable[[], bool]) -> None:
 
 
 def settle(root: tk.Tk, section: AccountSection) -> None:
-    wait(root, lambda: section.refresh_button.instate(["!disabled"]))
+    wait(root, lambda: not section.busy)
 
 
-def loaded(root: tk.Tk, section: AccountSection) -> list[list[str]]:
+def loaded(root: tk.Tk, section: AccountSection) -> list[str]:
     section.refresh()
     settle(root, section)
     return rows(section)
@@ -183,26 +182,22 @@ def opened(root: tk.Tk, section: AccountSection) -> TokenStore | Exception:
     return found[0]
 
 
-def rows(section: AccountSection) -> list[list[str]]:
-    return [
-        [str(value) for value in section.tree.item(item, "values")]
-        for item in section.tree.get_children()
-    ]
+def rows(section: AccountSection) -> list[str]:
+    return [item.key for item in section.rail.items if item.key != SIGN_IN]
 
 
-def select(section: AccountSection, account: str) -> None:
-    section.tree.selection_set(account)
-    section.tree.event_generate("<<TreeviewSelect>>")
-    section.update()
+def facts(section: AccountSection, account: str) -> dict[str, str]:
+    section.open_page(account)
+    return {name: value.get() for name, value in section.facts.items() if value.get()}
 
 
-def dialog_of[T](section: AccountSection, kind: type[T]) -> T:
-    assert isinstance(section.dialog, kind)
-    return section.dialog
+def form_of[T](section: AccountSection, kind: type[T]) -> T:
+    assert isinstance(section.form, kind)
+    return section.form
 
 
-def finished(root: tk.Tk, dialog: SignInDialog | SignOutDialog) -> None:
-    wait(root, lambda: not dialog.winfo_exists() or not dialog.form.busy)
+def finished(root: tk.Tk, form: SignInForm | SignOutForm) -> None:
+    wait(root, lambda: not form.winfo_exists() or not form.busy)
 
 
 def entries(widget: tk.Misc) -> list[ttk.Entry]:
@@ -233,15 +228,48 @@ def test_build_read_and_write_leave_the_store_alone(
 
 @pytest.mark.usefixtures("keyring_store")
 def test_lists_every_token_masked(root: tk.Tk, section: AccountSection):
-    listed = loaded(root, section)
+    bot = token_account(WIDGET_APP)
 
-    assert [row[0] for row in listed] == ["main", "old", f"Stats ({WIDGET_APP})"]
-    assert [row[1] for row in listed] == ["oauth", "oauth", "widget bot"]
-    assert listed[0][2] == "identify rpc"
-    assert listed[0][4] == "********2345"
-    assert listed[2][3] == "never"
+    assert loaded(root, section) == ["main", "old", bot]
+
+    shown = [facts(section, account) for account in ("main", "old", bot)]
+    assert [fact["Kind"] for fact in shown] == ["oauth", "oauth", "widget bot"]
+    assert shown[0]["Scopes"] == "identify rpc"
+    assert shown[0]["Access token"] == "********2345"
+    assert shown[2]["Expires"] == "never"
+    assert shown[2]["Application"] == WIDGET_APP
     assert section.status.get() == "3 token(s) in the keyring backend"
-    assert all(secret not in str(listed) for secret in (ACCESS, OLD_ACCESS, BOT))
+    visible = f"{shown} {section.rail.items}"
+    assert all(secret not in visible for secret in (ACCESS, OLD_ACCESS, BOT))
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_the_rail_groups_accounts_and_widget_bots_around_sign_in(
+    root: tk.Tk, section: AccountSection
+):
+    loaded(root, section)
+
+    assert [(item.group, item.title) for item in section.rail.items] == [
+        ("Accounts", "main"),
+        ("Accounts", "old"),
+        ("Accounts", "Sign in"),
+        ("Widget bots", "Stats"),
+    ]
+    assert section.rail.selected == "main"
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_works_without_an_aside(root: tk.Tk, state: AppState):
+    section = AccountSection(root, state)
+    section.build()
+
+    assert len(loaded(root, section)) == 3
+
+    section.backend.set("encrypted-file")
+    section.use_backend()
+    settle(root, section)
+
+    assert section.status.get() == "The token backend is now encrypted-file"
 
 
 @pytest.mark.usefixtures("keyring_store")
@@ -281,10 +309,12 @@ def test_a_failed_load_says_why_and_opens_the_store_again_next_time(
 
 @pytest.mark.usefixtures("keyring_store")
 def test_marks_an_expired_token(root: tk.Tk, section: AccountSection):
-    listed = loaded(root, section)
+    loaded(root, section)
 
-    assert listed[1][3].endswith("(expired)")
-    assert "expired" not in listed[0][3]
+    assert facts(section, "old")["Expires"].endswith("(expired)")
+    assert "no longer accepts" in section.advice.get()
+    assert "expired" not in facts(section, "main")["Expires"]
+    assert [item.key for item in section.rail.items if item.problem] == ["old"]
 
 
 @pytest.mark.usefixtures("keyring_store")
@@ -293,26 +323,9 @@ def test_a_widget_of_an_unknown_favourite_still_reads_as_its_application(
 ):
     state.current.widgets = []
 
-    assert loaded(root, section)[2][0] == f"Widget ({WIDGET_APP})"
+    loaded(root, section)
 
-
-@pytest.mark.parametrize(
-    ("extra", "hidden"),
-    [(400, []), (-10, ["scopes"]), (-120, ["scopes", "token"])],
-)
-def test_a_narrow_list_hides_the_least_useful_columns_first(
-    section: AccountSection, extra: int, hidden: list[str]
-):
-    widths = section.widths
-    width = sum(widths.values()) + extra
-
-    section.fit_columns(width)
-
-    shown = list(section.tree.cget("displaycolumns"))
-    assert [column for column in widths if column not in shown] == hidden
-    assert sum(int(section.tree.column(column, "width")) for column in shown) == max(
-        width, sum(widths[column] for column in shown)
-    )
+    assert (section.rail.items[-1].title, section.rail.items[-1].summary) == ("Widget", WIDGET_APP)
 
 
 @pytest.mark.usefixtures("keyring_store")
@@ -340,10 +353,11 @@ def test_an_unreadable_token_is_listed_with_its_problem(
     assert keyring_store
     vault.entries[(SERVICE, "main")] = "{broken"
 
-    listed = loaded(root, section)
-
-    assert listed[0][:4] == ["main", "", "", "unreadable"]
+    assert loaded(root, section)[0] == "main"
+    assert facts(section, "main") == {"Expires": "unreadable"}
+    assert section.rail.items[0].problem
     assert "could not be read" in section.status.get()
+    assert section.advice.get().partition("\n")[0] in section.status.get()
 
 
 @pytest.mark.usefixtures("keyring_store")
@@ -387,7 +401,7 @@ def test_a_locked_store_stays_locked_until_asked_again(
     section.refresh()
     settle(root, section)
 
-    assert rows(section)[0][0] == "main"
+    assert rows(section) == ["main"]
     assert section.refresh_button.cget("text") == "Refresh"
 
 
@@ -467,29 +481,25 @@ def test_an_unavailable_keyring_is_refused_like_the_cli(root: tk.Tk, section: Ac
 
 @pytest.mark.usefixtures("keyring_store")
 def test_the_buttons_follow_the_selection(root: tk.Tk, section: AccountSection):
-    # Aqua sends no generated event to a widget that is not shown
-    root.deiconify()
-    section.pack()
-    wait(root, lambda: len(rows(section)) == 3)
-    settle(root, section)
+    loaded(root, section)
 
-    select(section, "main")
+    section.open_page("main")
     assert section.sign_out_button.instate(["!disabled"])
     assert section.remove_button.instate(["disabled"])
 
-    select(section, token_account(WIDGET_APP))
+    section.open_page(token_account(WIDGET_APP))
     assert section.sign_out_button.instate(["disabled"])
     assert section.remove_button.instate(["!disabled"])
 
 
-def open_sign_in(section: AccountSection) -> SignInDialog:
+def open_sign_in(section: AccountSection) -> SignInForm:
     section.sign_in()
-    wait(section, lambda: section.dialog is not None)
-    dialog = dialog_of(section, SignInDialog)
-    dialog.form.account.set("laptop")
-    dialog.form.client_id.set(CLIENT_ID)
-    dialog.form.client_secret.set(CLIENT_SECRET)
-    return dialog
+    wait(section, lambda: section.form is not None)
+    form = form_of(section, SignInForm)
+    form.account.set("laptop")
+    form.client_id.set(CLIENT_ID)
+    form.client_secret.set(CLIENT_SECRET)
+    return form
 
 
 def test_sign_in_stores_the_exchanged_token(
@@ -499,44 +509,42 @@ def test_sign_in_stores_the_exchanged_token(
     poster: Poster,
     isolated: MagicMock,
 ):
-    dialog = open_sign_in(section)
+    form = open_sign_in(section)
 
-    dialog.form.open_browser()
+    form.open_browser()
     url = str(isolated.call_args.args[0])
     query = parse_qs(urlparse(url).query)
     assert query["client_id"] == [CLIENT_ID]
-    assert dialog.form.link.get() == url
+    assert form.link.get() == url
 
-    dialog.form.answer.set(
-        f"{dialog.form.redirect_uri.get()}?code={CODE}&state={query['state'][0]}"
-    )
-    dialog.form.submit()
-    finished(root, dialog)
+    form.answer.set(f"{form.redirect_uri.get()}?code={CODE}&state={query['state'][0]}")
+    form.submit()
+    finished(root, form)
     settle(root, section)
 
-    assert not dialog.winfo_exists()
+    assert not form.winfo_exists()
     assert poster.calls[0][0] == TOKEN_URL
     assert poster.calls[0][1]["code"] == CODE
     assert keyring_store.get("laptop").access_token == ACCESS
     assert section.status.get() == "Stored a token for 'laptop' in the keyring backend"
-    assert "laptop" in [row[0] for row in rows(section)]
+    assert section.rail.selected == "laptop"
 
 
 @pytest.mark.usefixtures("keyring_store")
-def test_sign_in_keeps_the_dialog_open_when_discord_refuses(
+def test_sign_in_keeps_the_form_open_when_discord_refuses(
     root: tk.Tk, section: AccountSection, poster: Poster
 ):
     poster.status = 400
-    dialog = open_sign_in(section)
-    dialog.form.open_browser()
-    dialog.form.answer.set(CODE)
+    form = open_sign_in(section)
+    form.open_browser()
+    form.answer.set(CODE)
 
-    dialog.form.submit()
-    finished(root, dialog)
+    form.submit()
+    finished(root, form)
 
-    assert dialog.winfo_exists()
-    assert dialog.form.status.get().startswith("Discord rejected the request: 400")
-    assert dialog.form.sign_in_button.instate(["!disabled"])
+    assert form.winfo_exists()
+    assert form.status.get().startswith("Discord rejected the request: 400")
+    assert form.sign_in_button.instate(["!disabled"])
 
 
 @pytest.mark.parametrize(
@@ -555,25 +563,25 @@ def test_sign_in_keeps_the_dialog_open_when_discord_refuses(
 def test_sign_in_checks_its_fields_before_calling_discord(
     section: AccountSection, name: str, value: str, message: str
 ):
-    dialog = open_sign_in(section)
-    dialog.form.open_browser()
-    dialog.form.answer.set(CODE)
+    form = open_sign_in(section)
+    form.open_browser()
+    form.answer.set(CODE)
 
-    variable: tk.StringVar = getattr(dialog.form, name)
+    variable: tk.StringVar = getattr(form, name)
     variable.set(value)
-    dialog.form.submit()
+    form.submit()
 
-    assert message in dialog.form.status.get()
-    assert not dialog.form.busy
+    assert message in form.status.get()
+    assert not form.busy
 
 
 @pytest.mark.usefixtures("vault")
 def test_sign_in_never_shows_the_secret_or_the_code(section: AccountSection):
-    dialog = open_sign_in(section)
+    form = open_sign_in(section)
 
-    masked = {str(e.cget("textvariable")) for e in entries(dialog) if e.cget("show") == "*"}
+    masked = {str(e.cget("textvariable")) for e in entries(form) if e.cget("show") == "*"}
 
-    assert masked == {str(dialog.form.client_secret), str(dialog.form.answer)}
+    assert masked == {str(form.client_secret), str(form.answer)}
 
 
 @pytest.fixture
@@ -670,7 +678,7 @@ def test_sign_out_asks_for_the_client_only_to_revoke(root: tk.Tk, keyring_store:
     assert not form.client_secret.get()
 
 
-def test_a_cancelled_passphrase_opens_no_sign_in_dialog(
+def test_a_cancelled_passphrase_opens_no_sign_in_form(
     root: tk.Tk, section: AccountSection, tmp_path: Path, mocker: MockerFixture
 ):
     EncryptedFileStore(tmp_path / "tokens.enc", PASSPHRASE).set("main", Token(access_token=ACCESS))
@@ -679,12 +687,12 @@ def test_a_cancelled_passphrase_opens_no_sign_in_dialog(
     section.sign_in()
     settle(root, section)
 
-    assert section.dialog is None
+    assert section.form is None
     assert section.status.get() == LOCKED
 
 
 @pytest.mark.usefixtures("keyring_store")
-def test_a_busy_dialog_cannot_be_closed(
+def test_a_busy_form_cannot_be_left(
     root: tk.Tk, section: AccountSection, poster: Poster, monkeypatch: pytest.MonkeyPatch
 ):
     gate = threading.Event()
@@ -694,39 +702,94 @@ def test_a_busy_dialog_cannot_be_closed(
         return poster(url, data=data)
 
     monkeypatch.setattr(httpx, "post", slow)
-    dialog = open_sign_in(section)
-    dialog.form.open_browser()
-    dialog.form.answer.set(CODE)
-    dialog.form.submit()
+    form = open_sign_in(section)
+    form.open_browser()
+    form.answer.set(CODE)
+    form.submit()
 
-    dialog.cancel()
+    form.cancel()
+    section.open_page("main")
     root.update()
-    assert dialog.winfo_exists()
+    assert form.winfo_exists()
+    assert section.rail.locked
+    assert section.rail.selected == SIGN_IN
+    assert section.use_button.instate(["disabled"])
 
     gate.set()
-    finished(root, dialog)
-    assert not dialog.winfo_exists()
+    finished(root, form)
+    settle(root, section)
+    assert not form.winfo_exists()
+    assert not section.rail.locked
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_another_page_closes_the_sign_in_form_and_empties_it(root: tk.Tk, section: AccountSection):
+    loaded(root, section)
+    form = open_sign_in(section)
+
+    section.open_page("old")
+
+    assert not form.winfo_exists()
+    assert not form.client_secret.get()
+    assert section.form is None
+    assert section.rail.selected == "old"
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_a_cancelled_sign_out_shows_the_token_again(root: tk.Tk, section: AccountSection):
+    loaded(root, section)
+    section.open_page("old")
+    section.sign_out()
+
+    form_of(section, SignOutForm).cancel()
+
+    assert section.rail.selected == "old"
+    assert section.details.winfo_manager()
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_a_refresh_keeps_the_open_form(root: tk.Tk, section: AccountSection):
+    loaded(root, section)
+    form = open_sign_in(section)
+
+    loaded(root, section)
+
+    assert section.form is form
+    assert form.client_secret.get() == CLIENT_SECRET
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_switching_the_backend_closes_a_form_of_the_old_store(root: tk.Tk, section: AccountSection):
+    loaded(root, section)
+    form = open_sign_in(section)
+    section.backend.set("encrypted-file")
+
+    section.use_backend()
+    settle(root, section)
+
+    assert not form.winfo_exists()
+    assert section.home.winfo_manager()
 
 
 @pytest.mark.usefixtures("vault")
-def test_a_second_sign_in_raises_the_open_dialog(section: AccountSection):
+def test_a_second_sign_in_keeps_the_open_form(section: AccountSection):
     first = open_sign_in(section)
 
     section.sign_in()
 
-    assert section.dialog is first
+    assert section.form is first
 
 
 def test_sign_out_removes_the_token(
     root: tk.Tk, section: AccountSection, keyring_store: KeyringStore
 ):
     loaded(root, section)
-    select(section, "main")
+    section.open_page("main")
 
     section.sign_out()
-    dialog = dialog_of(section, SignOutDialog)
-    dialog.form.submit()
-    finished(root, dialog)
+    form = form_of(section, SignOutForm)
+    form.submit()
+    finished(root, form)
     settle(root, section)
 
     assert "main" not in keyring_store.accounts()
@@ -737,15 +800,15 @@ def test_sign_out_can_revoke_first(
     root: tk.Tk, section: AccountSection, keyring_store: KeyringStore, poster: Poster
 ):
     loaded(root, section)
-    select(section, "main")
+    section.open_page("main")
     section.sign_out()
-    dialog = dialog_of(section, SignOutDialog)
-    dialog.form.revoke.set(True)
-    dialog.form.client_id.set(CLIENT_ID)
-    dialog.form.client_secret.set(CLIENT_SECRET)
+    form = form_of(section, SignOutForm)
+    form.revoke.set(True)
+    form.client_id.set(CLIENT_ID)
+    form.client_secret.set(CLIENT_SECRET)
 
-    dialog.form.submit()
-    finished(root, dialog)
+    form.submit()
+    finished(root, form)
 
     assert poster.calls == [
         (
@@ -766,32 +829,32 @@ def test_a_failed_revoke_keeps_the_token(
 ):
     poster.status = 400
     loaded(root, section)
-    select(section, "main")
+    section.open_page("main")
     section.sign_out()
-    dialog = dialog_of(section, SignOutDialog)
-    dialog.form.revoke.set(True)
-    dialog.form.client_id.set(CLIENT_ID)
-    dialog.form.client_secret.set(CLIENT_SECRET)
+    form = form_of(section, SignOutForm)
+    form.revoke.set(True)
+    form.client_id.set(CLIENT_ID)
+    form.client_secret.set(CLIENT_SECRET)
 
-    dialog.form.submit()
-    finished(root, dialog)
+    form.submit()
+    finished(root, form)
 
-    assert dialog.winfo_exists()
-    assert "Discord rejected the request" in dialog.form.status.get()
+    assert form.winfo_exists()
+    assert "Discord rejected the request" in form.status.get()
     assert "main" in keyring_store.accounts()
 
 
 @pytest.mark.usefixtures("keyring_store")
 def test_revoking_needs_the_client_credentials(root: tk.Tk, section: AccountSection):
     loaded(root, section)
-    select(section, "main")
+    section.open_page("main")
     section.sign_out()
-    dialog = dialog_of(section, SignOutDialog)
-    dialog.form.revoke.set(True)
+    form = form_of(section, SignOutForm)
+    form.revoke.set(True)
 
-    dialog.form.submit()
+    form.submit()
 
-    assert "client ID and secret" in dialog.form.status.get()
+    assert "client ID and secret" in form.status.get()
 
 
 @pytest.mark.parametrize("record", ['{"kind": "bot", "access_token": "x"}', "{broken"])
@@ -806,13 +869,13 @@ def test_a_token_without_oauth_signs_out_after_a_yes(
     vault.entries[(SERVICE, "legacy")] = record
     asked = mocker.patch.object(messagebox, "askyesno", return_value=True)
     loaded(root, section)
-    select(section, "legacy")
+    section.open_page("legacy")
 
     section.sign_out()
     settle(root, section)
 
     assert asked.call_count == 1
-    assert section.dialog is None
+    assert section.form is None
     assert KeyringStore().accounts() == []
 
 
@@ -821,7 +884,7 @@ def test_remove_drops_a_widget_bot_token(
 ):
     mocker.patch.object(messagebox, "askyesno", return_value=True)
     loaded(root, section)
-    select(section, token_account(WIDGET_APP))
+    section.open_page(token_account(WIDGET_APP))
 
     section.remove()
     settle(root, section)
@@ -835,7 +898,7 @@ def test_remove_can_be_called_off(
 ):
     mocker.patch.object(messagebox, "askyesno", return_value=False)
     loaded(root, section)
-    select(section, token_account(WIDGET_APP))
+    section.open_page(token_account(WIDGET_APP))
 
     section.remove()
     root.update()
@@ -861,7 +924,7 @@ def test_every_question_is_held_open_by_the_guard(
     section = AccountSection(root, state, guard=guard)
     section.build()
     loaded(root, section)
-    select(section, account)
+    section.open_page(account)
 
     (section.sign_out if account == "legacy" else section.remove)()
 
