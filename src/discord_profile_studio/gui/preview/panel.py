@@ -85,6 +85,7 @@ class PreviewPanel(ttk.Frame):
         top = self.widgets_top - MARGIN if section is Section.WIDGETS else 0
         self.canvas.yview_moveto(top / self.height if self.height else 0)
         self.unseen = True
+        self._outline()
         self._reveal()
 
     # The card may not be drawn yet, a later redraw then outlines it and scrolls to it
@@ -136,7 +137,7 @@ class PreviewPanel(ttk.Frame):
         return self.state_store.previewed is self.state_store.current
 
     def _outline(self) -> None:
-        editing = self._editing()
+        editing = self.section is Section.WIDGETS and self._editing()
 
         for index, card in enumerate(self.cards):
             card.outline(shown=editing and index == self.selected)

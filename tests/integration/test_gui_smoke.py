@@ -880,6 +880,37 @@ def type_level(application: Application, value: str) -> WidgetsSection:
     return section
 
 
+def test_the_preview_selects_the_widget_open_in_the_editor(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+):
+    favourite.widgets = [*favourite.widgets, replace(favourite.widgets[0], name="Second")]
+    repository.add(favourite)
+    application.load("Coding")
+    section = application.editor.sections[Section.WIDGETS]
+    assert isinstance(section, WidgetsSection)
+
+    assert application.preview.selected == 0
+
+    section.open_page(str(section.cards[1].frame))
+
+    assert application.preview.selected == 1
+
+    application.new()
+
+    assert application.preview.selected is None
+
+
+def test_a_preloaded_favourite_has_its_open_widget_selected_in_the_preview(
+    make: Callable[..., Application], favourite: Favourite
+):
+    state = AppState()
+    state.current = favourite
+
+    assert make(state).preview.selected == 0
+
+
 def test_saving_a_widget_edit_keeps_a_client_id_stored_since_loading(
     application: Application,
     repository: FavouriteRepository,

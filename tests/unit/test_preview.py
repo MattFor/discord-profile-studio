@@ -687,6 +687,19 @@ def in_view(panel: PreviewPanel, index: int) -> bool:
     return start <= top and bottom <= start + panel.canvas.winfo_height()
 
 
+def test_a_selected_widget_is_outlined_only_while_the_widgets_tab_is_open(
+    long_panel: PreviewPanel,
+):
+    long_panel.select_widget(4)
+    long_panel.show(Section.RPC)
+
+    assert outlined(long_panel) == []
+
+    long_panel.show(Section.WIDGETS)
+
+    assert outlined(long_panel) == [4]
+
+
 @pytest.mark.parametrize("index", [0, 4, 7])
 @pytest.mark.parametrize("start", [0, 1])
 def test_a_selected_widget_is_outlined_and_scrolled_into_view(

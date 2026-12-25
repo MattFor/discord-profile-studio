@@ -136,10 +136,10 @@ Widgets show on your Discord profile. Each widget belongs to one application in 
 3. Fill in the fields. Each value is checked as you type.
 4. Choose Push widgets to send the values to your profile.
 
-Add from sample reads the fields and values from a JSON sample file instead. Each card has Refresh (fetch the fields
-again and keep the values that fit), Up and Down (the order is the order on the profile), Bot token (Replace or
-Forget) and Remove. The preview shows a card for each widget. Push widgets sends nothing while a value is missing or
-wrong.
+Add from sample reads the fields and values from a JSON sample file instead. Each widget has its own page with Refresh
+(fetch the fields again and keep the values that fit), Up and Down (the order is the order on the profile), Replace
+bot token, Forget bot token and Remove widget. The preview shows a card for each widget and outlines the open one.
+Push widgets sends nothing while a value is missing or wrong.
 
 ## The Account tab
 
