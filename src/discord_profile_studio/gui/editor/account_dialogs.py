@@ -27,6 +27,8 @@ from discord_profile_studio.widgets.api import token_account
 GAP = 8
 # Sent by a form each time its busy flag changes, the form must stay open while it is set
 BUSY_EVENT = "<<Busy>>"
+# Sent by a form each time it shows a message
+MESSAGE_EVENT = "<<Message>>"
 WIDGET_PREFIX = token_account("")
 HINT = "Approve the request in the browser, Discord then redirects to {uri}"
 
@@ -118,6 +120,7 @@ class _Form(ttk.Frame):
     def _say(self, message: str, *, problem: bool = False) -> None:
         self.message.configure(style="Panel.Error.TLabel" if problem else "Panel.TLabel")
         self.status.set(message)
+        self.event_generate(MESSAGE_EVENT)
 
     def _set_busy(self, *, busy: bool) -> None:
         self.busy = busy

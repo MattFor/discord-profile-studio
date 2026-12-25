@@ -747,6 +747,147 @@ def test_a_cancelled_sign_out_shows_the_token_again(root: tk.Tk, section: Accoun
     assert section.details.winfo_manager()
 
 
+def shown_low(root: tk.Tk, section: AccountSection) -> None:
+    root.geometry("560x260")
+    root.deiconify()
+    section.pack(fill="both", expand=True)
+    root.update()
+    settle(root, section)
+    root.update()
+
+
+def in_view(section: AccountSection, widget: tk.Misc) -> bool:
+    canvas = section.scroll.canvas
+    top = widget.winfo_rooty() - canvas.winfo_rooty()
+    return top >= 0 and top + widget.winfo_height() <= canvas.winfo_height()
+
+
+@pytest.mark.usefixtures("keyring_store")
+@pytest.mark.parametrize("client_id", ["", CLIENT_ID])
+def test_a_sign_in_message_scrolls_into_view_in_a_low_window(
+    root: tk.Tk, section: AccountSection, isolated: MagicMock, client_id: str
+):
+    isolated.return_value = False
+    shown_low(root, section)
+    form = open_sign_in(section)
+    form.client_id.set(client_id)
+    root.update()
+    assert not in_view(section, form.message)
+
+    form.open_button.invoke()
+    root.update()
+
+    assert form.status.get()
+    assert in_view(section, form.message)
+
+    form.first.event_generate("<FocusIn>")
+    root.update()
+    assert in_view(section, form.message)
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_a_sign_out_message_scrolls_into_view_in_a_low_window(root: tk.Tk, section: AccountSection):
+    shown_low(root, section)
+    root.geometry("560x160")
+    section.sign_out()
+    form = form_of(section, SignOutForm)
+    form.check.invoke()
+    section.scroll.canvas.yview_moveto(0)
+    root.update()
+    assert not in_view(section, form.message)
+
+    form.submit()
+    root.update()
+
+    assert form.status.get()
+    assert in_view(section, form.message)
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_the_focused_sign_out_button_scrolls_into_view_in_a_low_window(
+    root: tk.Tk, section: AccountSection
+):
+    shown_low(root, section)
+    section.open_page("old")
+    root.update()
+    assert not in_view(section, section.sign_out_button)
+
+    section.sign_out_button.focus_force()
+    root.update()
+
+    assert in_view(section, section.sign_out_button)
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_a_cancelled_sign_in_reopens_the_page_before_it_and_focuses_the_rail(
+    root: tk.Tk, section: AccountSection
+):
+    shown_low(root, section)
+    section.open_page("old")
+    form = open_sign_in(section)
+    root.update()
+
+    form.cancel()
+
+    assert section.rail.selected == "old"
+    assert section.focus_lastfor() is section.rail.canvas
+
+
+def test_a_cancelled_sign_in_opens_the_first_account_when_the_page_before_it_is_gone(
+    root: tk.Tk, section: AccountSection, keyring_store: KeyringStore
+):
+    loaded(root, section)
+    section.open_page("old")
+    form = open_sign_in(section)
+    keyring_store.delete("old")
+    loaded(root, section)
+
+    form.cancel()
+
+    assert section.rail.selected == "main"
+
+
+@pytest.mark.usefixtures("keyring_store")
+@pytest.mark.parametrize("fails_first", [True, False])
+def test_a_form_submitted_during_a_backend_switch_closes_when_its_job_fails(
+    root: tk.Tk, section: AccountSection, monkeypatch: pytest.MonkeyPatch, *, fails_first: bool
+):
+    sign_in, reading = threading.Event(), threading.Event()
+    listed = account_module.availability
+
+    def refused(url: str, **_: object) -> httpx.Response:
+        sign_in.wait(5)
+        return httpx.Response(400, json={}, request=httpx.Request("POST", url))
+
+    def slow() -> dict[str, bool]:
+        reading.wait(5)
+        return listed()
+
+    loaded(root, section)
+    form = open_sign_in(section)
+    form.open_browser()
+    form.answer.set(CODE)
+    monkeypatch.setattr(httpx, "post", refused)
+    monkeypatch.setattr(account_module, "availability", slow)
+    section.backend.set("encrypted-file")
+
+    section.use_backend()
+    form.submit()
+    wait(root, lambda: section.status.get() == "Reading the token store...")
+    assert form.winfo_exists()
+
+    first, second = (sign_in, reading) if fails_first else (reading, sign_in)
+    first.set()
+    wait(root, lambda: section.form is None if fails_first else not section.busy)
+    second.set()
+    wait(root, lambda: section.form is None and not section.busy)
+
+    assert not form.winfo_exists()
+    assert left_behind(form) == ["", "", "", ""]
+    assert section.status.get().startswith("Discord rejected the request: 400")
+    assert not section.rail.locked
+
+
 @pytest.mark.usefixtures("keyring_store")
 def test_a_refresh_keeps_the_open_form(root: tk.Tk, section: AccountSection):
     loaded(root, section)

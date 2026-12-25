@@ -24,6 +24,7 @@ from discord_profile_studio.gui.components.rail_form import RailForm
 from discord_profile_studio.gui.components.scrollable import ScrollableFrame
 from discord_profile_studio.gui.editor.account_dialogs import (
     BUSY_EVENT,
+    MESSAGE_EVENT,
     WIDGET_PREFIX,
     SignInForm,
     SignOutForm,
@@ -180,6 +181,12 @@ class AccountSection(EditorSection):
         # The rail's key of the open page, None while the home page shows
         self.opened: str | None = None
         self.form: SignInForm | SignOutForm | None = None
+        # The page that was open before the sign-in page
+        self._before: str | None = None
+        # The open form belongs to a store that is no longer the chosen one
+        self._outdated: bool = False
+        # Had the focus when the last message appeared, so only the window comes back to it
+        self._kept_focus: tk.Misc | None = None
         self.busy: bool = False
         self.status = tk.StringVar()
         self.backend = tk.StringVar()
@@ -200,6 +207,7 @@ class AccountSection(EditorSection):
         _text(self.page, self.title, "Panel.Title.TLabel").pack(fill="x")
         self._build_home()
         self._build_details()
+        self._bind_keys(self.page)
         # What a running store or sign-in blocks, the aside adds its own
         self.controls: list[ttk.Button] = [self.retry_button, self.sign_in_button]
 
@@ -410,7 +418,8 @@ class AccountSection(EditorSection):
         self.backend_info.set(self._where())
         self.refresh_text.set("Refresh")
         self._render()
-        self._say(describe(error), problem=True)
+        kept = f"{self._note}\n" if self._note and self._note_problem else ""
+        self._say(kept + describe(error), problem=True)
         self._note = ""
 
     def _show_setting(self) -> None:
@@ -577,8 +586,8 @@ class AccountSection(EditorSection):
                 self._say(describe(result), problem=True)
                 return
 
-            # An open form would still write to the old store
-            self._leave()
+            # An open form would still write to the old store, a busy one closes once its job ends
+            self._outdated = not self._leave()
             self._render()
             self.tokens.forget()
             self.refresh(note=f"The token backend is now {result}")
@@ -683,10 +692,15 @@ class AccountSection(EditorSection):
         run_in_background(self, partial(store.delete, account), finished)
 
     def _open_form(self, form: SignInForm | SignOutForm, key: str) -> None:
+        if key == SIGN_IN:
+            self._before = self.opened
+
         self.form = form
+        self._outdated = False
         self.opened = key
         form.build()
         form.bind(BUSY_EVENT, lambda _: self._update_buttons())
+        form.bind(MESSAGE_EVENT, lambda _: self._form_said(form))
         self._bind_keys(form)
         self._render()
         self.scroll.canvas.yview_moveto(0)
@@ -697,13 +711,47 @@ class AccountSection(EditorSection):
 
     def _bind_keys(self, widget: tk.Misc) -> None:
         for child in widget.winfo_children():
-            child.bind("<FocusIn>", lambda _, child=child: self.scroll.reveal(child), add="+")
+            child.bind("<FocusIn>", lambda _, child=child: self._focus_in(child), add="+")
+            child.bind("<FocusOut>", lambda _, child=child: self._focus_out(child), add="+")
             child.bind("<Escape>", lambda _: self.form and self.form.cancel())
             self._bind_keys(child)
 
+    # Back from the browser the same field gets the focus again, the message must stay in view
+    def _focus_in(self, widget: tk.Misc) -> None:
+        if widget is not self._kept_focus:
+            self._kept_focus = None
+            self.scroll.reveal(widget)
+
+    def _focus_out(self, widget: tk.Misc) -> None:
+        if self.focus_lastfor() is not widget:
+            self._kept_focus = None
+
+    def _form_said(self, form: SignInForm | SignOutForm) -> None:
+        if not self._outdated:
+            self._kept_focus = self.focus_lastfor()
+            self.scroll.reveal(form.message)
+            return
+
+        # The next message of an outdated form is the failure of its job
+        message = form.status.get()
+        form.cancel()
+
+        # A store that is still being read shows the note once it is done
+        if self.busy:
+            self._note, self._note_problem = message, True
+        else:
+            self._say(message, problem=True)
+
     def _cancelled(self) -> None:
+        if self.opened == SIGN_IN:
+            self.opened = self._before
+
         self.form = None
         self._render()
+
+        # Tk hands the focus of a destroyed widget to the window
+        if self.focus_lastfor() is self.winfo_toplevel():
+            self.rail.canvas.focus_set()
 
     def _done(self, message: str, client_id: str) -> None:
         # The new account opens once it is listed
