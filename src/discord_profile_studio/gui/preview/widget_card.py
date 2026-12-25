@@ -4,16 +4,16 @@ from itertools import count
 from urllib.parse import urlsplit
 
 from discord_profile_studio.gui.preview.images import ImageStore
-from discord_profile_studio.gui.preview.renderer import Ink, Renderer
+from discord_profile_studio.gui.preview.renderer import (
+    ERROR,
+    MUTED,
+    TEXT,
+    TILE,
+    Ink,
+    Renderer,
+)
 from discord_profile_studio.models.widget import FieldType, Widget, WidgetField
 from discord_profile_studio.widgets.spec import number, problem
-
-# Discord's dark profile colours
-CARD = "#232428"
-TILE = "#383A40"
-TEXT = "#F2F3F5"
-MUTED = "#949BA4"
-ERROR = "#FA777C"
 
 HEADING = "TkHeadingFont"
 BODY = "TkDefaultFont"
@@ -80,7 +80,7 @@ class WidgetCard:
 
     def draw(self, widget: Widget, x: int, y: int) -> int:
         paint = self.renderer
-        background = paint.box((x, y, x + WIDTH, y), CARD, RADIUS)
+        background = paint.card((x, y, x + WIDTH, y), RADIUS)
         left = x + PADDING
         width = WIDTH - 2 * PADDING
         title = widget.name or f"Widget ({widget.application_id})"

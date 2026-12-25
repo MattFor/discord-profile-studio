@@ -3,10 +3,9 @@ from tkinter import font as tkfont
 from typing import Any
 
 from discord_profile_studio.gui.preview.images import ImageStore
-from discord_profile_studio.gui.preview.renderer import Ink, Point, Renderer
+from discord_profile_studio.gui.preview.renderer import CARD, TEXT, TILE, Ink, Point, Renderer
 from discord_profile_studio.gui.preview.widget_card import (
     CAPTION,
-    CARD,
     FAILED,
     LABEL_GAP,
     LABEL_INK,
@@ -16,8 +15,6 @@ from discord_profile_studio.gui.preview.widget_card import (
     RADIUS,
     ROW_GAP,
     STATE_INK,
-    TEXT,
-    TILE,
     TILE_GAP,
     TITLE_INK,
     VALUE_INK,
@@ -69,7 +66,7 @@ class PresenceCard:
     def draw(self, presence: Presence, x: int, y: int, now: int) -> int:
         activity = to_payload(presence, started=now, connected=now, updated=now, now=now)
         paint = self.renderer
-        background = paint.box((x, y, x + WIDTH, y), CARD, RADIUS)
+        background = paint.card((x, y, x + WIDTH, y), RADIUS)
         left = x + PADDING
         width = WIDTH - 2 * PADDING
         header = HEADERS[presence.activity_type]
@@ -210,10 +207,17 @@ class PresenceCard:
     def _circle(self, at: Point, fill: str, margin: int = 0) -> None:
         x, y = at
         area = (x - margin, y - margin, x + SMALL + margin, y + SMALL + margin)
-        self.canvas.create_oval(*area, fill=fill, outline="", tags=self.tag)
+        paint = self.renderer
+        self.canvas.create_oval(*area, fill=paint.colour(fill), outline="", tags=paint.tags(fill))
 
     def _centred(self, at: Point, text: str, ink: Ink, width: int, lines: int = 1) -> None:
-        shown = "\n".join(self.renderer.fit(text, ink.font, width, lines))
+        paint = self.renderer
+        shown = "\n".join(paint.fit(text, ink.font, width, lines))
         self.canvas.create_text(
-            *at, text=shown, fill=ink.fill, font=ink.font, justify="center", tags=self.tag
+            *at,
+            text=shown,
+            fill=paint.colour(ink.fill),
+            font=ink.font,
+            justify="center",
+            tags=paint.tags(ink.fill),
         )

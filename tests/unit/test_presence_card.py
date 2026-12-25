@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageTk
 
+from discord_profile_studio.gui import theme
 from discord_profile_studio.gui.preview import images as images_module
 from discord_profile_studio.gui.preview.images import ImageStore
 from discord_profile_studio.gui.preview.presence_card import (
@@ -16,9 +17,8 @@ from discord_profile_studio.gui.preview.presence_card import (
     PresenceCard,
     duration,
 )
-from discord_profile_studio.gui.preview.renderer import ELLIPSIS
+from discord_profile_studio.gui.preview.renderer import CARD, ELLIPSIS, LIGHT
 from discord_profile_studio.gui.preview.widget_card import (
-    CARD,
     FAILED,
     LOADING,
     MUTED,
@@ -392,3 +392,16 @@ def test_drawing_again_keeps_both_images_through_prune(
     assert len(drawn) == 2
     assert store.images.keys() == drawn
     store.close()
+
+
+@pytest.mark.gui
+def test_a_card_drawn_in_the_light_theme_uses_only_light_colours(
+    root: tk.Tk, card: PresenceCard, images: FakeImages
+):
+    images.broken.update({ROUNDED, CIRCLE})
+    theme.apply(root, "light")
+
+    card.draw(FULL, 0, 0, NOW)
+
+    used = {fill for kind in ("text", "polygon", "oval") for fill in fills(card, kind)}
+    assert used == set(LIGHT.values())

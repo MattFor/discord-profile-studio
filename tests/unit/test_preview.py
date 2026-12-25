@@ -11,11 +11,12 @@ import pytest
 from PIL import EpsImagePlugin, Image
 from pytest_mock import MockerFixture
 
+from discord_profile_studio.gui import theme
 from discord_profile_studio.gui.preview import images as images_module, panel as panel_module
 from discord_profile_studio.gui.preview.images import ImageStore
 from discord_profile_studio.gui.preview.panel import EMPTY, MARGIN, SCROLL_STEP, PreviewPanel
 from discord_profile_studio.gui.preview.presence_card import LARGE
-from discord_profile_studio.gui.preview.renderer import ELLIPSIS
+from discord_profile_studio.gui.preview.renderer import CARD, ELLIPSIS, LIGHT, LIGHT_EDGE
 from discord_profile_studio.gui.preview.widget_card import (
     BODY,
     ERROR,
@@ -24,6 +25,7 @@ from discord_profile_studio.gui.preview.widget_card import (
     MUTED,
     PADDING,
     RADIUS,
+    TEXT,
     TEXT_LINES,
     TILE,
     TILE_HEIGHT,
@@ -45,6 +47,7 @@ from discord_profile_studio.models import (
     WidgetField,
 )
 from tests.conftest import FakeWeb
+from tests.unit.test_theme import contrast
 
 pytestmark = [pytest.mark.gui, pytest.mark.usefixtures("web")]
 
@@ -1067,3 +1070,63 @@ def test_an_eps_file_is_refused_without_running_ghostscript(
 
     assert images.rounded(URL, 48, 8) is None
     ghostscript.assert_not_called()
+
+
+def looks(canvas: tk.Canvas) -> list[tuple[str, str]]:
+    return [
+        (option(canvas, item, "fill"), option(canvas, item, "outline"))
+        for item in items_of(canvas, "polygon")
+    ]
+
+
+def test_a_theme_switch_recolours_open_cards_in_place(
+    root: tk.Tk, panel: PreviewPanel, state: AppState, web: FakeWeb
+):
+    root.deiconify()
+    panel.pack(fill="both", expand=True)
+    web.routes[URL] = png()
+    state.current.widgets = [STATS] * 6
+    state.notify()
+    settle(root, panel.images)
+    theme.apply(root, "dark")
+    root.update()
+    panel.show(Section.WIDGETS)
+    canvas = panel.canvas
+    items, view, dark = canvas.find_all(), canvas.yview(), looks(canvas)
+    calls = list(web.calls)
+
+    theme.apply(root, "light")
+    root.update()
+
+    assert (LIGHT[CARD], LIGHT_EDGE) in looks(canvas)
+    assert not {fill for fill, _ in looks(canvas)} & LIGHT.keys()
+    assert fill_of(canvas, "Gold") == LIGHT[TEXT]
+    assert (canvas.find_all(), canvas.yview(), web.calls) == (items, view, calls)
+
+    theme.apply(root, "dark")
+    root.update()
+
+    assert looks(canvas) == dark
+    assert fill_of(canvas, "Gold") == TEXT
+    assert (canvas.find_all(), canvas.yview(), web.calls) == (items, view, calls)
+
+
+def test_cards_hidden_during_a_theme_switch_have_the_new_colours_once_shown(
+    root: tk.Tk, panel: PreviewPanel
+):
+    theme.apply(root, "light")
+    root.deiconify()
+    panel.pack()
+    root.update()
+
+    assert looks(panel.canvas)[0] == (LIGHT[CARD], LIGHT_EDGE)
+
+
+@pytest.mark.parametrize("surface", [CARD, TILE])
+@pytest.mark.parametrize("ink", [TEXT, MUTED, ERROR])
+def test_light_card_text_is_readable(ink: str, surface: str):
+    assert contrast(LIGHT[ink], LIGHT[surface]) >= 4.5
+
+
+def test_the_empty_note_is_readable_on_the_light_window():
+    assert contrast(LIGHT[MUTED], theme.palette("light")["background"]) >= 4.5
