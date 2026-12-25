@@ -51,20 +51,9 @@ def section(root: tk.Tk, state: AppState, tokens: MemoryStore) -> WidgetsSection
     assert tokens
     section = WidgetsSection(root, state)
     section.build()
+    section.build_actions(root).pack(side="bottom", fill="x")
     section.pack(fill="both", expand=True)
     return section
-
-
-def entries(widget: tk.Misc) -> list[LabelledEntry]:
-    found: list[LabelledEntry] = []
-
-    for child in widget.winfo_children():
-        if isinstance(child, LabelledEntry):
-            found.append(child)
-
-        found += entries(child)
-
-    return found
 
 
 def settle(root: tk.Tk, section: WidgetsSection) -> None:
@@ -93,7 +82,21 @@ def three(state: AppState) -> None:
     ]
 
 
-def enabled(control: ttk.Button | ttk.Menubutton) -> bool:
+def open_title(section: WidgetsSection) -> str:
+    items = {item.key: item.title for item in section.rail.items}
+    return items[section.rail.selected or ""]
+
+
+def right_edge(widget: tk.Misc) -> int:
+    return widget.winfo_rootx() + widget.winfo_width()
+
+
+def fits(button: ttk.Button) -> bool:
+    row = button.master
+    return button.winfo_width() == button.winfo_reqwidth() and right_edge(button) <= right_edge(row)
+
+
+def enabled(control: ttk.Button) -> bool:
     return control.instate(["!disabled"])
 
 
@@ -106,7 +109,7 @@ def shown(root: tk.Tk) -> tk.Tk:
 
 def test_build_shows_the_current_favourites_widgets(section: WidgetsSection, state: AppState):
     assert section.to_model() == state.current.widgets
-    assert [entry.variable.get() for entry in entries(section.scroll.inner)] == ["42"]
+    assert section.cards[0].entries["level"].variable.get() == "42"
 
 
 def test_building_never_marks_the_favourite_unsaved(section: WidgetsSection, state: AppState):
@@ -118,7 +121,7 @@ def test_editing_a_value_writes_it_to_the_state(section: WidgetsSection, state: 
     seen: list[str] = []
     state.subscribe(lambda favourite: seen.append(favourite.widgets[0].fields[0].value))
 
-    entries(section.scroll.inner)[0].variable.set("43")
+    section.cards[0].entries["level"].variable.set("43")
 
     assert state.current.widgets[0].fields[0].value == "43"
     assert state.dirty is True
@@ -190,7 +193,8 @@ def test_remove_widget_drops_it_from_the_state(section: WidgetsSection, state: A
     section.remove_widget(0)
 
     assert state.current.widgets == []
-    assert entries(section.scroll.inner) == []
+    assert section.cards == []
+    assert open_title(section) == "Add widget"
 
 
 def test_a_favourite_without_widgets_says_how_to_add_one(
@@ -225,7 +229,8 @@ def test_a_widget_without_user_data_says_so(section: WidgetsSection, state: AppS
         for child in section.cards[0].frame.winfo_children()
         if isinstance(child, ttk.Label)
     ]
-    assert labels == [NO_DATA]
+    assert NO_DATA in labels
+    assert section.rail.items[0].summary == "Nothing to fill in"
 
 
 def test_moving_a_widget_reorders_the_favourite(section: WidgetsSection, state: AppState):
@@ -292,6 +297,7 @@ def test_tab_goes_from_the_application_id_to_both_add_buttons(
     shown: tk.Tk,
     section: WidgetsSection,
 ):
+    section.open_page("add")
     shown.update()
     entry = section.application.entry
 
@@ -303,36 +309,160 @@ def test_a_narrow_pane_shortens_the_id_and_keeps_every_button_whole(
     shown: tk.Tk,
     section: WidgetsSection,
 ):
-    shown.update_idletasks()
-    bar = section.sample_button.master
-    narrow = bar.winfo_reqwidth() - 30
-    shown.geometry(f"{narrow}x400")
+    shown.geometry("480x700")
+    card = section.cards[0]
+    shown.update()
+    own = [card.up, card.down, card.refresh, card.replace, card.forget, card.remove]
+    whole = [fits(button) for button in own]
+    remove, replace = card.remove.winfo_y(), card.replace.winfo_y()
+
+    section.open_page("add")
     shown.update()
 
-    right = section.sample_button.winfo_x() + section.sample_button.winfo_width()
+    assert whole == [True] * 6
+    assert remove > replace
+    assert fits(section.add_button)
+    assert fits(section.sample_button)
     entry = section.application.entry
-    assert right <= bar.winfo_width()
-    assert section.add_button.winfo_x() >= entry.winfo_rootx() - section.winfo_rootx()
-    assert entry.winfo_width() < entry.winfo_reqwidth()
-
-    row = section.cards[0].remove
-    assert row.winfo_x() + row.winfo_width() <= row.master.winfo_width()
+    assert right_edge(entry) <= right_edge(section.scroll.canvas)
 
 
-def test_tab_follows_the_new_order_after_a_move(
+def test_buttons_of_a_widget_share_one_line_in_a_wide_pane(
     shown: tk.Tk,
+    section: WidgetsSection,
+):
+    shown.geometry("1000x700")
+    shown.update()
+
+    card = section.cards[0]
+    assert card.remove.winfo_y() == card.replace.winfo_y()
+    assert card.remove.winfo_x() + card.remove.winfo_width() == card.remove.master.winfo_width()
+
+
+def test_the_rail_lists_every_widget_and_ends_with_add(section: WidgetsSection, state: AppState):
+    three(state)
+    state.current.widgets[1].fields[0].value = ""
+    state.current.widgets[2].name = ""
+
+    section.read()
+
+    assert [(item.title, item.summary, item.problem, item.add) for item in section.rail.items] == [
+        ("One", "1 value", False, False),
+        ("Two", "1 value to fix", True, False),
+        ("Widget", "1 value", False, False),
+        ("Add widget", "By application ID", False, True),
+    ]
+
+
+def test_the_rail_follows_a_value_as_it_is_typed(section: WidgetsSection):
+    section.cards[0].entries["level"].variable.set("lots")
+    wrong = section.rail.items[0]
+    section.cards[0].entries["level"].variable.set("7")
+
+    assert (wrong.summary, wrong.problem) == ("1 value to fix", True)
+    assert not section.rail.items[0].problem
+
+
+def test_the_rail_follows_the_new_order_and_the_moved_widget_stays_open(
     section: WidgetsSection,
     state: AppState,
 ):
     three(state)
     section.read()
-    shown.update()
 
     section.move(0, 2)
 
-    first, second, _ = section.cards
-    assert first.widget.name == "Two"
-    assert first.remove.tk_focusNext() == second.entries["c"].entry
+    assert [item.title for item in section.rail.items] == ["Two", "Three", "One", "Add widget"]
+    assert open_title(section) == "One"
+
+
+def test_only_the_open_widget_is_on_show(section: WidgetsSection, state: AppState):
+    three(state)
+    section.read()
+
+    section.open_page(section.rail.items[1].key)
+
+    assert section.scroll.inner.pack_slaves() == [section.cards[1].frame]
+    assert open_title(section) == "Two"
+
+
+@pytest.mark.parametrize(("opened", "left"), [(0, "Two"), (1, "Three"), (2, "Two")])
+def test_removing_the_open_widget_opens_its_neighbour(
+    section: WidgetsSection,
+    state: AppState,
+    opened: int,
+    left: str,
+):
+    three(state)
+    section.read()
+    section.open_page(section.rail.items[opened].key)
+
+    section.remove_widget(opened)
+
+    assert open_title(section) == left
+
+
+def test_reading_again_keeps_the_open_page(section: WidgetsSection, state: AppState):
+    three(state)
+    section.read()
+    section.open_page(section.rail.items[1].key)
+
+    section.read()
+    widget = open_title(section)
+    section.open_page("add")
+    section.read()
+
+    assert widget == "Two"
+    assert open_title(section) == "Add widget"
+
+
+def test_a_favourite_loaded_after_an_empty_one_opens_its_first_widget(
+    section: WidgetsSection,
+    state: AppState,
+):
+    state.current.widgets = []
+    section.read()
+    three(state)
+
+    section.read()
+
+    assert open_title(section) == "One"
+
+
+def test_on_selected_hears_which_widget_is_open(section: WidgetsSection, state: AppState):
+    three(state)
+    section.read()
+    seen: list[tuple[int | None, list[str]]] = []
+    section.on_selected = lambda index: seen.append(
+        (index, [widget.name for widget in state.current.widgets])
+    )
+
+    section.open_page(section.rail.items[1].key)
+    section.move(1, 1)
+    section.remove_widget(2)
+    section.open_page("add")
+
+    assert seen == [
+        (1, ["One", "Two", "Three"]),
+        (2, ["One", "Three", "Two"]),
+        (1, ["One", "Three"]),
+        (None, ["One", "Three"]),
+    ]
+
+
+def test_the_section_works_without_its_actions(
+    root: tk.Tk, state: AppState, tokens: MemoryStore, discord: FakeDiscord
+):
+    assert tokens
+    filled(state)
+    section = WidgetsSection(root, state)
+    section.build()
+
+    section.push()
+    settle(root, section)
+
+    assert section.status.get() == "Pushed 1 widget(s) to your profile"
+    assert discord.calls
 
 
 def test_moving_keeps_the_keyboard_in_the_moved_card(
@@ -342,6 +472,7 @@ def test_moving_keeps_the_keyboard_in_the_moved_card(
 ):
     three(state)
     section.read()
+    section.open_page(section.rail.items[1].key)
     card = section.cards[1]
     card.up.focus_force()
     shown.update()
@@ -440,11 +571,12 @@ def test_controls_are_disabled_while_a_call_runs(root: tk.Tk, section: WidgetsSe
 
     section.fetch(WIDGET_APP)
     controls = (section.add_button, section.sample_button, section.push_button)
-    busy = [enabled(control) for control in (*controls, card.refresh, card.token, card.remove)]
+    own = (card.refresh, card.replace, card.forget, card.remove)
+    busy = [enabled(control) for control in (*controls, *own)]
     typing = card.entries["level"].entry.instate(["!disabled"])
     settle(root, section)
 
-    assert busy == [False] * 6
+    assert busy == [False] * 7
     assert typing
     assert enabled(section.add_button)
     assert enabled(section.cards[0].refresh)
@@ -649,6 +781,7 @@ def test_push_refuses_an_invalid_value_without_going_online(
     discord: FakeDiscord,
 ):
     filled(state, level="lots")
+    state.current.widgets.insert(0, Widget("1", "Fine"))
     section.read()
     shown.update()
 
@@ -659,7 +792,8 @@ def test_push_refuses_an_invalid_value_without_going_online(
     )
     assert discord.calls == []
     assert not section.busy
-    assert section.focus_lastfor() == section.cards[0].entries["level"].entry
+    assert open_title(section) == "Stats"
+    assert section.focus_lastfor() == section.cards[1].entries["level"].entry
 
 
 def test_a_long_refusal_is_cut_short(section: WidgetsSection, state: AppState):
@@ -709,7 +843,7 @@ def test_push_without_a_bot_token_says_how_to_store_one(
     settle(root, section)
 
     assert section.status.get() == (
-        f"no bot token for application {WIDGET_APP}, store one with Bot token > Replace"
+        f"no bot token for application {WIDGET_APP}, store one with Replace bot token"
     )
     assert discord.calls == []
 
@@ -774,7 +908,7 @@ def test_pushing_with_a_token_no_header_can_carry_names_the_command_that_replace
 
     assert section.status.get() == (
         f"Discord does not accept the bot token of application {WIDGET_APP}, "
-        "store a new one with Bot token > Replace"
+        "store a new one with Replace bot token"
     )
     assert discord.calls == []
 
@@ -860,7 +994,7 @@ def test_pushing_with_a_revoked_token_names_the_command_that_replaces_it(
 
     assert section.status.get() == (
         f"Discord does not accept the bot token of application {WIDGET_APP}, "
-        "store a new one with Bot token > Replace"
+        "store a new one with Replace bot token"
     )
 
 
