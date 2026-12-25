@@ -213,6 +213,31 @@ def test_controls_are_drawn_on_the_surface_they_are_named_after(root: tk.Tk, kin
         assert SHAPED[kind](root, style=name).winfo_reqheight() >= 2 * theme.RADIUS
 
 
+@pytest.mark.parametrize(("prefix", "surface"), [("", "background"), ("Panel.", "panel")])
+def test_an_idle_scrollbar_disappears_into_its_surface(root: tk.Tk, prefix: str, surface: str):
+    theme.apply(root, "dark")
+    style = ttk.Style(root)
+    colours = theme.palette("dark")
+    busy, idle = f"{prefix}Vertical.TScrollbar", f"{prefix}Idle.Vertical.TScrollbar"
+
+    assert style.lookup(busy, "troughcolor") == colours[surface]
+    assert style.lookup(busy, "background") == colours["scrollbar"]
+    assert style.lookup(busy, "background", ["active"]) == colours["scrollbar_hover"]
+
+    for state in ([], ["active"], ["pressed"]):
+        assert style.lookup(idle, "background", state) == colours[surface]
+
+
+@pytest.mark.parametrize("name", ["TCheckbutton", "Panel.TCheckbutton"])
+def test_a_checkbox_is_drawn_and_leaves_room_before_its_text(root: tk.Tk, name: str):
+    theme.apply(root, "dark")
+
+    empty = ttk.Checkbutton(root, style=name)
+
+    assert "Check.box" in str(ttk.Style(root).layout(name))
+    assert empty.winfo_reqwidth() >= theme.CHECK + theme.CHECK_GAP
+
+
 def test_a_rename_entry_keeps_square_corners_and_fits_a_row(root: tk.Tk):
     theme.apply(root, "dark")
 

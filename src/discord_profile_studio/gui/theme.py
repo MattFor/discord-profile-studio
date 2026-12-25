@@ -3,7 +3,7 @@ from io import BytesIO
 from tkinter import font as tkfont, ttk
 from typing import Any, Final
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from discord_profile_studio.core.logging import get
 from discord_profile_studio.gui import shapes
@@ -20,6 +20,9 @@ TITLE_FONT: Final[str] = "DpsTitleFont"
 RADIUS: Final[int] = 10
 SMALL_RADIUS: Final[int] = 8
 ARROW: Final[tuple[int, int]] = (28, 12)
+# Side of a checkbox and the room between it and its text
+CHECK: Final[int] = 18
+CHECK_GAP: Final[int] = 8
 # The stretched middle of an image is tiled, a wide one keeps large widgets quick to draw
 MIDDLE: Final[int] = 32
 
@@ -287,9 +290,45 @@ def _elements(root: tk.Misc, style: ttk.Style, theme: str, c: dict[str, str]) ->
         SMALL_RADIUS,
     )
 
+    mark, idle = c["accent_text"], c["button_disabled"]
+    over, pressed = c["accent_hover"], c["accent_pressed"]
+    add(
+        "Check.box",
+        _checkbox((field, c["scrollbar_hover"], 1)),
+        [
+            (("disabled", "selected"), _checkbox((idle, normal, 1), c["disabled"])),
+            (("disabled",), _checkbox((idle, normal, 1))),
+            (("selected", "focus"), _checkbox((accent, c["text"], 2), mark)),
+            (("selected", "pressed"), _checkbox((pressed, pressed, 1), mark)),
+            (("selected", "active"), _checkbox((over, over, 1), mark)),
+            (("selected",), _checkbox((accent, accent, 1), mark)),
+            (("focus",), _checkbox((field, accent, 2))),
+            (("pressed",), _checkbox((chosen, c["muted"], 1))),
+            (("active",), _checkbox((field, c["muted"], 1))),
+        ],
+        0,
+        "",
+    )
+
     for name, colour in (("Field.arrow", c["muted"]), ("Button.arrow", c["button_text"])):
         idle = shapes.chevron(*ARROW, c["disabled"])
         add(name, shapes.chevron(*ARROW, colour), [(("disabled",), idle)], 0, "")
+
+
+# With a tick in the given colour, the gap to the text is part of the image
+def _checkbox(look: Look, tick: str | None = None) -> Image.Image:
+    fill, border, line = look
+    image = Image.new("RGBA", (CHECK + CHECK_GAP, CHECK), (0, 0, 0, 0))
+    image.paste(shapes.rounded(CHECK, CHECK, 5, fill, border, line))
+
+    if tick is not None:
+        scale = shapes.SCALE
+        sheet = Image.new("RGBA", (image.width * scale, image.height * scale), (0, 0, 0, 0))
+        points = [(x * scale, y * scale) for x, y in ((4.8, 9.4), (7.8, 12.4), (13.2, 6.2))]
+        ImageDraw.Draw(sheet).line(points, fill=tick, width=2 * scale, joint="curve")
+        image.alpha_composite(sheet.resize(image.size, Image.Resampling.BOX))
+
+    return image
 
 
 # Made in Tcl like the fonts, so an image lives as long as its window without a Python reference
@@ -325,6 +364,10 @@ def _layouts(style: ttk.Style) -> None:
     style.layout("Toolbutton", _node("Background.fill", _node("Tool.box", label)))
     label = _node("Notebook.padding", _node("Notebook.label"))
     style.layout("TNotebook.Tab", _node("Background.fill", _node("Tab.box", label)))
+
+    tick = ("Check.box", {"side": "left", "sticky": ""})
+    label = _node("Checkbutton.label")
+    style.layout("TCheckbutton", _node("Checkbutton.padding", [tick, *label]))
 
     for orient in ("Horizontal", "Vertical"):
         style.layout(f"{orient}.TSeparator", _node(f"{orient}.line"))
@@ -452,29 +495,32 @@ def _buttons(style: ttk.Style, c: dict[str, str]) -> None:
         relief=[("pressed", "flat"), ("selected", "flat")],
     )
 
-    for name in ("TCheckbutton", "TRadiobutton"):
-        style.configure(
-            name,
-            background=c["background"],
-            foreground=c["text"],
-            indicatorbackground=c["field"],
-            indicatorforeground=c["accent_text"],
-            upperbordercolor=c["border"],
-            lowerbordercolor=c["border"],
-            indicatormargin=(1, 1, 6, 1),
-            padding=2,
-        )
-        style.map(
-            name,
-            background=[("active", c["background"])],
-            indicatorbackground=[
-                ("disabled", c["background"]),
-                ("selected", c["accent"]),
-                ("pressed", c["selected"]),
-            ],
-            upperbordercolor=[("focus", c["accent"]), ("selected", c["accent"])],
-            lowerbordercolor=[("focus", c["accent"]), ("selected", c["accent"])],
-        )
+    style.configure(
+        "TCheckbutton", background=c["background"], foreground=c["text"], padding=(2, 5)
+    )
+    style.map("TCheckbutton", background=[("active", c["background"])])
+    style.configure(
+        "TRadiobutton",
+        background=c["background"],
+        foreground=c["text"],
+        indicatorbackground=c["field"],
+        indicatorforeground=c["accent_text"],
+        upperbordercolor=c["border"],
+        lowerbordercolor=c["border"],
+        indicatormargin=(1, 1, 6, 1),
+        padding=2,
+    )
+    style.map(
+        "TRadiobutton",
+        background=[("active", c["background"])],
+        indicatorbackground=[
+            ("disabled", c["background"]),
+            ("selected", c["accent"]),
+            ("pressed", c["selected"]),
+        ],
+        upperbordercolor=[("focus", c["accent"]), ("selected", c["accent"])],
+        lowerbordercolor=[("focus", c["accent"]), ("selected", c["accent"])],
+    )
 
 
 def _fields(style: ttk.Style, c: dict[str, str], linespace: int) -> None:
@@ -634,9 +680,18 @@ def _containers(style: ttk.Style, c: dict[str, str]) -> None:
     )
     style.map("TScrollbar", background=thumb, lightcolor=thumb, darkcolor=thumb)
     # A scrollbar with nothing to scroll keeps its room but shows no thumb
-    flat = c["background"]
-    style.configure("Idle.Vertical.TScrollbar", background=flat, lightcolor=flat, darkcolor=flat)
-    style.map("Idle.Vertical.TScrollbar", background=[], lightcolor=[], darkcolor=[])
+    for prefix, flat in (("", c["background"]), ("Panel.", c["panel"])):
+        style.configure(f"{prefix}Vertical.TScrollbar", troughcolor=flat, bordercolor=flat)
+        idle = f"{prefix}Idle.Vertical.TScrollbar"
+        style.configure(
+            idle,
+            background=flat,
+            lightcolor=flat,
+            darkcolor=flat,
+            troughcolor=flat,
+            bordercolor=flat,
+        )
+        style.map(idle, background=[], lightcolor=[], darkcolor=[])
 
 
 def _favourites(style: ttk.Style, c: dict[str, str]) -> None:
@@ -699,15 +754,7 @@ def _surfaces(style: ttk.Style, c: dict[str, str]) -> None:
         ],
     )
     style.configure("Panel.TCheckbutton", background=panel)
-    style.map(
-        "Panel.TCheckbutton",
-        background=[("active", panel)],
-        indicatorbackground=[
-            ("disabled", panel),
-            ("selected", c["accent"]),
-            ("pressed", c["selected"]),
-        ],
-    )
+    style.map("Panel.TCheckbutton", background=[("active", panel)])
 
 
 def _options(root: tk.Misc, c: dict[str, str]) -> None:

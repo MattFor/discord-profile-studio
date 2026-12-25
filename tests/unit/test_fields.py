@@ -1,9 +1,15 @@
 import tkinter as tk
+from tkinter import ttk
 
 import pytest
 
 from discord_profile_studio.gui.components.scrollable import ScrollableFrame
-from discord_profile_studio.gui.editor.fields import ButtonRow, LabelledCombo, LabelledEntry
+from discord_profile_studio.gui.editor.fields import (
+    ButtonRow,
+    LabelledCombo,
+    LabelledEntry,
+    side_by_side,
+)
 
 pytestmark = pytest.mark.gui
 
@@ -191,3 +197,75 @@ def test_a_labelled_entry_cuts_text_to_its_limit(root: tk.Tk):
     field.variable.set("abcdefgh")
 
     assert field.variable.get() == "abcde"
+
+
+def test_fields_take_the_styles_of_their_surface(root: tk.Tk):
+    entry = LabelledEntry(root, "Name", stacked=True, surface="Panel")
+    choice = LabelledCombo(root, "Time", MODES, stacked=True, surface="Panel")
+
+    for field, control in ((entry, "Panel.TEntry"), (choice, "Panel.TCombobox")):
+        field.build()
+
+        assert field.cget("style") == "Panel.TFrame"
+        assert field.caption.cget("style") == "Panel.TLabel"
+        assert field.entry.cget("style") == control
+        assert field.note.cget("style") == "Panel.Error.TLabel"
+
+
+def test_a_caption_is_shown_while_the_label_still_names_the_field(root: tk.Tk):
+    field = LabelledEntry(root, "Large image link", caption="Link")
+    field.build()
+
+    assert field.caption.cget("text") == "Link"
+    assert field.label == "Large image link"
+
+
+def test_a_long_caption_above_a_narrow_field_wraps(root: tk.Tk):
+    root.deiconify()
+    root.geometry("200x300")
+    short = LabelledEntry(root, "Name", stacked=True)
+    long = LabelledEntry(root, "A name much longer than the field below it", stacked=True)
+
+    for field in (short, long):
+        field.build()
+        field.pack(fill="x")
+
+    root.update()
+
+    assert long.caption.winfo_height() > short.caption.winfo_height()
+
+
+def test_two_fields_stand_side_by_side_and_stack_when_narrow(root: tk.Tk):
+    root.deiconify()
+    frame = ttk.Frame(root)
+    frame.pack(fill="both", expand=True)
+    first, second = (LabelledEntry(frame, name, stacked=True) for name in ("Size", "Maximum"))
+    first.build()
+    second.build()
+    side_by_side(frame, first, second)
+
+    root.geometry("900x300")
+    root.update()
+    assert first.winfo_y() == second.winfo_y()
+    assert first.winfo_width() == second.winfo_width()
+
+    root.geometry("200x300")
+    root.update()
+    assert second.winfo_y() > first.winfo_y()
+    assert first.winfo_width() == second.winfo_width() == frame.winfo_width()
+
+    root.geometry("900x300")
+    root.update()
+    assert first.winfo_y() == second.winfo_y()
+
+
+def test_a_stacked_button_row_puts_its_halves_side_by_side(root: tk.Tk):
+    root.deiconify()
+    root.geometry("900x300")
+    row = ButtonRow(root, 0, stacked=True, surface="Panel")
+    row.build()
+    row.pack(fill="x")
+    root.update()
+
+    assert row.cget("style") == "Panel.TFrame"
+    assert row.label.winfo_y() == row.url.winfo_y()
