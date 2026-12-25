@@ -27,6 +27,14 @@ class EditorSection(ttk.Frame):
     @abstractmethod
     def build(self) -> None: ...
 
+    # Replaces the preview while this tab is open, None keeps the preview
+    def build_aside(self, master: tk.Misc) -> ttk.Frame | None:  # noqa: ARG002
+        return None
+
+    # Shown under the preview while this tab is open
+    def build_actions(self, master: tk.Misc) -> ttk.Frame | None:  # noqa: ARG002
+        return None
+
     @abstractmethod
     def read(self) -> None: ...
 

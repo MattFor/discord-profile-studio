@@ -13,6 +13,8 @@ from discord_profile_studio.gui.tokens import Guard, TokenAccess
 # In tab order, the first one is open at the start
 SECTIONS: tuple[type[EditorSection], ...] = (RpcSection, WidgetsSection, AccountSection)
 TITLES = {Section.RPC: "Presence", Section.WIDGETS: "Widgets", Section.ACCOUNT: "Account"}
+# Clam keeps 2 px around a tab, taken back so the form ends level with the other columns
+TAB_PADDING = (-2, 8, -2, -2)
 
 
 class EditorPanel(ttk.Frame):
@@ -32,7 +34,7 @@ class EditorPanel(ttk.Frame):
         for kind in SECTIONS:
             section = kind(self.notebook, self.state_store, self.tokens, self.guard)
             section.build()
-            self.notebook.add(section, text=TITLES[section.section], padding=8)
+            self.notebook.add(section, text=TITLES[section.section], padding=TAB_PADDING)
             self.sections[section.section] = section
 
     def show(self, section: Section) -> None:

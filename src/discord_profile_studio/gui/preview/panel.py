@@ -4,21 +4,19 @@ from collections.abc import Callable
 from tkinter import ttk
 
 from discord_profile_studio.core.paths import cache_dir
+from discord_profile_studio.gui import theme
 from discord_profile_studio.gui.preview.images import ImageStore
 from discord_profile_studio.gui.preview.presence_card import PresenceCard
 from discord_profile_studio.gui.preview.renderer import Ink, Renderer
-from discord_profile_studio.gui.preview.widget_card import BODY, MUTED, WIDTH, WidgetCard
+from discord_profile_studio.gui.preview.widget_card import BODY, WIDTH, WidgetCard
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.models.favourite import Favourite
 
-# Discord's dark chat background, the cards sit on it like a profile popout
-BACKGROUND = "#313338"
 MARGIN = 16
 # Pixels per wheel notch
 SCROLL_STEP = 24
 EMPTY = "This favourite has no widgets"
-EMPTY_INK = Ink(MUTED, BODY)
 
 
 class PreviewPanel(ttk.Frame):
@@ -39,6 +37,7 @@ class PreviewPanel(ttk.Frame):
         # Of what was drawn, and of the canvas when it was drawn
         self.height: int = 0
         self.width: int = 0
+        self.colours: dict[str, str] = {}
         # Tk rounds the view to whole scroll steps: where a redraw aimed it, and where it landed
         self.aimed: float = 0
         self.landed: float | None = None
@@ -48,7 +47,6 @@ class PreviewPanel(ttk.Frame):
         self.canvas = tk.Canvas(
             self,
             width=WIDTH + 2 * MARGIN,
-            background=BACKGROUND,
             highlightthickness=0,
             yscrollcommand=self._scrolled,
             yscrollincrement=SCROLL_STEP,
@@ -71,8 +69,11 @@ class PreviewPanel(ttk.Frame):
 
         self.canvas.bind("<Configure>", self._resized)
         unsubscribe = self.state_store.subscribe(self.refresh)
+        self.bind("<<ThemeChanged>>", lambda _: self._recolour())
+        # Aqua sends no theme event to a preview hidden behind an aside
+        self.bind("<Map>", lambda _: self._recolour())
         self.bind("<Destroy>", lambda _: self._closed(unsubscribe))
-        self.refresh(self.state_store.previewed)
+        self._recolour()
 
     def show(self, section: Section) -> None:
         self.section = section
@@ -101,7 +102,8 @@ class PreviewPanel(ttk.Frame):
         self.widgets_top = y
 
         if not favourite.widgets:
-            y = self.empty.text((x, y), EMPTY, EMPTY_INK, WIDTH) + MARGIN
+            ink = Ink(self.colours["muted"], BODY)
+            y = self.empty.text((x, y), EMPTY, ink, WIDTH) + MARGIN
 
         for card, widget in zip(self.cards, favourite.widgets, strict=False):
             y += card.draw(widget, x, y) + MARGIN
@@ -120,6 +122,14 @@ class PreviewPanel(ttk.Frame):
         self.aimed = (self.aimed if top == self.landed else top) + moved
         self.canvas.yview_moveto(self.aimed / self.height)
         self.landed = self.canvas.canvasy(0)
+
+    def _recolour(self) -> None:
+        colours = theme.palette(theme.current(self))
+
+        if colours != self.colours:
+            self.colours = colours
+            self.canvas.configure(background=colours["background"])
+            self.refresh(self.state_store.previewed)
 
     def retry_names(self) -> None:
         self.images.retry_names()

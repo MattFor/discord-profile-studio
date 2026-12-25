@@ -87,6 +87,8 @@ class Application(tk.Tk):
         self.layout_file = layout_file
         self.notify: Notify | None = notify
         self.status = StatusBar(self)
+        # What each tab shows in the right column: the preview or its aside, and its actions
+        self.columns: dict[Section, tuple[ttk.Frame, ttk.Frame | None]] = {}
         self.theme_name = tk.StringVar(value=theme.DEFAULT)
         self.aqua = self.tk.call("tk", "windowingsystem") == "aqua"
         self.modal_depth = 0
@@ -136,6 +138,7 @@ class Application(tk.Tk):
         self.theme_name.set(theme.apply(self, self._saved_theme()))
         self._build_menus()
         self.status.build()
+        self._build_buttons()
         self.status.pack(side="bottom", fill="x")
 
         self.paned = ttk.PanedWindow(self, orient="horizontal")
@@ -148,16 +151,28 @@ class Application(tk.Tk):
         Tooltip(new, f"Start a blank favourite ({self._label('N')})")
         self.paned.add(self.favourites, weight=0)
 
-        self.paned.add(self._build_editor(), weight=1)
+        self.editor = EditorPanel(self.paned, self.state_store, self.dialog)
+        self.editor.build()
+        self.paned.add(self.editor, weight=1)
         self.preview_pane = self._build_preview()
         self.paned.add(self.preview_pane, weight=0)
+        # The right column starts level with the form, below the tabs
+        for tab in self.editor.sections.values():
+            tab.bind(
+                "<Configure>",
+                lambda e: self.preview_pane.configure(padding=(0, e.y, 0, 0)),
+                add="+",
+            )
+
+        # Tab follows the stacking order, so the bottom row comes last
+        self.status.lift()
         presence = self.editor.sections[Section.RPC]
 
         if isinstance(presence, RpcSection):
             for picker in presence.pickers:
                 picker.on_listed = self.preview.retry_names
 
-        # The preview scrolls to what the selected editor tab edits
+        # The preview scrolls to what the selected editor tab edits, or gives way to its aside
         self.editor.notebook.bind("<<NotebookTabChanged>>", lambda _: self.show_section(), add="+")
         self.show_section()
 
@@ -169,28 +184,16 @@ class Application(tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self.request_quit)
         self.after_idle(self.poll_presence)
 
-    def _build_editor(self) -> ttk.Frame:
-        pane = ttk.Frame(self.paned)
-        footer = ttk.Frame(pane)
-        footer.pack(side="bottom", fill="x", pady=(8, 0))
-        ttk.Button(footer, text="Save", style="Accent.TButton", command=self.save).pack(
-            side="right"
-        )
-        ttk.Button(footer, text="Save as...", command=self.save_as).pack(side="right", padx=(0, 8))
+    def _build_buttons(self) -> None:
+        row = self.status.buttons
+        self.show_button = ttk.Button(row, text="Show presence", command=self.show_presence)
+        self.stop_button = ttk.Button(row, text="Stop", command=self.stop_presence)
+        save_as = ttk.Button(row, text="Save as...", command=self.save_as)
+        save = ttk.Button(row, text="Save", style="Accent.TButton", command=self.save)
 
-        self.editor = EditorPanel(pane, self.state_store, self.dialog)
-        self.editor.build()
-        self.editor.pack(fill="both", expand=True)
-        return pane
+        for button in (self.show_button, self.stop_button, save_as, save):
+            button.pack(side="left", padx=(8, 0))
 
-    def _build_preview(self) -> ttk.Frame:
-        pane = ttk.Frame(self.paned)
-        footer = ttk.Frame(pane)
-        footer.pack(side="bottom", fill="x", pady=(8, 0))
-        self.stop_button = ttk.Button(footer, text="Stop", command=self.stop_presence)
-        self.stop_button.pack(side="right")
-        self.show_button = ttk.Button(footer, text="Show presence", command=self.show_presence)
-        self.show_button.pack(side="right", padx=(0, 8))
         Tooltip(
             self.show_button,
             "Show the loaded favourite's Rich Presence on your Discord profile (F5)",
@@ -199,9 +202,16 @@ class Application(tk.Tk):
             self.stop_button, f"Stop the presence running in the background ({self._shift()}F5)"
         )
 
+    def _build_preview(self) -> ttk.Frame:
+        pane = ttk.Frame(self.paned)
+        pane.rowconfigure(0, weight=1)
+        pane.columnconfigure(0, weight=1)
         self.preview = PreviewPanel(pane, self.state_store)
         self.preview.build()
-        self.preview.pack(fill="both", expand=True)
+
+        for section, tab in self.editor.sections.items():
+            self.columns[section] = (tab.build_aside(pane) or self.preview, tab.build_actions(pane))
+
         return pane
 
     def _label(self, key: str, *, shift: bool = False) -> str:
@@ -299,7 +309,20 @@ class Application(tk.Tk):
 
         for section, tab in self.editor.sections.items():
             if str(tab) == selected:
+                self._show_column(section)
                 self.preview.show(section)
+
+    def _show_column(self, section: Section) -> None:
+        main, actions = self.columns[section]
+
+        for child in self.preview_pane.grid_slaves():
+            if child not in (main, actions):
+                child.grid_remove()
+
+        main.grid(row=0, column=0, sticky="nsew")
+
+        if actions is not None:
+            actions.grid(row=1, column=0, sticky="ew", pady=(8, 0))
 
     def report(self, text: str, *, error: bool = False) -> None:
         self.status.set_message(text, error=error)
