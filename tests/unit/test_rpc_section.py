@@ -13,6 +13,7 @@ from discord_profile_studio.gui.editor.asset_picker import LOADING
 from discord_profile_studio.gui.editor.sections.rpc import (
     DISPLAYS,
     MODES,
+    PAGES,
     TYPES,
     RpcSection,
 )
@@ -83,6 +84,22 @@ def marks(section: RpcSection) -> dict[str, str]:
 
 def enabled(section: RpcSection, path: str) -> bool:
     return section.fields[path].entry.instate(["!disabled"])
+
+
+def inside(widget: tk.Misc, frame: tk.Misc) -> bool:
+    return str(widget).startswith(f"{frame}.")
+
+
+def open_pages(section: RpcSection) -> list[str]:
+    return [key for key, page in section.pages.items() if page.winfo_manager()]
+
+
+def summaries(section: RpcSection) -> dict[str, str]:
+    return {item.key: item.summary for item in section.rail.items}
+
+
+def to_fix(section: RpcSection) -> dict[str, str]:
+    return {item.key: item.summary for item in section.rail.items if item.problem}
 
 
 class Listing:
@@ -539,15 +556,114 @@ def test_image_names_are_dropped_only_when_the_client_id_changes(root: tk.Tk, se
     assert all(picker.key.values == [] for picker in section.pickers)
 
 
+def test_the_form_opens_on_the_first_of_six_pages(section: RpcSection):
+    assert [item.key for item in section.rail.items] == list(PAGES)
+    assert list(section.pages) == list(PAGES)
+    assert section.rail.selected == "application"
+    assert open_pages(section) == ["application"]
+
+
+@pytest.mark.parametrize("key", PAGES)
+def test_choosing_a_page_in_the_rail_shows_only_that_page(section: RpcSection, key: str):
+    section.rail.on_select(key)
+
+    assert section.rail.selected == key
+    assert open_pages(section) == [key]
+
+
+def test_another_favourite_keeps_the_open_page(section: RpcSection, state: AppState):
+    section.open_page("time")
+
+    state.set_current(Favourite(name="Other", presence=full()))
+    section.read()
+
+    assert section.rail.selected == "time"
+    assert open_pages(section) == ["time"]
+
+
+def test_the_rail_sums_up_every_page(section: RpcSection):
+    section.from_model(full())
+    assert summaries(section) == {
+        "application": "Studio",
+        "text": "Writing tests, In a party",
+        "images": "logo, badge",
+        "party": "2 of 5",
+        "time": "Custom",
+        "buttons": "Repo, Docs",
+    }
+
+    section.from_model(Presence(client_id=CLIENT))
+    assert summaries(section) == {
+        "application": "No name yet",
+        "text": "No lines",
+        "images": "No images",
+        "party": "Not shown",
+        "time": "None",
+        "buttons": "No buttons",
+    }
+
+
+def test_the_rail_shows_values_with_line_breaks_on_one_line(section: RpcSection):
+    section.from_model(Presence(client_id=CLIENT, details=" one\ntwo ", state="  "))
+
+    assert summaries(section)["text"] == "one two"
+
+
+def test_problems_on_closed_pages_reach_the_rail_until_they_are_fixed(section: RpcSection):
+    section.from_model(full())
+    assert to_fix(section) == {}
+
+    put(section, "details", "x")
+    put(section, "state_url", "nope")
+    put(section, "large_image.url", "nope")
+    put(section, "party.size", "6")
+    put(section, "timestamps.start", "2027-")
+    put(section, "buttons.1.url", "")
+    assert to_fix(section) == {
+        "text": "2 fields to fix",
+        "images": "1 field to fix",
+        "party": "1 field to fix",
+        "time": "1 field to fix",
+        "buttons": "1 field to fix",
+    }
+
+    put(section, "party.size", "2")
+    put(section, "timestamps.mode", MODES[TimestampMode.NONE])
+    assert set(to_fix(section)) == {"text", "images", "buttons"}
+
+
+def test_problems_of_buttons_without_a_row_reach_the_rail(section: RpcSection):
+    buttons = [Button(f"B{i}", "https://example.com") for i in range(3)]
+    section.from_model(Presence(client_id=CLIENT, buttons=buttons))
+
+    assert to_fix(section) == {"buttons": "1 field to fix"}
+
+
+def test_opening_a_page_starts_at_its_top(root: tk.Tk, section: RpcSection):
+    root.geometry("540x200")
+    root.deiconify()
+    section.open_page("text")
+    root.update()
+    section.scroll.canvas.yview_moveto(1)
+    assert section.scroll.canvas.yview()[0] > 0
+
+    section.open_page("images")
+    root.update()
+
+    assert section.scroll.canvas.yview()[0] == 0
+
+
 def test_focusing_any_field_scrolls_it_into_view(root: tk.Tk, section: RpcSection):
     section.from_model(full())
-    root.geometry("420x260")
+    root.geometry("540x260")
     root.deiconify()
     root.update()
     canvas = section.scroll.canvas
 
     for path in [*section.fields, *reversed(section.fields)]:
         field = section.fields[path]
+        section.open_page(next(key for key, page in section.pages.items() if inside(field, page)))
+        root.update()
         field.entry.event_generate("<FocusIn>")
         root.update()
         top = field.winfo_rooty() - canvas.winfo_rooty()

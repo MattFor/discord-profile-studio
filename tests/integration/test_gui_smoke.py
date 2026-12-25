@@ -1440,6 +1440,37 @@ def test_panes_keep_their_minimums_in_a_small_window(application: Application):
     assert total - second - sash >= preview - 1
 
 
+def test_the_presence_form_fits_beside_its_rail_at_the_smallest_size(application: Application):
+    application.deiconify()
+    application.geometry("{}x{}".format(*application.minsize()))
+    application.update()
+    application.fit_panes()
+    application.update()
+    section = presence_section(application)
+    canvas = section.scroll.canvas
+    edge = canvas.winfo_rootx() + canvas.winfo_width()
+    controls: list[tk.Misc] = [field.entry for field in section.fields.values()]
+    controls += [picker.load_button for picker in section.pickers]
+    seen: set[tk.Misc] = set()
+
+    assert section.rail.winfo_width() == section.rail.winfo_reqwidth()
+
+    for key in section.pages:
+        section.open_page(key)
+        application.update()
+
+        for control in filter(tk.Misc.winfo_ismapped, controls):
+            seen.add(control)
+            assert control.winfo_width() >= 80, key
+            assert control.winfo_rootx() + control.winfo_width() <= edge, key
+
+    assert seen == set(controls)
+
+    section.open_page("text")
+    application.update()
+    assert canvas.yview()[1] < 1
+
+
 def test_a_dialog_holding_a_grab_counts_as_modal(
     application: Application,
     repository: FavouriteRepository,
