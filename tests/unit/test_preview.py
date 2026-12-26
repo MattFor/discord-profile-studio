@@ -906,7 +906,8 @@ def test_show_scrolls_to_the_part_the_open_tab_edits(
 
     panel.show(section)
 
-    part = panel.cards[0].tag if section is Section.WIDGETS else panel.presence.tag
+    parts = {Section.WIDGETS: panel.cards[0].tag, Section.PROFILE: panel.profile.tag}
+    part = parts.get(section, panel.presence.tag)
     above = panel.canvas.bbox(part)[1] - panel.canvas.canvasy(0)
     assert panel.section is section
     assert 0 <= above <= MARGIN + SCROLL_STEP / 2

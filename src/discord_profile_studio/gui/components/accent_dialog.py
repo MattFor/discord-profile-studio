@@ -8,12 +8,19 @@ from discord_profile_studio.gui.components.prompt import attach, centre
 NOTE = "The main button, the open item and the focused field use this colour."
 
 
-# The window changes at once, so the dialog only has to be closed
+# The window changes at once, so the dialog only has to be closed. Without a default there is
+# nothing to go back to
 class AccentDialog(tk.Toplevel):
     picker: ColorPicker
 
-    def __init__(
-        self, parent: tk.Misc, chosen: str, default: str, on_change: Callable[[str], None]
+    def __init__(  # noqa: PLR0913, PLR0917
+        self,
+        parent: tk.Misc,
+        chosen: str,
+        default: str,
+        on_change: Callable[[str], None],
+        title: str = "Accent colour",
+        note: str = NOTE,
     ) -> None:
         super().__init__(parent)
         self.withdraw()
@@ -21,7 +28,8 @@ class AccentDialog(tk.Toplevel):
         self.chosen = chosen
         self.default = default
         self.on_change = on_change
-        self.title("Accent colour")
+        self.note = note
+        self.title(title)
 
     def build(self) -> None:
         self.resizable(width=False, height=False)
@@ -29,7 +37,9 @@ class AccentDialog(tk.Toplevel):
 
         body = ttk.Frame(self, padding=16)
         body.pack(fill="both", expand=True)
-        ttk.Label(body, text=NOTE, wraplength=WIDTH).pack(anchor="w")
+
+        if self.note:
+            ttk.Label(body, text=self.note, wraplength=WIDTH).pack(anchor="w")
 
         self.picker = ColorPicker(body, (self.chosen or self.default).upper())
         self.picker.build()
@@ -40,8 +50,10 @@ class AccentDialog(tk.Toplevel):
         buttons.pack(fill="x")
         done = ttk.Button(buttons, text="Done", style="Accent.TButton", command=self.destroy)
         done.pack(side="right")
-        reset = ttk.Button(buttons, text="Use default", command=self.reset)
-        reset.pack(side="right", padx=(0, 8))
+
+        if self.default:
+            reset = ttk.Button(buttons, text="Use default", command=self.reset)
+            reset.pack(side="right", padx=(0, 8))
 
         self.bind("<Return>", lambda _: self.destroy())
         self.bind("<Escape>", lambda _: self.destroy())

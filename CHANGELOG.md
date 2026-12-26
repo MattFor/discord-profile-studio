@@ -22,6 +22,9 @@
 - File menu: open, revert, rename, duplicate, delete, import and export favourites, and set the tray and login options.
 - The favourites start folded. The strip at the left edge, or View > Favourites, unfolds them.
 - A quick guide goes through the parts of the window on the first launch. Help > Quick guide shows it again.
+- The Profile tab saves a whole Discord profile with a favourite: names, texts, pictures and colours. Use this profile
+  shows the presence, pushes the widgets, and opens Discord's settings with a Copy button for each value. The commands
+  are `dps profile set`, `show` and `open`.
 - Edit > Undo and Redo, with Ctrl+Z and Ctrl+Shift+Z, for each change to a favourite. Undo also brings back a deleted
   favourite, so Delete no longer asks.
 - Unsaved changes come back after a crash or a power cut.
@@ -67,7 +70,7 @@
   site plays, with the look of a favourite chosen for that site. It can read only the sites that were allowed.
   `dps browser install` sets it up.
 - `dps presence players` shows what a desktop music or video player plays: title, artist, cover and time.
-- `dps mcp`: an AI agent can show a favourite with its own text. It needs the `mcp` extra.
+- `dps mcp`: an AI agent can make, change, show and push favourites. It needs the `mcp` extra.
 - `dps presence pipe`: another program shows a presence with one line of JSON.
 
 ### Changed

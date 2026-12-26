@@ -22,6 +22,7 @@ from discord_profile_studio.gui.components.accent_dialog import AccentDialog
 from discord_profile_studio.gui.controller import StudioController
 from discord_profile_studio.gui.editor import asset_picker
 from discord_profile_studio.gui.editor.sections.account import AccountSection
+from discord_profile_studio.gui.editor.sections.profile import ProfileSection
 from discord_profile_studio.gui.editor.sections.rpc import RpcSection
 from discord_profile_studio.gui.editor.sections.widgets import WidgetsSection
 from discord_profile_studio.gui.preview.images import ImageStore
@@ -36,6 +37,7 @@ from discord_profile_studio.models import (
     Favourite,
     Party,
     Presence,
+    Profile,
     TimestampMode,
     Timestamps,
 )
@@ -45,6 +47,7 @@ from discord_profile_studio.rpc.control import Message
 from discord_profile_studio.storage.document import from_text
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.system import monitors
+from tests.conftest import opened
 
 pytestmark = pytest.mark.gui
 
@@ -130,6 +133,7 @@ def make(
             return True
 
         try:
+            opened.append(True)
             instance = Application(
                 state,
                 controller,
@@ -201,6 +205,7 @@ def test_window_opens_on_the_presence_tab_before_widgets_and_account(application
     assert [notebook.tab(tab, "text") for tab in notebook.tabs()] == [
         "Presence",
         "Widgets",
+        "Profile",
         "Account",
     ]
     assert notebook.index("current") == 0
@@ -1203,6 +1208,48 @@ def test_an_edit_after_a_deletion_is_undone_first(
     assert [name for name, _ in listed(application)] == ["Coding", "Gaming"]
     application.undo()
     assert application.message.get() == "There is nothing to undo"
+
+
+def test_a_profile_is_saved_and_undone_with_the_favourite(
+    application: Application, repository: FavouriteRepository, favourite: Favourite
+):
+    repository.add(favourite)
+    application.load("Coding")
+    section = application.editor.sections[Section.PROFILE]
+    assert isinstance(section, ProfileSection)
+
+    section.fields["display_name"].variable.set("Owl")
+    assert unsaved(application, "Coding")
+    application.save()
+    assert repository.get("Coding").profile == Profile("Owl")
+    assert repository.get("Coding").presence == favourite.presence
+
+    application.undo()
+    assert section.fields["display_name"].variable.get() == ""
+    assert str(application.editor.notebook.select()) == str(section)
+
+
+def test_use_this_profile_does_only_what_the_favourite_holds(
+    application: Application, favourite: Favourite, monkeypatch: pytest.MonkeyPatch
+):
+    done: list[str] = []
+    monkeypatch.setattr(application, "show_presence", lambda: done.append("presence"))
+    monkeypatch.setattr(WidgetsSection, "push", lambda _: done.append("widgets"))
+    section = application.editor.sections[Section.PROFILE]
+    assert isinstance(section, ProfileSection)
+
+    for client_id, widgets, expected in (
+        ("123456789012345678", favourite.widgets, ["presence", "widgets"]),
+        ("123456789012345678", [], ["presence"]),
+        ("", favourite.widgets, ["widgets"]),
+        ("", [], []),
+    ):
+        done.clear()
+        application.state_store.set_current(Favourite("Coding", Presence(client_id), widgets))
+        section.use()
+
+        assert done == expected
+        assert section.rail.selected == "copy"
 
 
 def test_the_last_presence_comes_back_and_can_be_stopped_at_once(

@@ -100,13 +100,13 @@ OPTIONS = {
 }
 
 
-def _repository() -> FavouriteRepository:
+def repository() -> FavouriteRepository:
     return FavouriteRepository(favourites_file())
 
 
 # The window's own rules for names, copies and imports, without a window
 def _controller() -> StudioController:
-    return StudioController(AppState(), _repository())
+    return StudioController(AppState(), repository())
 
 
 def _complete_source(incomplete: str) -> list[str]:
@@ -156,7 +156,7 @@ def list_favourites(
 
 @app.command(cls=Command, help="Print one favourite as JSON, every field included.")
 def show(name: str = NAME) -> None:
-    print_json(favourite_to_dict(_repository().get(name)))
+    print_json(favourite_to_dict(repository().get(name)))
 
 
 def _choice[T: Enum](kind: type[T]) -> Callable[[str], T]:
@@ -174,7 +174,7 @@ def _choice[T: Enum](kind: type[T]) -> Callable[[str], T]:
 
 
 # The stored favourite or a new one, with the call that saves it
-def _open(
+def open_favourite(
     repository: FavouriteRepository, name: str
 ) -> tuple[Favourite, Callable[[Favourite], object]]:
     # Stripped like the window does for a new favourite, an import can store one with spaces
@@ -243,7 +243,7 @@ def save(
     button2_label: str | None = BUTTON2_LABEL,
     button2_url: str | None = BUTTON2_URL,
 ) -> None:
-    favourite, store = _open(_repository(), name)
+    favourite, store = open_favourite(repository(), name)
 
     # Options left out keep the stored value
     presence = favourite.presence
@@ -392,14 +392,14 @@ def delete(
         help="Delete without asking for confirmation.",
     ),
 ) -> None:
-    repository = _repository()
-    repository.get(name)
+    store = repository()
+    store.get(name)
 
     if not yes and not confirm(f"Delete {name!r}?"):
         line("Cancelled")
         return
 
-    repository.delete(name)
+    store.delete(name)
     success(f"Deleted {name!r}")
 
 
@@ -451,7 +451,7 @@ def export(
     ),
     force: bool = typer.Option(False, "--force", "-f", help="Overwrite FILE if it exists."),
 ) -> None:
-    text = to_text([_repository().get(name)])
+    text = to_text([repository().get(name)])
 
     try:
         with path.open("w" if force else "x", encoding="utf-8", newline="\n") as file:

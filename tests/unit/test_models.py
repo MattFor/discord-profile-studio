@@ -22,6 +22,7 @@ from discord_profile_studio.models import (
     Widget,
     WidgetField,
 )
+from discord_profile_studio.models.profile import CAPTIONS
 
 
 def test_presence_text_fields_default_to_empty_strings():
@@ -126,12 +127,9 @@ def test_favourite_keeps_explicit_updated_at():
     assert favourite.updated_at == updated
 
 
-def test_profile_defaults_to_version_one_with_no_favourites():
-    profile = Profile()
-
-    assert profile.version == 1
-    assert profile.active == ""
-    assert profile.favourites == []
+def test_every_part_of_a_profile_has_a_caption_and_starts_empty():
+    assert {field.name for field in fields(Profile)} == CAPTIONS.keys()
+    assert Favourite().profile == Profile(**dict.fromkeys(CAPTIONS, ""))
 
 
 def test_account_fields_default_to_empty_strings():
@@ -158,7 +156,7 @@ def test_presence_buttons_are_not_shared_between_instances():
         pytest.param(Favourite, "presence", id="Favourite.presence"),
         pytest.param(Favourite, "widgets", id="Favourite.widgets"),
         pytest.param(Favourite, "tags", id="Favourite.tags"),
-        pytest.param(Profile, "favourites", id="Profile.favourites"),
+        pytest.param(Favourite, "profile", id="Favourite.profile"),
     ],
 )
 def test_mutable_default_is_a_fresh_object_per_instance(
@@ -255,7 +253,8 @@ def test_presences_differing_in_one_nested_field_are_not_equal():
     assert first != second
 
 
-@pytest.mark.parametrize("field_name", [f.name for f in fields(Favourite)])
+# A profile would put its card above the others in every test of the preview
+@pytest.mark.parametrize("field_name", [f.name for f in fields(Favourite) if f.name != "profile"])
 def test_favourite_fixture_differs_from_default_in_every_field(
     favourite: Favourite, field_name: str
 ):

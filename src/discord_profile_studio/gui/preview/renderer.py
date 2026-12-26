@@ -113,6 +113,11 @@ class Renderer:
 
         return item
 
+    def disc(self, area: Box, fill: str) -> None:
+        self.canvas.create_oval(
+            *area, fill=self.colour(fill), outline=self.colour(fill), tags=self.tags(fill)
+        )
+
     def card(self, area: Box, radius: int) -> int:
         item = self.box(area, CARD, radius)
         self.canvas.addtag_withtag(EDGED, item)

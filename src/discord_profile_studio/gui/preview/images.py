@@ -36,9 +36,12 @@ WORKERS = 4
 # In place of a radius: the large picture of a widget, which fades out to the left
 FADED = -1
 FADE = 28
+# And the banner of a profile, which is round at the top like its card
+TOP = -2
+TOP_RADIUS = 8
 
-# A URL, or the client id of an application and the name of its art asset
-Source = str | tuple[str, str]
+# A URL, a file, or the client id of an application and the name of its art asset
+Source = str | Path | tuple[str, str]
 # The side of a square, or a width and a height
 Size = int | tuple[int, int]
 # Source, size, radius
@@ -68,9 +71,10 @@ class ImageStore:
         self.lock: threading.Lock = threading.Lock()
 
     # None until the image is downloaded and decoded, and while it has failed.
-    # The key is a URL or the name of an art asset; a radius equal to the size gives a circle
+    # The key is a URL, a file or the name of an art asset; a radius equal to the size gives a
+    # circle
     def rounded(
-        self, key: str, size: Size, radius: int, client_id: str = ""
+        self, key: str | Path, size: Size, radius: int, client_id: str = ""
     ) -> ImageTk.PhotoImage | None:
         name = _name(key, size, radius, client_id)
         self.wanted.add(name)
@@ -218,8 +222,8 @@ class ImageStore:
 
 
 # A URL is the same image in every application, so typing a client id never reloads it
-def _name(key: str, size: Size, radius: int, client_id: str) -> Name:
-    if not client_id or key.startswith(("https://", "http://")):
+def _name(key: str | Path, size: Size, radius: int, client_id: str) -> Name:
+    if isinstance(key, Path) or not client_id or key.startswith(("https://", "http://")):
         return (key, size, radius)
 
     return ((client_id, key), size, radius)
@@ -227,6 +231,10 @@ def _name(key: str, size: Size, radius: int, client_id: str) -> Name:
 
 def _rounded(cache: AssetCache, source: Source, size: Size, radius: int) -> Image.Image:
     box = (size, size) if isinstance(size, int) else size
+
+    if isinstance(source, Path):
+        return _shaped(_open(source, box), box, radius)
+
     client_id, key = ("", source) if isinstance(source, str) else source
     url = rpc_assets.icon_url(client_id, key)
 
@@ -245,12 +253,26 @@ def _rounded(cache: AssetCache, source: Source, size: Size, radius: int) -> Imag
 
         raise
 
-    # Discord keeps the top of a faded picture, and the middle of any other
+    return _shaped(image, box, radius)
+
+
+# Discord keeps the top of a faded picture, and the middle of any other
+def _shaped(image: Image.Image, box: tuple[int, int], radius: int) -> Image.Image:
     image = ImageOps.fit(image, box, centering=(0.5, 0.0 if radius == FADED else 0.5))
-    mask = fade(box) if radius == FADED else _corners(box, radius)
-    image.putalpha(ImageChops.multiply(image.getchannel("A"), mask))
+    image.putalpha(ImageChops.multiply(image.getchannel("A"), mask(box, radius)))
 
     return image
+
+
+def mask(box: tuple[int, int], radius: int) -> Image.Image:
+    if radius == FADED:
+        return fade(box)
+
+    if radius == TOP:
+        # The lower corners lie outside
+        return _corners((box[0], box[1] + TOP_RADIUS), TOP_RADIUS).crop((0, 0, *box))
+
+    return _corners(box, radius)
 
 
 def _corners(box: tuple[int, int], radius: int) -> Image.Image:

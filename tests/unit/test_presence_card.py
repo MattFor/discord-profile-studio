@@ -77,8 +77,9 @@ class FakeImages(ImageStore):
         self.asked: list[tuple[str, int, int, str]] = []
 
     def rounded(
-        self, key: str, size: Size, radius: int, client_id: str = ""
+        self, key: str | Path, size: Size, radius: int, client_id: str = ""
     ) -> ImageTk.PhotoImage | None:
+        assert isinstance(key, str)
         assert isinstance(size, int)
         self.asked.append((key, size, radius, client_id))
         return self.ready.get((key, size, radius, client_id))

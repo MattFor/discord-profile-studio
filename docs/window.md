@@ -38,7 +38,7 @@ If no display is available, the command stops with the error `could not open the
 | Pane   | Content                                                                               |
 |--------|---------------------------------------------------------------------------------------|
 | Left   | The favourites list, with a filter box and the New button. It starts folded.          |
-| Middle | The editor, with the tabs Presence, Widgets and Account.                              |
+| Middle | The editor, with the tabs Presence, Widgets, Profile and Account.                     |
 | Right  | The preview, with Push widgets below on the Widgets tab. On Account, the token store. |
 
 Click the strip with the name Favourites at the left edge to unfold them, or pull the edge to the right. The arrow beside
@@ -252,6 +252,27 @@ nothing while a value is missing or wrong.
 
 The preview draws each widget with its layout and outlines the open one. A widget that was saved without a layout shows
 as a list of its fields: choose Refresh to get the layout.
+
+## The Profile tab
+
+A favourite can also hold a whole Discord profile: display name, pronouns, about me, status, avatar, banner and colours.
+Save one favourite for each identity, and change between them in a few clicks. The preview shows the profile card above
+the presence.
+
+- **Text.** Discord takes 32 characters for the display name, 40 for the pronouns, 190 for about me and 128 for the
+  status. A longer text is marked.
+- **Pictures.** PNG, JPEG, GIF and WebP. The studio keeps a copy, so the original file can go.
+- **Colours.** The banner colour, the two colours of the theme, and a reminder of the decoration, effect and nameplate.
+- **Copy to Discord.** One Copy button for each value, in the order of Discord's settings.
+
+Use this profile does all that a program can do at once. It shows the presence, pushes the widgets, and opens Discord's
+profile settings beside the Copy page. Copy each value and paste it there. A picture is copied as the path of its file:
+paste it in the file dialog.
+
+Discord lets no program change the profile of a person. A program that does it anyway uses the login of the account,
+which Discord forbids and can close the account for. So the studio leaves the last step to the clipboard.
+
+An exported favourite holds the texts and colours of the profile, but not its pictures.
 
 ## The Account tab
 

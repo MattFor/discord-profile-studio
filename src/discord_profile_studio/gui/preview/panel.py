@@ -11,11 +11,13 @@ from discord_profile_studio.gui.components.scrollable import Glide
 from discord_profile_studio.gui.preview.applications import ApplicationStore
 from discord_profile_studio.gui.preview.images import ImageStore
 from discord_profile_studio.gui.preview.presence_card import PresenceCard
+from discord_profile_studio.gui.preview.profile_card import ProfileCard
 from discord_profile_studio.gui.preview.renderer import MUTED, Ink, Renderer
 from discord_profile_studio.gui.preview.widget_card import BODY, WIDTH, WidgetCard
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.models.favourite import Favourite
+from discord_profile_studio.models.profile import Profile
 
 MARGIN = 16
 # Pixels per wheel notch
@@ -47,6 +49,8 @@ class PreviewPanel(ttk.Frame):
         # Index of the widget open in the editor, and whether its card still has to scroll into view
         self.selected: int | None = None
         self.unseen: bool = False
+        # Where the presence card starts, below the profile card when there is one
+        self.presence_top: int = MARGIN
         # Where the widget cards start, below the presence card
         self.widgets_top: int = MARGIN
         # Of what was drawn, and of the canvas when it was drawn
@@ -75,6 +79,7 @@ class PreviewPanel(ttk.Frame):
 
         self.images = ImageStore(cache_dir(), self, redraw)
         self.applications = ApplicationStore(self, redraw)
+        self.profile = ProfileCard(self.canvas, self.images)
         self.presence = PresenceCard(self.canvas, self.images, self.applications)
 
         # Bound on the canvas, not on all, so the editor's scrolled list never unbinds it
@@ -94,8 +99,14 @@ class PreviewPanel(ttk.Frame):
         self.refresh(self.state_store.previewed)
 
     def show(self, section: Section) -> None:
+        if Section.PROFILE in (section, self.section) and section is not self.section:
+            self.section = section
+            # The empty profile card comes and goes with the tab
+            self.refresh(self.state_store.previewed)
+
         self.section = section
-        self.glide.to(self.widgets_top - MARGIN if section is Section.WIDGETS else 0)
+        tops = {Section.RPC: self.presence_top, Section.WIDGETS: self.widgets_top}
+        self.glide.to(tops.get(section, MARGIN) - MARGIN)
         self.unseen = True
         self._outline()
         self._reveal()
@@ -111,6 +122,7 @@ class PreviewPanel(ttk.Frame):
         self.glide.motion.finish()
         top = self.canvas.canvasy(0)
         self.images.wanted.clear()
+        self.profile.clear()
         self.presence.clear()
         self.empty.clear()
 
@@ -124,6 +136,12 @@ class PreviewPanel(ttk.Frame):
         # Centred once the pane is dragged wider than a card
         x = max(MARGIN, (self.canvas.winfo_width() - WIDTH) // 2)
         y = MARGIN
+
+        if self.section is Section.PROFILE or favourite.profile != Profile():
+            y += self.profile.draw(favourite.profile, x, y) + MARGIN
+
+        lower = y - self.presence_top
+        self.presence_top = y
         y += self.presence.draw(favourite.presence, x, y, int(time.time())) + MARGIN
         moved = y - self.widgets_top
         self.widgets_top = y
@@ -143,6 +161,8 @@ class PreviewPanel(ttk.Frame):
         # redraw keeps the place scrolled to
         if moved and self.section is Section.WIDGETS:
             self.canvas.yview_moveto((top + moved) / self.height)
+        elif lower and self.section is Section.RPC:
+            self.canvas.yview_moveto((top + lower) / self.height)
 
         self._outline()
         self._reveal()
@@ -185,6 +205,11 @@ class PreviewPanel(ttk.Frame):
 
     def _recolour(self) -> None:
         self.canvas.configure(background=theme.colours(self)["background"])
+
+        # The colours of a theme are mixed with those of the window
+        if self.state_store.previewed.profile.primary_color:
+            self.refresh(self.state_store.previewed)
+
         self._draw_grid()
 
     # The cards lie on a drawing board, whose dots scroll with them

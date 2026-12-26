@@ -58,6 +58,10 @@ def last_presence_file() -> Path:
     return data_dir() / "last-presence"
 
 
+def pictures_dir() -> Path:
+    return data_dir() / "pictures"
+
+
 def token_file() -> Path:
     return data_dir() / "tokens.enc"
 

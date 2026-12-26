@@ -6,7 +6,7 @@ from copy import deepcopy
 from discord_profile_studio.models.favourite import Favourite
 
 # What an edit changes and a save writes
-PARTS = ("presence", "widgets", "tags")
+PARTS = ("presence", "widgets", "profile", "tags")
 # Changes closer together than this are one step, so typing is undone by the phrase
 TYPING_S = 0.6
 KEPT = 200

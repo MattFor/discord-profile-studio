@@ -1240,7 +1240,7 @@ def test_the_editor_lists_the_account_tab_last(root: tk.Tk, state: AppState):
     panel = EditorPanel(root, state)
     panel.build()
 
-    assert list(panel.sections) == [Section.RPC, Section.WIDGETS, Section.ACCOUNT]
+    assert list(panel.sections)[-1] is Section.ACCOUNT
     assert panel.sections[Section.ACCOUNT].tokens is panel.tokens
 
 

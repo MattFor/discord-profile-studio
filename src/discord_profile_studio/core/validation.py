@@ -2,6 +2,8 @@ import re
 from collections.abc import Iterator
 from urllib.parse import urlsplit
 
+from discord_profile_studio.core.color import to_int
+from discord_profile_studio.core.exceptions import ValidationError
 from discord_profile_studio.models.presence import (
     Asset,
     Button,
@@ -10,6 +12,7 @@ from discord_profile_studio.models.presence import (
     TimestampMode,
     Timestamps,
 )
+from discord_profile_studio.models.profile import Profile
 
 # Documented by Discord
 MAX_BUTTONS = 2
@@ -23,6 +26,10 @@ MAX_IMAGE_KEY = 256
 MAX_URL = 256
 
 URL_SCHEMES = ("http://", "https://")
+
+# What the profile settings of Discord take
+PROFILE_LIMITS = {"display_name": 32, "pronouns": 40, "about": 190, "status": 128}
+COLOURS = ("banner_color", "primary_color", "accent_color")
 
 
 # Field path -> what to fix, in form order
@@ -42,6 +49,26 @@ def validate_presence(presence: Presence) -> dict[str, str]:
     }
 
     return {path: problem for path, problem in found.items() if problem is not None}
+
+
+def validate_profile(profile: Profile) -> dict[str, str]:
+    found = {
+        name: _longer(getattr(profile, name), limit) for name, limit in PROFILE_LIMITS.items()
+    } | {name: _colour(getattr(profile, name)) for name in COLOURS}
+
+    return {path: problem for path, problem in found.items() if problem is not None}
+
+
+def _colour(value: str) -> str | None:
+    if not value:
+        return None
+
+    try:
+        to_int(value)
+    except ValidationError:
+        return "write a colour as #RRGGBB"
+
+    return None
 
 
 def validate_client_id(client_id: str) -> str | None:

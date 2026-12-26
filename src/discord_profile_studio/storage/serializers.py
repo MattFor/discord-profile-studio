@@ -16,6 +16,7 @@ from discord_profile_studio.models.presence import (
     TimestampMode,
     Timestamps,
 )
+from discord_profile_studio.models.profile import Profile
 from discord_profile_studio.models.widget import (
     FieldType,
     Slot,
@@ -82,11 +83,23 @@ def widget_from_dict(data: object, *, where: str = "widget") -> Widget:
     )
 
 
+# Only what is filled in
+def profile_to_dict(profile: Profile) -> dict[str, Any]:
+    return {key: value for key, value in asdict(profile).items() if value}
+
+
+def profile_from_dict(data: object, *, where: str = "profile") -> Profile:
+    obj = _object(data, Profile, where)
+    return Profile(**{key: _value(obj, key, str, "", where) for key in obj})
+
+
 def favourite_to_dict(favourite: Favourite) -> dict[str, Any]:
+    profile = profile_to_dict(favourite.profile)
     return {
         "name": favourite.name,
         "presence": presence_to_dict(favourite.presence),
         "widgets": [widget_to_dict(widget) for widget in favourite.widgets],
+        **({"profile": profile} if profile else {}),
         "tags": list(favourite.tags),
         "created_at": favourite.created_at.isoformat(),
         "updated_at": favourite.updated_at.isoformat(),
@@ -99,6 +112,7 @@ def favourite_from_dict(data: object, *, where: str = "favourite") -> Favourite:
         name=_name(obj, where),
         presence=presence_from_dict(obj.get("presence", {}), where=f"{where}.presence"),
         widgets=_list(obj, "widgets", widget_from_dict, where),
+        profile=profile_from_dict(obj.get("profile", {}), where=f"{where}.profile"),
         tags=_list(obj, "tags", _string, where),
         created_at=_moment(obj, "created_at", where),
         updated_at=_moment(obj, "updated_at", where),
