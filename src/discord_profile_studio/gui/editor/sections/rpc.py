@@ -1,5 +1,6 @@
 import tkinter as tk
-from collections.abc import Callable, Mapping
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -8,14 +9,20 @@ from tkinter import ttk
 
 from discord_profile_studio.core.entry import parse_number, parse_time
 from discord_profile_studio.core.validation import MAX_BUTTONS, validate_presence
+from discord_profile_studio.gui.components.rail import Rail, RailItem
+from discord_profile_studio.gui.components.rail_form import RailForm
 from discord_profile_studio.gui.components.scrollable import ScrollableFrame
 from discord_profile_studio.gui.editor.asset_picker import AssetPicker
 from discord_profile_studio.gui.editor.fields import (
+    LABEL_EDGES,
     NOTE_MIN_WRAP,
+    STACK_GAP,
     ButtonRow,
     LabelledCombo,
     LabelledEntry,
     LabelledField,
+    Placing,
+    side_by_side,
 )
 from discord_profile_studio.gui.editor.sections.base import EditorSection
 from discord_profile_studio.gui.sections import Section
@@ -46,6 +53,34 @@ MODES = {
     TimestampMode.LOCAL_TIME: "Local time of day",
     TimestampMode.CUSTOM: "Custom",
 }
+
+# In rail order, each key is also the name of its icon
+PAGES = {
+    "application": "Application",
+    "text": "Text",
+    "images": "Images",
+    "party": "Party",
+    "time": "Time",
+    "buttons": "Buttons",
+}
+# The page of a path in the model, by the path's first part
+PAGE_OF = {
+    "client_id": "application",
+    "name": "application",
+    "activity_type": "application",
+    "status_display": "application",
+    "details": "text",
+    "details_url": "text",
+    "state": "text",
+    "state_url": "text",
+    "large_image": "images",
+    "small_image": "images",
+    "party": "party",
+    "timestamps": "time",
+    "buttons": "buttons",
+}
+PANEL: Placing = {"stacked": True, "surface": "Panel"}
+PAGE_PADDING = (20, 18)
 
 TIME_HINT = "Custom times are local, written as YYYY-MM-DD HH:MM:SS"
 MORE_BUTTONS = f"Buttons after number {MAX_BUTTONS} are kept, but cannot be edited here"
@@ -92,6 +127,26 @@ def _sentence(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
+# One line for the rail, whatever the values contain
+def _listed(texts: Iterable[str], empty: str) -> str:
+    return ", ".join(line for text in texts if (line := " ".join(text.split()))) or empty
+
+
+def _summaries(presence: Presence) -> dict[str, str]:
+    party = presence.party
+
+    return {
+        "application": _listed([presence.name], "No name yet"),
+        "text": _listed([presence.details, presence.state], "No lines"),
+        "images": _listed([presence.large_image.key, presence.small_image.key], "No images"),
+        "party": f"{party.size} of {party.maximum}"
+        if party.size and party.maximum
+        else "Not shown",
+        "time": MODES[presence.timestamps.mode],
+        "buttons": _listed([button.label for button in presence.buttons], "No buttons"),
+    }
+
+
 TEXT = Format(str, str)
 CLIENT_ID = Format(str, str.strip)
 NUMBER = Format(_show_number, parse_number)
@@ -100,6 +155,8 @@ TIME = Format(_show_time, parse_time)
 
 class RpcSection(EditorSection):
     section: Section = Section.RPC
+    rail: Rail
+    pages: dict[str, ttk.Frame]
     scroll: ScrollableFrame
     # By path in the model, as validate_presence names them
     fields: dict[str, LabelledField]
@@ -120,9 +177,11 @@ class RpcSection(EditorSection):
         self._presence: Presence = Presence()
         self._filling: bool = False
 
-        self.scroll = ScrollableFrame(self)
-        self.scroll.build()
-        self.scroll.pack(fill="both", expand=True)
+        body = RailForm(self, self.open_page)
+        body.build()
+        body.pack(fill="both", expand=True)
+        self.rail, self.scroll = body.rail, body.scroll
+        self.pages = {}
 
         self._build_application()
         self._build_text()
@@ -131,6 +190,20 @@ class RpcSection(EditorSection):
         self._build_time()
         self._build_buttons()
         self.read()
+        self.open_page(next(iter(PAGES)))
+
+    def open_page(self, key: str) -> None:
+        self.rail.select(key)
+        page = self.pages[key]
+
+        if page.winfo_manager():
+            return
+
+        for other in self.pages.values():
+            other.pack_forget()
+
+        page.pack(fill="x")
+        self.scroll.canvas.yview_moveto(0)
 
     def read(self) -> None:
         self.from_model(self.state_store.current.presence)
@@ -191,33 +264,31 @@ class RpcSection(EditorSection):
         self._refresh()
 
     def _build_application(self) -> None:
-        group = self._group("Application")
-        self._add("client_id", LabelledEntry(group, "Client ID", limit=None), CLIENT_ID)
-        self._add("name", LabelledEntry(group, "Name", limit=None))
-        self._add(
-            "activity_type", LabelledCombo(group, "Type", list(TYPES.values())), _choice(TYPES)
-        )
-        self._add(
-            "status_display",
-            LabelledCombo(group, "Member list shows", list(DISPLAYS.values())),
-            _choice(DISPLAYS),
-        )
+        page = self._page("application")
+        self._add("client_id", LabelledEntry(page, "Client ID", limit=None, **PANEL), CLIENT_ID)
+        self._add("name", LabelledEntry(page, "Name", limit=None, **PANEL))
+        row = self._row(page)
+        kind = LabelledCombo(row, "Type", list(TYPES.values()), **PANEL)
+        shown = LabelledCombo(row, "Member list shows", list(DISPLAYS.values()), **PANEL)
+        self._pair(row, kind, shown)
+        self._watch("activity_type", kind, _choice(TYPES))
+        self._watch("status_display", shown, _choice(DISPLAYS))
 
     def _build_text(self) -> None:
-        group = self._group("Text")
-        self._add("details", LabelledEntry(group, "Details", limit=None))
-        self._add("details_url", LabelledEntry(group, "Details link", limit=None))
-        self._add("state", LabelledEntry(group, "State", limit=None))
-        self._add("state_url", LabelledEntry(group, "State link", limit=None))
+        page = self._page("text")
+        self._add("details", LabelledEntry(page, "Details", limit=None, **PANEL))
+        self._add("details_url", LabelledEntry(page, "Details link", limit=None, **PANEL))
+        self._add("state", LabelledEntry(page, "State", limit=None, **PANEL))
+        self._add("state_url", LabelledEntry(page, "State link", limit=None, **PANEL))
 
     def _build_images(self) -> None:
-        group = self._group("Images")
+        page = self._page("images")
         self.pickers = []
 
         for path, label in (("large_image", "Large image"), ("small_image", "Small image")):
-            picker = AssetPicker(group, label, lambda: self._presence.client_id)
+            picker = AssetPicker(page, label, lambda: self._presence.client_id)
             picker.build()
-            picker.pack(fill="x", pady=(8 if self.pickers else 2, 2))
+            picker.pack(fill="x", pady=(STACK_GAP, 0))
             picker.load_button.bind(
                 "<FocusIn>", lambda _, key=picker.key: self.scroll.reveal(key), add="+"
             )
@@ -227,54 +298,73 @@ class RpcSection(EditorSection):
             self._watch(f"{path}.url", picker.url)
 
     def _build_party(self) -> None:
-        group = self._group("Party")
-        self._add("party.size", LabelledEntry(group, "Size", limit=None), NUMBER)
-        self._add("party.maximum", LabelledEntry(group, "Maximum", limit=None), NUMBER)
+        row = self._row(self._page("party"))
+        size = LabelledEntry(row, "Size", limit=None, **PANEL)
+        maximum = LabelledEntry(row, "Maximum", limit=None, **PANEL)
+        self._pair(row, size, maximum)
+        self._watch("party.size", size, NUMBER)
+        self._watch("party.maximum", maximum, NUMBER)
 
     def _build_time(self) -> None:
-        group = self._group("Time")
+        page = self._page("time")
         self._add(
             "timestamps.mode",
-            LabelledCombo(group, "Time shown", list(MODES.values())),
+            LabelledCombo(page, "Time shown", list(MODES.values()), **PANEL),
             _choice(MODES),
         )
-        self._add("timestamps.start", LabelledEntry(group, "Custom start", limit=None), TIME)
-        self._add("timestamps.end", LabelledEntry(group, "Custom end", limit=None), TIME)
-        self._note(group, "Muted.TLabel", TIME_HINT).pack(fill="x", pady=(2, 0))
+        row = self._row(page)
+        start = LabelledEntry(row, "Custom start", limit=None, **PANEL)
+        end = LabelledEntry(row, "Custom end", limit=None, **PANEL)
+        self._pair(row, start, end)
+        self._watch("timestamps.start", start, TIME)
+        self._watch("timestamps.end", end, TIME)
+        self._note(page, "Panel.Muted.TLabel", TIME_HINT).pack(fill="x", pady=(8, 0))
 
     def _build_buttons(self) -> None:
-        group = self._group("Buttons")
+        page = self._page("buttons")
         self.button_rows = []
 
         for index in range(MAX_BUTTONS):
-            row = ButtonRow(group, index)
+            row = ButtonRow(page, index, **PANEL)
             row.build()
-            row.pack(fill="x", pady=(8 if index else 2, 2))
+            row.pack(fill="x", pady=(STACK_GAP, 0))
             self.button_rows.append(row)
             self._watch(f"buttons.{index}.label", row.label)
             self._watch(f"buttons.{index}.url", row.url)
 
         self.buttons_problem = tk.StringVar(self)
-        self.buttons_note = self._note(group, "Error.TLabel")
+        self.buttons_note = self._note(page, "Panel.Error.TLabel")
         self.buttons_note.configure(textvariable=self.buttons_problem)
 
-    def _group(self, title: str) -> ttk.Labelframe:
-        group = ttk.Labelframe(self.scroll.inner, text=title, padding=8)
-        group.pack(fill="x", pady=(0, 8))
-        return group
+    def _page(self, key: str) -> ttk.Frame:
+        page = ttk.Frame(self.scroll.inner, style="Panel.TFrame", padding=PAGE_PADDING)
+        ttk.Label(page, text=PAGES[key], style="Panel.Title.TLabel").pack(anchor="w")
+        self.pages[key] = page
+        return page
 
     # width=1 on wrapping labels: one that asks for its wrapped width feeds back into the layout
-    def _note(self, group: ttk.Labelframe, style: str, text: str = "") -> ttk.Label:
-        note = ttk.Label(group, text=text, style=style, justify="left", width=1)
+    def _note(self, page: ttk.Frame, style: str, text: str = "") -> ttk.Label:
+        note = ttk.Label(page, text=text, style=style, justify="left", width=1)
         note.bind(
             "<Configure>",
-            lambda event: note.configure(wraplength=max(event.width, NOTE_MIN_WRAP)),
+            lambda event: note.configure(wraplength=max(event.width - LABEL_EDGES, NOTE_MIN_WRAP)),
         )
         return note
 
+    def _row(self, page: ttk.Frame) -> ttk.Frame:
+        row = ttk.Frame(page, style="Panel.TFrame")
+        row.pack(fill="x", pady=(STACK_GAP, 0))
+        return row
+
+    @staticmethod
+    def _pair(row: ttk.Frame, first: LabelledField, second: LabelledField) -> None:
+        first.build()
+        second.build()
+        side_by_side(row, first, second)
+
     def _add(self, path: str, field: LabelledField, form: Format = TEXT) -> None:
         field.build()
-        field.pack(fill="x", pady=2)
+        field.pack(fill="x", pady=(STACK_GAP, 0))
         self._watch(path, field, form)
 
     def _watch(self, path: str, field: LabelledField, form: Format = TEXT) -> None:
@@ -371,6 +461,22 @@ class RpcSection(EditorSection):
             field.mark(None if unused else _sentence(problem))
 
         self._mark_buttons(found)
+        self._mark_pages(found)
+
+    # rest holds the problems no field shows
+    def _mark_pages(self, rest: Iterable[str]) -> None:
+        marked = [path for path, field in self.fields.items() if field.problem.get()]
+        counts = Counter(PAGE_OF[path.partition(".")[0]] for path in (*marked, *rest))
+        summaries = _summaries(self._presence)
+        items: list[RailItem] = []
+
+        for key, title in PAGES.items():
+            count = counts[key]
+            to_fix = f"{count} field{'' if count == 1 else 's'} to fix"
+            summary = to_fix if count else summaries[key]
+            items.append(RailItem(key, title, summary, icon=key, problem=count > 0))
+
+        self.rail.set_items(items)
 
     # What is left belongs to the whole list or to a button that has no row
     def _mark_buttons(self, found: dict[str, str]) -> None:
@@ -390,6 +496,6 @@ class RpcSection(EditorSection):
         self.buttons_problem.set("\n".join(lines))
 
         if lines:
-            self.buttons_note.pack(fill="x", pady=(4, 0))
+            self.buttons_note.pack(fill="x", pady=(8, 0))
         else:
             self.buttons_note.pack_forget()

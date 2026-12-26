@@ -10,9 +10,17 @@ from discord_profile_studio.auth.store import TokenStore
 from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.core.exceptions import StudioError, TokenNotFoundError, WidgetError
 from discord_profile_studio.gui.components.background import run_in_background
+from discord_profile_studio.gui.components.rail import Rail, RailItem
+from discord_profile_studio.gui.components.rail_form import RailForm
 from discord_profile_studio.gui.components.scrollable import ScrollableFrame
 from discord_profile_studio.gui.components.tooltip import Tooltip
-from discord_profile_studio.gui.editor.fields import LabelledEntry
+from discord_profile_studio.gui.editor.fields import (
+    LABEL_EDGES,
+    NOTE_MIN_WRAP,
+    STACK_GAP,
+    LabelledEntry,
+    Placing,
+)
 from discord_profile_studio.gui.editor.sections.base import EditorSection
 from discord_profile_studio.gui.errors import unexpected
 from discord_profile_studio.gui.sections import Section
@@ -37,31 +45,43 @@ from discord_profile_studio.widgets.spec import (
 
 # Longer messages, e.g. a push refused for many values, end in "and N more"
 STATUS_LINES = 4
-STATUS_MIN_WRAP = 160
 TITLE_CHARS = 28
-EMPTY = (
-    "This favourite has no widgets. Enter the Application ID of a Developer Portal app "
-    "that has a widget, then choose Add widget."
+PANEL: Placing = {"stacked": True, "surface": "Panel"}
+PAGE_PADDING = (20, 18)
+BUTTON_GAP = 8
+# Rail key of the page that adds a widget, the others are the paths of their frames
+ADD = "add"
+EMPTY = "This favourite has no widgets yet. Add widget puts the first one here."
+ADD_HINT = (
+    "Use the ID of a Developer Portal app that has a widget. Its fields come from Discord, "
+    "or from a sample JSON file when you are offline."
 )
 NO_DATA = "The widget shows no user data, there is nothing to fill in"
 REFUSED = "Discord rejected the request: 401"
 UNUSABLE = "That is not a bot token, it has a space or an invisible or non-English character"
 DRAFT = "Its widget config is a draft, only the app's developers can see it"
 
-type Control = ttk.Button | ttk.Menubutton
-
 
 @dataclass(slots=True)
 class Card:
     # Application, name and field layout; the values live in the entries
     widget: Widget
-    frame: ttk.Labelframe
+    frame: ttk.Frame
     entries: dict[str, LabelledEntry]
     refresh: ttk.Button
     up: ttk.Button
     down: ttk.Button
-    token: ttk.Menubutton
+    replace: ttk.Button
+    forget: ttk.Button
     remove: ttk.Button
+
+    def item(self) -> RailItem:
+        count = len(self.entries)
+        wrong = sum(bool(entry.problem.get()) for entry in self.entries.values())
+        values = f"{wrong or count} value{'' if (wrong or count) == 1 else 's'}"
+        summary = f"{values} to fix" if wrong else values if count else "Nothing to fill in"
+
+        return RailItem(str(self.frame), self.widget.name or "Widget", summary, problem=wrong > 0)
 
     def model(self) -> Widget:
         return Widget(
@@ -97,7 +117,7 @@ class _StoredApi(WidgetApi):
 
             msg = (
                 f"Discord does not accept the bot token of application {application_id}, "
-                "store a new one with Bot token > Replace"
+                "store a new one with Replace bot token"
             )
             raise WidgetError(msg) from e
 
@@ -122,7 +142,7 @@ def _stored(store: TokenStore, application_id: str) -> Token | None:
         return None
 
 
-def _enable(control: Control, *, enabled: bool) -> None:
+def _enable(control: ttk.Button, *, enabled: bool) -> None:
     control.state(["!disabled" if enabled else "disabled"])
 
 
@@ -131,10 +151,50 @@ def _focused(widget: tk.Misc) -> bool:
     return str(widget.tk.call("focus", "-lastfor", widget)) == str(widget)
 
 
+# width=1 on wrapping labels: one that asks for its wrapped width feeds back into the layout
+def _wrapping(label: ttk.Label) -> ttk.Label:
+    label.configure(justify="left", width=1)
+    label.bind(
+        "<Configure>",
+        lambda event: label.configure(wraplength=max(event.width - LABEL_EDGES, NOTE_MIN_WRAP)),
+    )
+    return label
+
+
+# Buttons side by side, those that do not fit go to the next line
+def _flow(row: ttk.Frame, buttons: list[ttk.Button], *, last_right: bool = False) -> None:
+    def arrange(width: int) -> None:
+        x = y = 0
+
+        for button in buttons:
+            wanted = button.winfo_reqwidth()
+
+            if x and x + wanted > width:
+                x = 0
+                y += button.winfo_reqheight() + BUTTON_GAP
+
+            if last_right and button is buttons[-1]:
+                x = max(x, width - wanted)
+
+            button.place(x=x, y=y)
+            x += wanted + BUTTON_GAP
+
+        row.configure(height=y + buttons[-1].winfo_reqheight())
+
+    arrange(row.winfo_width())
+    row.bind("<Configure>", lambda event: arrange(event.width))
+
+
 class WidgetsSection(EditorSection):
     section: Section = Section.WIDGETS
     cards: list[Card]
+    # The widget on show, None on the page that adds one
+    opened: Card | None
+    # Runs with the index of the widget on show, or None, whenever it may have changed
+    on_selected: Callable[[int | None], None]
     busy: bool
+    rail: Rail
+    add_page: ttk.Frame
     application: LabelledEntry
     add_button: ttk.Button
     sample_button: ttk.Button
@@ -145,57 +205,81 @@ class WidgetsSection(EditorSection):
 
     def build(self) -> None:
         self.cards = []
+        self.opened = None
+        self.on_selected = lambda _: None
         self.busy = False
+        self.status = tk.StringVar(self)
 
-        bar = ttk.Frame(self)
-        bar.pack(fill="x")
+        body = RailForm(self, self.open_page)
+        body.build()
+        body.pack(fill="both", expand=True)
+        self.rail, self.scroll = body.rail, body.scroll
+        self._build_add_page()
+        # Off while a call runs, the push button joins them once it is built
+        self.buttons = [self.add_button, self.sample_button]
 
-        # Label on top, so the ID keeps its width beside both buttons in the narrowest window
-        self.application = LabelledEntry(bar, "Application ID", limit=20, stacked=True)
+        self.read()
+
+    def build_actions(self, master: tk.Misc) -> ttk.Frame:
+        frame = ttk.Frame(master)
+        # The status grows upwards, so the button never moves
+        _wrapping(ttk.Label(frame, textvariable=self.status)).pack(fill="x")
+        self.push_button = ttk.Button(
+            frame, text="Push widgets", style="Accent.TButton", command=self.push
+        )
+        self.push_button.pack(fill="x", pady=(8, 0))
+        self.buttons.append(self.push_button)
+
+        return frame
+
+    def _build_add_page(self) -> None:
+        page = self.add_page = self._page()
+        ttk.Label(page, text="Add widget", style="Panel.Title.TLabel").pack(anchor="w")
+        self.empty = _wrapping(ttk.Label(page, text=EMPTY, style="Panel.TLabel"))
+
+        self.application = LabelledEntry(page, "Application ID", limit=20, **PANEL)
         self.application.build()
+        self.application.pack(fill="x", pady=(STACK_GAP, 0))
 
         for key in ("<Return>", "<KP_Enter>"):
             self.application.entry.bind(key, lambda _: self.fetch())
 
-        self.add_button = ttk.Button(bar, text="Add widget", command=self.fetch)
-        self.sample_button = ttk.Button(bar, text="Add from sample...", command=self.add_sample)
-        # Buttons packed first so a narrow pane shortens the entry, never cuts a button off
-        self.sample_button.pack(side="right", anchor="s", padx=(4, 0))
-        self.add_button.pack(side="right", anchor="s", padx=(8, 0))
-        self.application.pack(side="left", fill="x", expand=True)
-
-        # Created before the footer so Tab reaches the widgets first
-        self.scroll = ScrollableFrame(self)
-        self.scroll.build()
-        # width=1 on wrapping labels: one that asks for its wrapped width feeds back into the layout
-        self.empty = ttk.Label(
-            self.scroll.inner, text=EMPTY, style="Muted.TLabel", justify="left", width=1
+        row = self._row(page)
+        self.add_button = ttk.Button(
+            row, text="Add widget", style="Panel.Accent.TButton", command=self.fetch
         )
-        self.scroll.canvas.bind(
-            "<Configure>",
-            lambda event: self.empty.configure(wraplength=max(event.width - 8, STATUS_MIN_WRAP)),
-            add="+",
+        self.sample_button = ttk.Button(
+            row, text="Add from sample...", style="Panel.TButton", command=self.add_sample
         )
+        _flow(row, [self.add_button, self.sample_button])
+        hint = _wrapping(ttk.Label(page, text=ADD_HINT, style="Panel.Muted.TLabel"))
+        hint.pack(fill="x", pady=(STACK_GAP, 0))
 
-        footer = ttk.Frame(self)
-        # Packed before the list so a long status can never be squeezed out at the minimum size
-        footer.pack(side="bottom", fill="x")
-        self.scroll.pack(fill="both", expand=True, pady=8)
+    def _page(self) -> ttk.Frame:
+        return ttk.Frame(self.scroll.inner, style="Panel.TFrame", padding=PAGE_PADDING)
 
-        self.push_button = ttk.Button(footer, text="Push widgets", command=self.push)
-        self.push_button.pack(side="left", anchor="n")
+    @staticmethod
+    def _row(page: ttk.Frame) -> ttk.Frame:
+        row = ttk.Frame(page, style="Panel.TFrame")
+        row.pack(fill="x", pady=(STACK_GAP, 0))
+        return row
 
-        self.status = tk.StringVar()
-        status = ttk.Label(footer, textvariable=self.status, justify="left", width=1)
-        status.pack(side="left", fill="x", expand=True, padx=(8, 0))
-        footer.bind(
-            "<Configure>",
-            lambda event: status.configure(
-                wraplength=max(event.width - self.push_button.winfo_width() - 8, STATUS_MIN_WRAP)
-            ),
-        )
+    def open_page(self, key: str) -> None:
+        self._open(next((card for card in self.cards if str(card.frame) == key), None))
 
-        self.read()
+    def _open(self, card: Card | None) -> None:
+        self.opened = card
+        page = card.frame if card else self.add_page
+        self.rail.select(str(page) if card else ADD)
+
+        if not page.winfo_manager():
+            for other in self.scroll.inner.pack_slaves():
+                other.pack_forget()
+
+            page.pack(fill="x")
+            self.scroll.canvas.yview_moveto(0)
+
+        self.on_selected(self.cards.index(card) if card else None)
 
     def read(self) -> None:
         self.from_model(self.state_store.current.widgets)
@@ -208,17 +292,29 @@ class WidgetsSection(EditorSection):
     def to_model(self) -> list[Widget]:
         return [card.model() for card in self.cards]
 
+    # The same widget stays open when it is still there, e.g. after saving
     def from_model(self, widgets: list[Widget]) -> None:
+        adding = bool(self.cards) and self.opened is None
+        known = self.opened.widget.application_id if self.opened else ""
+
         for card in self.cards:
             card.frame.destroy()
 
         self.cards = [self._card(widget) for widget in widgets]
-        self._arrange()
+        first = self.cards[0] if self.cards and not adding else None
+        index = self._index(known)
+        self._arrange(first if index is None else self.cards[index])
 
     def remove_widget(self, index: int) -> None:
-        self.cards.pop(index).frame.destroy()
-        self._arrange()
+        card = self.cards.pop(index)
+        card.frame.destroy()
+        opened = self.opened
+
+        if opened is card:
+            opened = self.cards[min(index, len(self.cards) - 1)] if self.cards else None
+
         self.write()
+        self._arrange(opened)
 
     def move(self, index: int, offset: int) -> None:
         target = index + offset
@@ -228,16 +324,14 @@ class WidgetsSection(EditorSection):
 
         card = self.cards.pop(index)
         self.cards.insert(target, card)
-        self._arrange()
         self.write()
+        self._arrange(self.opened)
 
         # The button pressed is disabled at either end, the other one keeps the keyboard there
         for pressed, other in ((card.up, card.down), (card.down, card.up)):
             if _focused(pressed) and pressed.instate(["disabled"]):
                 other.focus_set()
                 break
-
-        self.scroll.reveal(card.frame)
 
     def fetch(self, application_id: str | None = None) -> None:
         if self.busy:
@@ -286,7 +380,7 @@ class WidgetsSection(EditorSection):
             if token is None:
                 msg = (
                     f"no bot token for application {application_id}, "
-                    "store one with Bot token > Replace"
+                    "store one with Replace bot token"
                 )
                 raise WidgetError(msg)
 
@@ -411,7 +505,6 @@ class WidgetsSection(EditorSection):
             widget = Widget(application_id, current.name, fields)
 
         self._place(index, widget)
-        self.write()
         self.application.variable.set("")
         missing = len(problems(widget.fields, layout(widget.fields)))
         verb = "Added" if index is None else "Updated"
@@ -514,7 +607,6 @@ class WidgetsSection(EditorSection):
         ]
 
         self._place(index, widget)
-        self.write()
 
         # Another ID typed meanwhile stays
         if self.application.variable.get().strip() == application_id:
@@ -536,7 +628,7 @@ class WidgetsSection(EditorSection):
 
         return ids.index(application_id) if application_id in ids else None
 
-    # Swaps in a fresh card for one widget, or appends it, and keeps the keyboard in that card
+    # Swaps in a fresh card for one widget, or appends it, and opens it with the keyboard inside
     def _place(self, index: int | None, widget: Widget) -> None:
         card = self._card(widget)
 
@@ -546,108 +638,91 @@ class WidgetsSection(EditorSection):
             self.cards[index].frame.destroy()
             self.cards[index] = card
 
-        self._arrange()
-
-        if index is not None:
-            card.refresh.focus_set()
-
-        if not self._focus_problem([card]):
-            self.scroll.reveal(card.frame)
+        self.write()
+        self._arrange(card)
+        card.refresh.focus_set()
+        self._focus_problem([card])
 
     def _card(self, widget: Widget) -> Card:
-        frame = ttk.Labelframe(self.scroll.inner, text=_title(widget), padding=8)
+        frame = self._page()
+        name = ttk.Label(frame, text=widget.name or "Widget", style="Panel.Title.TLabel")
+        _wrapping(name).pack(fill="x")
+        ttk.Label(
+            frame, text=f"Application {widget.application_id}", style="Panel.Muted.TLabel"
+        ).pack(anchor="w")
+
+        def button(row: ttk.Frame, text: str, command: Callable[[], None]) -> ttk.Button:
+            return ttk.Button(row, text=text, width=0, style="Panel.TButton", command=command)
+
+        row = self._row(frame)
+        up = button(row, "Up", lambda: self.move(self.cards.index(card), -1))
+        down = button(row, "Down", lambda: self.move(self.cards.index(card), 1))
+        refresh = button(row, "Refresh", lambda: self.fetch(widget.application_id))
+        Tooltip(up, "Move this widget up, the order is the order on the profile")
+        Tooltip(down, "Move this widget down, the order is the order on the profile")
+        Tooltip(refresh, "Fetch the widget's fields from Discord again, keeping values that fit")
+        _flow(row, [up, down, refresh])
         entries: dict[str, LabelledEntry] = {}
 
         for field in widget.fields:
-            entry = LabelledEntry(frame, f"{field.name} ({field.kind.name.lower()})", limit=None)
+            caption = f"{field.name} ({field.kind.name.lower()})"
+            entry = LabelledEntry(frame, caption, limit=None, **PANEL)
             entry.build()
             entry.variable.set(field.value)
             entry.mark(_sentence(problem(field.kind, field.value)))
-            entry.pack(fill="x", pady=2)
+            entry.pack(fill="x", pady=(STACK_GAP, 0))
             self._watch(entry, field)
             entries[field.name] = entry
 
         if not widget.fields:
-            ttk.Label(frame, text=NO_DATA, style="Muted.TLabel").pack(anchor="w")
+            note = _wrapping(ttk.Label(frame, text=NO_DATA, style="Panel.Muted.TLabel"))
+            note.pack(fill="x", pady=(STACK_GAP, 0))
 
-        row = ttk.Frame(frame)
-        row.pack(fill="x", pady=(6, 0))
-
-        # Natural widths, so the row fits the card in the narrowest window
-        refresh = ttk.Button(
-            row, text="Refresh", width=0, command=lambda: self.fetch(widget.application_id)
+        ttk.Separator(frame, orient="horizontal").pack(fill="x", pady=(STACK_GAP, 0))
+        row = self._row(frame)
+        replace = button(
+            row, "Replace bot token...", lambda: self.replace_token(self.cards.index(card))
         )
-        up = ttk.Button(
-            row, text="Up", width=0, command=lambda: self.move(self.cards.index(card), -1)
-        )
-        down = ttk.Button(
-            row, text="Down", width=0, command=lambda: self.move(self.cards.index(card), 1)
-        )
-        Tooltip(refresh, "Fetch the widget's fields from Discord again, keeping values that fit")
-        Tooltip(up, "Move this widget up, the order is the order on the profile")
-        Tooltip(down, "Move this widget down, the order is the order on the profile")
-        token = ttk.Menubutton(row, text="Bot token", width=0)
-        menu = tk.Menu(token, tearoff=False)
-        menu.add_command(
-            label="Replace...", command=lambda: self.replace_token(self.cards.index(card))
-        )
-        menu.add_command(label="Forget", command=lambda: self.forget_token(self.cards.index(card)))
-        token.configure(menu=menu)
-        remove = ttk.Button(
-            row,
-            text="Remove",
-            width=0,
-            style="Danger.TButton",
-            command=lambda: self.remove_widget(self.cards.index(card)),
-        )
-
-        for control in (refresh, up, down, token):
-            control.pack(side="left", padx=(0, 4))
-
-        remove.pack(side="right")
-        card = Card(widget, frame, entries, refresh, up, down, token, remove)
+        forget = button(row, "Forget bot token", lambda: self.forget_token(self.cards.index(card)))
+        remove = button(row, "Remove widget", lambda: self.remove_widget(self.cards.index(card)))
+        remove.configure(style="Panel.Danger.TButton")
+        _flow(row, [replace, forget, remove], last_right=True)
+        card = Card(widget, frame, entries, refresh, up, down, replace, forget, remove)
 
         return card
 
     def _watch(self, entry: LabelledEntry, field: WidgetField) -> None:
         def edited(*_: object) -> None:
             entry.mark(_sentence(problem(field.kind, entry.variable.get())))
+            self._list()
             self.write()
 
         entry.variable.trace_add("write", edited)
         entry.entry.bind("<FocusIn>", lambda _: self.scroll.reveal(entry), add="+")
 
-    # Repacked in place, never unpacked, so the card keeps the keyboard focus it had
-    def _arrange(self) -> None:
-        packed = self.scroll.inner.pack_slaves()
+    def _list(self) -> None:
+        items = [card.item() for card in self.cards]
+        self.rail.set_items([*items, RailItem(ADD, "Add widget", "By application ID", add=True)])
 
-        for index, card in enumerate(self.cards):
-            if index:
-                card.frame.pack(fill="x", pady=(0, 8), after=self.cards[index - 1].frame)
-            elif packed and packed[0] is not card.frame:
-                card.frame.pack(fill="x", pady=(0, 8), before=packed[0])
-            else:
-                card.frame.pack(fill="x", pady=(0, 8))
-
-            # Tab follows the stacking order, not the packing order
-            card.frame.tk.call("raise", str(card.frame))
-
+    def _arrange(self, opened: Card | None) -> None:
         if self.cards:
             self.empty.pack_forget()
         else:
-            self.empty.pack(anchor="w", fill="x")
+            self.empty.pack(fill="x", pady=(STACK_GAP, 0), before=self.application)
 
+        self._list()
         self._controls()
+        self._open(opened)
 
     def _controls(self) -> None:
         idle = not self.busy
         last = len(self.cards) - 1
 
-        for button in (self.add_button, self.sample_button, self.push_button):
+        for button in self.buttons:
             _enable(button, enabled=idle)
 
         for index, card in enumerate(self.cards):
-            for control in (card.refresh, card.token, card.remove):
+            for control in (card.refresh, card.replace, card.forget, card.remove):
                 _enable(control, enabled=idle)
 
             _enable(card.up, enabled=idle and index > 0)
@@ -657,6 +732,7 @@ class WidgetsSection(EditorSection):
         for card in cards:
             for entry in card.entries.values():
                 if entry.problem.get():
+                    self._open(card)
                     entry.entry.focus_set()
                     self.scroll.reveal(entry)
                     return True

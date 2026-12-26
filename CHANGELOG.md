@@ -4,7 +4,8 @@
 
 ### Added
 
-- The studio window: favourites list, editor and live preview side by side, with dark and light themes.
+- The studio window: favourites list, editor and live preview side by side, with dark and light themes. A column of
+  icons opens the pages of each tab and marks a page that has a field to fix.
 - Widgets tab: add a widget by application ID or from a sample file, edit its values with checks as you type, reorder,
   refresh from Discord, replace or forget its bot token, and push to your profile.
 - Widget cards in the preview, with images loaded and cached in the background.

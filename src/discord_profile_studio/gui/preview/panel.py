@@ -4,16 +4,15 @@ from collections.abc import Callable
 from tkinter import ttk
 
 from discord_profile_studio.core.paths import cache_dir
+from discord_profile_studio.gui import theme
 from discord_profile_studio.gui.preview.images import ImageStore
 from discord_profile_studio.gui.preview.presence_card import PresenceCard
-from discord_profile_studio.gui.preview.renderer import Ink, Renderer
-from discord_profile_studio.gui.preview.widget_card import BODY, MUTED, WIDTH, WidgetCard
+from discord_profile_studio.gui.preview.renderer import MUTED, Ink, Renderer
+from discord_profile_studio.gui.preview.widget_card import BODY, WIDTH, WidgetCard
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.models.favourite import Favourite
 
-# Discord's dark chat background, the cards sit on it like a profile popout
-BACKGROUND = "#313338"
 MARGIN = 16
 # Pixels per wheel notch
 SCROLL_STEP = 24
@@ -34,6 +33,9 @@ class PreviewPanel(ttk.Frame):
         self.cards: list[WidgetCard] = []
         # The editor tab that is open, it decides which part the preview scrolls to
         self.section: Section = Section.RPC
+        # Index of the widget open in the editor, and whether its card still has to scroll into view
+        self.selected: int | None = None
+        self.unseen: bool = False
         # Where the widget cards start, below the presence card
         self.widgets_top: int = MARGIN
         # Of what was drawn, and of the canvas when it was drawn
@@ -48,7 +50,6 @@ class PreviewPanel(ttk.Frame):
         self.canvas = tk.Canvas(
             self,
             width=WIDTH + 2 * MARGIN,
-            background=BACKGROUND,
             highlightthickness=0,
             yscrollcommand=self._scrolled,
             yscrollincrement=SCROLL_STEP,
@@ -71,7 +72,11 @@ class PreviewPanel(ttk.Frame):
 
         self.canvas.bind("<Configure>", self._resized)
         unsubscribe = self.state_store.subscribe(self.refresh)
+        self.bind("<<ThemeChanged>>", lambda _: self._recolour())
+        # Aqua sends no theme event to a preview hidden behind an aside
+        self.bind("<Map>", lambda _: self._recolour())
         self.bind("<Destroy>", lambda _: self._closed(unsubscribe))
+        self._recolour()
         self.refresh(self.state_store.previewed)
 
     def show(self, section: Section) -> None:
@@ -79,6 +84,16 @@ class PreviewPanel(ttk.Frame):
         self.landed = None
         top = self.widgets_top - MARGIN if section is Section.WIDGETS else 0
         self.canvas.yview_moveto(top / self.height if self.height else 0)
+        self.unseen = True
+        self._outline()
+        self._reveal()
+
+    # The card may not be drawn yet, a later redraw then outlines it and scrolls to it
+    def select_widget(self, index: int | None) -> None:
+        self.selected = index
+        self.unseen = True
+        self._outline()
+        self._reveal()
 
     def refresh(self, favourite: Favourite) -> None:
         top = self.canvas.canvasy(0)
@@ -114,12 +129,55 @@ class PreviewPanel(ttk.Frame):
         if moved and self.section is Section.WIDGETS:
             self._follow(top, moved)
 
+        self._outline()
+        self._reveal()
+
+    # A hovered favourite is not the one in the editor, so none of its cards is selected
+    def _editing(self) -> bool:
+        return self.state_store.previewed is self.state_store.current
+
+    def _outline(self) -> None:
+        editing = self.section is Section.WIDGETS and self._editing()
+
+        for index, card in enumerate(self.cards):
+            card.outline(shown=editing and index == self.selected)
+
+    # Once per selection, so typing never scrolls, and never while another tab is open
+    def _reveal(self) -> None:
+        if not self.unseen or self.section is not Section.WIDGETS or not self._editing():
+            return
+
+        for index, card in enumerate(self.cards):
+            box = self.canvas.bbox(card.tag) if index == self.selected else None
+
+            if box:
+                self.unseen = False
+                self._scroll_to(box[1], box[3])
+
+    def _scroll_to(self, first: int, last: int) -> None:
+        top, view = self.canvas.canvasy(0), self.canvas.winfo_height()
+
+        if first >= top and last <= top + view:
+            return
+
+        start = first - MARGIN
+
+        # From below only as far as needed, but a card taller than the view shows its top
+        if first >= top:
+            start = min(start, last + MARGIN - view)
+
+        self.landed = None
+        self.canvas.yview_moveto(start / self.height)
+
     # The widgets in view stay put when the presence card above them changes height
     def _follow(self, top: float, moved: int) -> None:
         # Carrying the rounding over, hovering a favourite and back lands where it started
         self.aimed = (self.aimed if top == self.landed else top) + moved
         self.canvas.yview_moveto(self.aimed / self.height)
         self.landed = self.canvas.canvasy(0)
+
+    def _recolour(self) -> None:
+        self.canvas.configure(background=theme.palette(theme.current(self))["background"])
 
     def retry_names(self) -> None:
         self.images.retry_names()

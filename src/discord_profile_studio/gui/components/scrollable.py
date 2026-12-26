@@ -8,10 +8,12 @@ X11_WHEEL_EVENTS = ("<Button-4>", "<Button-5>")
 class ScrollableFrame(ttk.Frame):
     scrollbar: ttk.Scrollbar
 
-    def __init__(self, master: tk.Misc) -> None:
-        super().__init__(master)
+    # surface names the styles to use, e.g. "Panel"
+    def __init__(self, master: tk.Misc, *, surface: str = "") -> None:
+        self.prefix = f"{surface}." if surface else ""
+        super().__init__(master, style=f"{self.prefix}TFrame")
         self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0)
-        self.inner = ttk.Frame(self.canvas)
+        self.inner = ttk.Frame(self.canvas, style=f"{self.prefix}TFrame")
         self.wheel_bound = False
 
     def build(self) -> None:
@@ -36,7 +38,8 @@ class ScrollableFrame(ttk.Frame):
 
     # The canvas is a plain tk widget, theme.apply recolours it by hand
     def recolour(self) -> None:
-        self.canvas.configure(background=ttk.Style(self).lookup("TFrame", "background"))
+        surface = ttk.Style(self).lookup(f"{self.prefix}TFrame", "background")
+        self.canvas.configure(background=surface)
 
     # Scrolls just enough to bring a widget inside inner into view, e.g. on keyboard focus
     def reveal(self, widget: tk.Misc) -> None:
@@ -84,9 +87,8 @@ class ScrollableFrame(ttk.Frame):
     def _scrolled(self, first: float | str, last: float | str) -> None:
         self.scrollbar.set(first, last)
         idle = float(first) <= 0 and float(last) >= 1
-        self.scrollbar.configure(
-            style="Idle.Vertical.TScrollbar" if idle else "Vertical.TScrollbar"
-        )
+        kind = "Idle.Vertical.TScrollbar" if idle else "Vertical.TScrollbar"
+        self.scrollbar.configure(style=f"{self.prefix}{kind}")
 
     def _fit_region(self) -> None:
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))

@@ -14,12 +14,21 @@ from discord_profile_studio.auth.redaction import scrub
 from discord_profile_studio.auth.store import TokenStore
 from discord_profile_studio.core.exceptions import StudioError
 from discord_profile_studio.gui.components.background import run_in_background
+from discord_profile_studio.gui.editor.fields import (
+    LABEL_EDGES,
+    NOTE_MIN_WRAP,
+    STACK_GAP,
+    LabelledEntry,
+    side_by_side,
+)
 from discord_profile_studio.gui.errors import unexpected
 from discord_profile_studio.widgets.api import token_account
 
-PAD = 12
-WRAP = 440
-ENTRY_WIDTH = 48
+GAP = 8
+# Sent by a form each time its busy flag changes, the form must stay open while it is set
+BUSY_EVENT = "<<Busy>>"
+# Sent by a form each time it shows a message
+MESSAGE_EVENT = "<<Message>>"
 WIDGET_PREFIX = token_account("")
 HINT = "Approve the request in the browser, Discord then redirects to {uri}"
 
@@ -31,70 +40,114 @@ def describe(error: Exception) -> str:
     return unexpected(error)
 
 
-def _row(
-    parent: ttk.Frame, row: int, label: str, variable: tk.StringVar, show: str = ""
-) -> ttk.Entry:
-    ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", padx=(0, 8), pady=2)
-    entry = ttk.Entry(parent, textvariable=variable, show=show, width=ENTRY_WIDTH)
-    entry.grid(row=row, column=1, columnspan=2, sticky="ew", pady=2)
+def _field(
+    parent: ttk.Frame, label: str, variable: tk.StringVar, *, secret: bool = False
+) -> LabelledEntry:
+    field = LabelledEntry(parent, label, limit=None, stacked=True, surface="Panel")
+    field.variable = variable
+    field.build()
 
-    return entry
+    if secret:
+        field.entry.configure(show="*")
+
+    return field
 
 
-class _Dialog(tk.Toplevel):
-    def __init__(self, master: tk.Misc) -> None:
-        super().__init__(master)
+# width=1: a wrapping label must not ask for width, or wrapping and layout chase each other
+def _text(parent: ttk.Frame, variable: tk.StringVar, style: str) -> ttk.Label:
+    label = ttk.Label(parent, textvariable=variable, style=style, justify="left", width=1)
+    label.bind(
+        "<Configure>",
+        lambda event: label.configure(wraplength=max(event.width - LABEL_EDGES, NOTE_MIN_WRAP)),
+    )
+
+    return label
+
+
+class _Form(ttk.Frame):
+    first: ttk.Widget
+    message: ttk.Label
+
+    def __init__(
+        self,
+        master: tk.Misc,
+        store: TokenStore,
+        done: Callable[[str, str], None],
+        cancelled: Callable[[], None],
+        client_id: str,
+    ) -> None:
+        super().__init__(master, style="Panel.TFrame")
+        self.store: TokenStore = store
+        # Called with the result message and the client ID once the form is gone
+        self.done: Callable[[str, str], None] = done
+        self.cancelled: Callable[[], None] = cancelled
+        self.client_id: tk.StringVar = tk.StringVar(value=client_id)
+        self.client_secret: tk.StringVar = tk.StringVar()
         self.status: tk.StringVar = tk.StringVar()
         self.busy: bool = False
         self.buttons: list[ttk.Button] = []
 
-    def show(self) -> None:
-        self.transient(self.master.winfo_toplevel())
-        self.protocol("WM_DELETE_WINDOW", self.cancel)
-        self.bind("<Escape>", lambda _: self.cancel())
-
     def cancel(self) -> None:
-        # The worker would store or remove a token after the dialog is gone
+        # The worker would store or remove a token after the form is gone
         if not self.busy:
             self.destroy()
+            self.cancelled()
 
-    def _footer(
-        self, body: ttk.Frame, row: int, text: str, command: Callable[[], None], style: str
-    ) -> ttk.Button:
-        ttk.Label(body, textvariable=self.status, wraplength=WRAP, justify="left").grid(
-            row=row, column=0, columnspan=3, sticky="w", pady=(8, 0)
-        )
-        bar = ttk.Frame(body)
-        bar.grid(row=row + 1, column=0, columnspan=3, sticky="e", pady=(PAD, 0))
-        cancel = ttk.Button(bar, text="Cancel", command=self.cancel)
-        cancel.pack(side="right")
+    def forget(self) -> None:
+        self.client_secret.set("")
+
+    # Also reached when a parent goes away, so no way out keeps a secret
+    def destroy(self) -> None:
+        self.forget()
+        super().destroy()
+
+    def _row(self) -> ttk.Frame:
+        return ttk.Frame(self, style="Panel.TFrame")
+
+    def _footer(self, text: str, command: Callable[[], None], style: str) -> ttk.Button:
+        self.message = _text(self, self.status, "Panel.TLabel")
+        self.message.pack(fill="x", pady=(GAP, 0))
+        bar = ttk.Frame(self, style="Panel.TFrame")
+        bar.pack(fill="x", pady=(GAP, 0))
         action = ttk.Button(bar, text=text, style=style, command=command)
-        action.pack(side="right", padx=(0, 8))
+        action.pack(side="left")
+        cancel = ttk.Button(bar, text="Cancel", style="Panel.TButton", command=self.cancel)
+        cancel.pack(side="left", padx=(GAP, 0))
         self.buttons += [action, cancel]
 
         return action
 
-    def _work[T](
-        self, message: str, work: Callable[[], T], done: Callable[[T | Exception], None]
-    ) -> None:
-        self.busy = True
+    def _say(self, message: str, *, problem: bool = False) -> None:
+        self.message.configure(style="Panel.Error.TLabel" if problem else "Panel.TLabel")
         self.status.set(message)
+        self.event_generate(MESSAGE_EVENT)
+
+    def _set_busy(self, *, busy: bool) -> None:
+        self.busy = busy
 
         for button in self.buttons:
-            button.state(["disabled"])
+            button.state(["disabled" if busy else "!disabled"])
 
-        def finish(result: T | Exception) -> None:
-            self.busy = False
+        self.event_generate(BUSY_EVENT)
 
-            for button in self.buttons:
-                button.state(["!disabled"])
+    def _work(self, message: str, work: Callable[[], str]) -> None:
+        self._say(message)
+        self._set_busy(busy=True)
+        run_in_background(self, work, self._finished)
 
-            done(result)
+    def _finished(self, result: str | Exception) -> None:
+        self._set_busy(busy=False)
 
-        run_in_background(self, work, finish)
+        if isinstance(result, Exception):
+            self._say(describe(result), problem=True)
+            return
+
+        client_id = self.client_id.get().strip()
+        self.destroy()
+        self.done(result, client_id)
 
 
-class SignInDialog(_Dialog):
+class SignInForm(_Form):
     open_button: ttk.Button
     sign_in_button: ttk.Button
 
@@ -103,15 +156,11 @@ class SignInDialog(_Dialog):
         master: tk.Misc,
         store: TokenStore,
         done: Callable[[str, str], None],
+        cancelled: Callable[[], None],
         client_id: str = "",
     ) -> None:
-        super().__init__(master)
-        self.store: TokenStore = store
-        # Called with the result message and the client ID once a token is stored
-        self.done: Callable[[str, str], None] = done
+        super().__init__(master, store, done, cancelled, client_id)
         self.account: tk.StringVar = tk.StringVar()
-        self.client_id: tk.StringVar = tk.StringVar(value=client_id)
-        self.client_secret: tk.StringVar = tk.StringVar()
         self.redirect_uri: tk.StringVar = tk.StringVar(value=DEFAULT_REDIRECT_URI)
         self.scopes: tk.StringVar = tk.StringVar(value=" ".join(DEFAULT_SCOPES))
         self.link: tk.StringVar = tk.StringVar()
@@ -120,42 +169,48 @@ class SignInDialog(_Dialog):
         self.expected_state: str = ""
 
     def build(self) -> None:
-        self.title("Sign in with Discord")
-        self.resizable(width=True, height=False)
-
-        body = ttk.Frame(self, padding=PAD)
-        body.pack(fill="both", expand=True)
-        body.columnconfigure(1, weight=1)
-
-        first = _row(body, 0, "Account", self.account)
-        _row(body, 1, "Client ID", self.client_id)
-        _row(body, 2, "Client secret", self.client_secret, show="*")
-        _row(body, 3, "Redirect URI", self.redirect_uri)
-        _row(body, 4, "Scopes", self.scopes)
-
-        self.open_button = ttk.Button(body, text="Open in browser", command=self.open_browser)
-        self.open_button.grid(row=5, column=1, sticky="w", pady=(8, 4))
-
-        ttk.Label(body, text="Sign-in page").grid(row=6, column=0, sticky="w", pady=2)
-        ttk.Entry(body, textvariable=self.link, state="readonly").grid(
-            row=6, column=1, sticky="ew", pady=2
+        names = self._row()
+        account = _field(names, "Account", self.account)
+        side_by_side(names, account, _field(names, "Client ID", self.client_id))
+        names.pack(fill="x")
+        access = self._row()
+        side_by_side(
+            access,
+            _field(access, "Client secret", self.client_secret, secret=True),
+            _field(access, "Scopes", self.scopes),
         )
-        copy = ttk.Button(body, text="Copy", command=self.copy_link)
-        copy.grid(row=6, column=2, sticky="e", padx=(8, 0), pady=2)
-        ttk.Label(body, textvariable=self.hint, style="Muted.TLabel", wraplength=WRAP).grid(
-            row=7, column=1, columnspan=2, sticky="w", pady=(0, 4)
+        access.pack(fill="x", pady=(STACK_GAP, 0))
+        _field(self, "Redirect URI", self.redirect_uri).pack(fill="x", pady=(STACK_GAP, 0))
+
+        self.open_button = ttk.Button(
+            self, text="Open in browser", style="Panel.TButton", command=self.open_browser
         )
-        _row(body, 8, "Redirect URL or code", self.answer, show="*")
+        self.open_button.pack(anchor="w", pady=(STACK_GAP, 0))
+
+        link = _field(self, "Sign-in page", self.link)
+        link.entry.state(["readonly"])
+        copy = ttk.Button(link, text="Copy", style="Panel.TButton", command=self.copy_link)
+        copy.grid(row=1, column=1, sticky="ns", padx=(GAP, 0))
+        link.pack(fill="x", pady=(STACK_GAP, 0))
+        _text(self, self.hint, "Panel.Muted.TLabel").pack(fill="x", pady=(GAP, 0))
+        _field(self, "Redirect URL or code", self.answer, secret=True).pack(
+            fill="x", pady=(STACK_GAP, 0)
+        )
 
         self.buttons += [self.open_button, copy]
-        self.sign_in_button = self._footer(body, 9, "Sign in", self.submit, "TButton")
+        self.sign_in_button = self._footer("Sign in", self.submit, "Panel.Accent.TButton")
 
         # A changed client, redirect or scope makes the opened page useless
         for variable in (self.client_id, self.redirect_uri, self.scopes):
             variable.trace_add("write", lambda *_: self._stale())
 
         self._stale()
-        first.focus_set()
+        self.first = account.entry
+
+    def forget(self) -> None:
+        super().forget()
+        self.answer.set("")
+        self._stale()
 
     def _flow(self) -> OAuthFlow:
         return OAuthFlow(
@@ -175,17 +230,17 @@ class SignInDialog(_Dialog):
         try:
             url = self._flow().authorize_url(tuple(self.scopes.get().split()), state=state)
         except StudioError as e:
-            self.status.set(describe(e))
+            self._say(describe(e), problem=True)
             return
 
         self.link.set(url)
         self.expected_state = state
         opened = webbrowser.open(url)
-        self.status.set(
-            "Paste the redirect URL or the code below"
-            if opened
-            else "Could not open a browser, copy the sign-in page into one"
-        )
+
+        if opened:
+            self._say("Paste the redirect URL or the code above")
+        else:
+            self._say("Could not open a browser, copy the sign-in page into one", problem=True)
 
     def copy_link(self) -> None:
         if self.link.get():
@@ -197,25 +252,27 @@ class SignInDialog(_Dialog):
         flow = self._flow()
 
         if not account:
-            self.status.set("Enter a name for the account")
+            self._say("Enter a name for the account", problem=True)
             return
 
         if account.startswith(WIDGET_PREFIX):
-            self.status.set(f"Names starting with {WIDGET_PREFIX} are kept for widget bot tokens")
+            self._say(
+                f"Names starting with {WIDGET_PREFIX} are kept for widget bot tokens", problem=True
+            )
             return
 
         if not flow.client_secret:
-            self.status.set("Enter the client secret of the application")
+            self._say("Enter the client secret of the application", problem=True)
             return
 
         if not self.expected_state:
-            self.status.set("Open the sign-in page first")
+            self._say("Open the sign-in page first", problem=True)
             return
 
         try:
             code = extract_code(self.answer.get(), self.expected_state)
         except StudioError as e:
-            self.status.set(describe(e))
+            self._say(describe(e), problem=True)
             return
 
         store = self.store
@@ -224,70 +281,55 @@ class SignInDialog(_Dialog):
             store.set(account, flow.exchange(code))
             return f"Stored a token for {account!r} in the {store.name} backend"
 
-        self._work("Signing in...", work, self._finished)
-
-    def _finished(self, result: str | Exception) -> None:
-        if isinstance(result, Exception):
-            self.status.set(describe(result))
-            return
-
-        client_id = self.client_id.get().strip()
-        self.destroy()
-        self.done(result, client_id)
+        self._work("Signing in...", work)
 
 
-class SignOutDialog(_Dialog):
+class SignOutForm(_Form):
+    check: ttk.Checkbutton
+    credentials: ttk.Frame
     sign_out_button: ttk.Button
 
-    def __init__(
+    def __init__(  # noqa: PLR0913, PLR0917
         self,
         master: tk.Misc,
         store: TokenStore,
         account: str,
         done: Callable[[str, str], None],
+        cancelled: Callable[[], None],
         client_id: str = "",
     ) -> None:
-        super().__init__(master)
-        self.store: TokenStore = store
+        super().__init__(master, store, done, cancelled, client_id)
         self.account: str = account
-        # Called with the result message and the client ID once the token is gone
-        self.done: Callable[[str, str], None] = done
         self.revoke: tk.BooleanVar = tk.BooleanVar(value=False)
-        self.client_id: tk.StringVar = tk.StringVar(value=client_id)
-        self.client_secret: tk.StringVar = tk.StringVar()
-        self.entries: list[ttk.Entry] = []
+        self.question: tk.StringVar = tk.StringVar(
+            value=f"Remove the token of {account!r} from the {store.name} backend."
+        )
 
     def build(self) -> None:
-        self.title("Sign out")
-        self.resizable(width=True, height=False)
-
-        body = ttk.Frame(self, padding=PAD)
-        body.pack(fill="both", expand=True)
-        body.columnconfigure(1, weight=1)
-
-        ttk.Label(
-            body,
-            text=f"Remove the token of {self.account!r} from the {self.store.name} backend.",
-            wraplength=WRAP,
-        ).grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 8))
-        ttk.Checkbutton(
-            body,
+        _text(self, self.question, "Panel.TLabel").pack(fill="x")
+        self.check = ttk.Checkbutton(
+            self,
             text="Also revoke it at Discord",
+            style="Panel.TCheckbutton",
             variable=self.revoke,
             command=self._toggle,
-        ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, 4))
-        self.entries = [
-            _row(body, 2, "Client ID", self.client_id),
-            _row(body, 3, "Client secret", self.client_secret, show="*"),
-        ]
+        )
+        self.check.pack(anchor="w", pady=(GAP, 0))
+        self.credentials = self._row()
+        side_by_side(
+            self.credentials,
+            _field(self.credentials, "Client ID", self.client_id),
+            _field(self.credentials, "Client secret", self.client_secret, secret=True),
+        )
 
-        self.sign_out_button = self._footer(body, 4, "Sign out", self.submit, "Danger.TButton")
-        self._toggle()
-        self.sign_out_button.focus_set()
+        self.sign_out_button = self._footer("Sign out", self.submit, "Panel.Danger.TButton")
+        self.first = self.sign_out_button
 
     def _toggle(self) -> None:
-        for entry in self.entries:
-            entry.state(["!disabled"] if self.revoke.get() else ["disabled"])
+        if self.revoke.get():
+            self.credentials.pack(fill="x", pady=(GAP, 0), after=self.check)
+        else:
+            self.credentials.pack_forget()
 
     def submit(self) -> None:
         store = self.store
@@ -303,7 +345,7 @@ class SignOutDialog(_Dialog):
         )
 
         if flow is not None and not (flow.client_id and flow.client_secret):
-            self.status.set("Revoking needs the client ID and secret of the application")
+            self._say("Revoking needs the client ID and secret of the application", problem=True)
             return
 
         def work() -> str:
@@ -316,13 +358,4 @@ class SignOutDialog(_Dialog):
             store.delete(account)
             return f"Removed the token for {account!r} from the {store.name} backend"
 
-        self._work("Signing out...", work, self._finished)
-
-    def _finished(self, result: str | Exception) -> None:
-        if isinstance(result, Exception):
-            self.status.set(describe(result))
-            return
-
-        client_id = self.client_id.get().strip()
-        self.destroy()
-        self.done(result, client_id)
+        self._work("Signing out...", work)
