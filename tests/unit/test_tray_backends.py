@@ -244,7 +244,7 @@ def test_a_stop_while_the_icon_starts_stops_it_once(
     assert stops == ["stop"]
 
     # The next run is not stopped
-    monkeypatch.setattr(StartingIcon, "run", lambda *_: stops.append("run"))
+    monkeypatch.setattr(StartingIcon, "run", lambda *_, **__: stops.append("run"))
     tray.run(TrayMenu([]), picture, "Studio")
     assert stops == ["stop", "run"]
 
