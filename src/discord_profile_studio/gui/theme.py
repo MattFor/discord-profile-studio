@@ -701,6 +701,7 @@ def _filled(
         relief="flat",
         padding=(14, 9),
         anchor="center",
+        justify="center",
         width=-9,
     )
     style.map(
@@ -740,6 +741,7 @@ def _buttons(style: ttk.Style, c: dict[str, str]) -> None:
         foreground=c["text"],
         padding=(10, 5),
         anchor="center",
+        justify="center",
     )
     style.map("Sidebar.Toolbutton", background=flat)
     # The guide's list of topics

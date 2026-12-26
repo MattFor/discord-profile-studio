@@ -22,6 +22,7 @@
 - File menu: open, revert, rename, duplicate, delete, import and export favourites, and set the tray and login options.
 - The favourites start folded. The strip at the left edge, or View > Favourites, unfolds them.
 - A quick guide goes through the parts of the window on the first launch. Help > Quick guide shows it again.
+- View > Favourite GIFs... shows the favourite GIFs of a Discord account, plays them and saves them as files.
 - The window speaks 62 more languages. The first start takes the one of the system, and View > Language... changes it.
 - The font of the window has Cyrillic, Greek, Georgian, Armenian, Hebrew, Thai and Lao letters. Other scripts, such as
   Japanese, come with their language.

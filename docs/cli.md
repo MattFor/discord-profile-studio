@@ -74,6 +74,7 @@ to the account where the system allows it.
 | `discord_client`         | number | `0`       | With several Discord clients open: which one, from 1. `0` takes the first.       |
 | `switching`              | switch | `false`   | The studio picks the favourite by the conditions of its Automatic page.          |
 | `turn_minutes`           | number | `10`      | How long a favourite is shown that takes turns.                                  |
+| `gif_folder`             | text   | empty     | Where the favourite GIFs go. Empty: `discord-gifs` in the pictures folder.       |
 | `player`                 | text   | empty     | The favourite that shows the music of the players while the studio runs.         |
 
 A value of the wrong type in the file is ignored and the default stays.
