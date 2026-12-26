@@ -221,3 +221,18 @@ def test_a_scrollable_frame_follows_a_theme_switch(root: tk.Tk):
     root.update()
 
     assert str(frame.canvas.cget("background")) == theme.palette("light")["background"]
+
+
+@pytest.mark.parametrize("name", theme.THEMES)
+def test_a_scrollable_frame_takes_the_colour_of_its_surface(root: tk.Tk, name: str):
+    theme.apply(root, "dark")
+    frame = ScrollableFrame(root, surface="Panel")
+    frame.build()
+    frame.pack()
+
+    theme.apply(root, name)
+    root.update()
+
+    assert str(frame.canvas.cget("background")) == theme.palette(name)["panel"]
+    assert frame.inner.cget("style") == "Panel.TFrame"
+    assert frame.scrollbar.cget("style") == "Panel.Idle.Vertical.TScrollbar"

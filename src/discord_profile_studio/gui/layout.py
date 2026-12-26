@@ -13,7 +13,7 @@ SASH: Final[int] = 6
 
 FAVOURITES_WIDTH: Final[int] = 240
 FAVOURITES_MIN_WIDTH: Final[int] = 190
-EDITOR_MIN_WIDTH: Final[int] = 440
+EDITOR_MIN_WIDTH: Final[int] = 540
 # The preview asks for its own width, this is the floor when it asks for less
 PREVIEW_MIN_WIDTH: Final[int] = 340
 

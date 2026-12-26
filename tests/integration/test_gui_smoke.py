@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from tkinter import TclError, filedialog, messagebox
+from tkinter import TclError, filedialog, messagebox, ttk
 from typing import Any
 
 import pytest
@@ -19,6 +19,7 @@ from discord_profile_studio.gui import app as app_module, layout, theme
 from discord_profile_studio.gui.app import TITLE, Application, file_name
 from discord_profile_studio.gui.controller import StudioController
 from discord_profile_studio.gui.editor import asset_picker
+from discord_profile_studio.gui.editor.sections.account import AccountSection
 from discord_profile_studio.gui.editor.sections.rpc import RpcSection
 from discord_profile_studio.gui.editor.sections.widgets import WidgetsSection
 from discord_profile_studio.gui.preview.images import ImageStore
@@ -205,13 +206,157 @@ def test_the_preview_follows_the_selected_editor_tab(application: Application):
     assert application.preview.section is Section.WIDGETS
 
 
+def test_the_window_stays_invisible_until_it_is_complete(application: Application):
+    assert float(application.wm_attributes("-alpha")) == 0
+
+    application.update()
+
+    assert float(application.wm_attributes("-alpha")) == 1
+
+
+def test_the_other_theme_is_drawn_ahead_once_the_window_is_open(application: Application):
+    pump(
+        application, lambda: set(ttk.Style(application).theme_names()) >= {"dps-dark", "dps-light"}
+    )
+
+    assert theme.current(application) == "dark"
+
+
 def test_the_favourites_editor_and_preview_sit_side_by_side(application: Application):
-    panes = (application.favourites, application.editor.master, application.preview.master)
+    panes = (application.favourites, application.editor, application.preview.master)
 
     assert str(application.paned.cget("orient")) == "horizontal"
     assert application.paned.panes() == tuple(str(pane) for pane in panes)
     weights = [application.paned.pane(pane, "weight") for pane in panes]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     assert weights == [0, 1, 0]
+
+
+def shown(application: Application) -> None:
+    application.deiconify()
+    application.geometry("{}x{}".format(*application.minsize()))
+    application.update()
+    application.fit_panes()
+    application.update()
+
+
+def open_tab(application: Application, section: Section) -> None:
+    application.editor.show(section)
+    application.update()
+
+
+def test_the_bottom_row_holds_the_buttons_and_keeps_them_beside_a_long_message(
+    make: Callable[..., Application],
+):
+    application = make(presence=True)
+    shown(application)
+    pump(application, lambda: application.status.presence.get() == "No presence running")
+    buttons = application.status.buttons.winfo_children()
+    assert [str(button.cget("text")) for button in buttons] == [
+        "Show presence",
+        "Stop",
+        "Save as...",
+        "Save",
+    ]
+    height = application.status.winfo_height()
+
+    application.report("a long message " * 40, error=True)
+    application.update()
+
+    message = application.status.message_label
+    assert application.status.winfo_height() == height
+    assert application.status.presence_label.winfo_ismapped()
+    labels = (message, application.status.presence_label, *buttons)
+    middles = [label.winfo_rooty() + label.winfo_height() / 2 for label in labels]
+    assert max(middles) - min(middles) <= 1
+    assert message.winfo_rootx() + message.winfo_width() <= buttons[0].winfo_rootx()
+    right = buttons[-1].winfo_rootx() + buttons[-1].winfo_width()
+    assert right <= application.winfo_rootx() + application.winfo_width()
+    assert application.winfo_children().index(application.status) > (
+        application.winfo_children().index(application.paned)
+    )
+
+
+def test_the_form_and_preview_share_their_edges_and_the_list_ends_with_them(
+    application: Application,
+):
+    shown(application)
+    form = application.editor.sections[Section.RPC]
+    columns = (application.favourites, form, application.preview)
+
+    assert len({column.winfo_rooty() + column.winfo_height() for column in columns}) == 1
+    assert form.winfo_rooty() == application.preview.winfo_rooty()
+
+
+def test_a_section_aside_replaces_the_preview_on_its_tab_without_moving_the_panes(
+    make: Callable[..., Application], monkeypatch: pytest.MonkeyPatch
+):
+    built: list[ttk.Frame] = []
+
+    def build(_: AccountSection, master: tk.Misc) -> ttk.Frame:
+        built.append(ttk.Frame(master, width=900, height=60))
+        return built[-1]
+
+    monkeypatch.setattr(AccountSection, "build_aside", build)
+    monkeypatch.setattr(AccountSection, "build_actions", build)
+    application = make()
+    shown(application)
+    aside, actions = built
+    before = (application.paned.sashpos(0), application.paned.sashpos(1), application.minsize())
+    assert application.preview.winfo_ismapped()
+    assert not aside.winfo_ismapped()
+
+    open_tab(application, Section.ACCOUNT)
+    application.fit_panes()
+    application.update()
+
+    assert not application.preview.winfo_ismapped()
+    assert aside.winfo_ismapped()
+    assert actions.winfo_rooty() >= aside.winfo_rooty() + aside.winfo_height()
+    assert aside.winfo_width() == application.preview_pane.winfo_width()
+    assert aside.winfo_rooty() == application.editor.sections[Section.ACCOUNT].winfo_rooty()
+    assert before == (
+        application.paned.sashpos(0),
+        application.paned.sashpos(1),
+        application.minsize(),
+    )
+
+    open_tab(application, Section.WIDGETS)
+
+    assert application.preview.winfo_ismapped()
+    assert not aside.winfo_ismapped()
+    assert not actions.winfo_ismapped()
+    assert len(built) == 2
+
+
+def test_section_actions_sit_under_the_preview(
+    make: Callable[..., Application], monkeypatch: pytest.MonkeyPatch
+):
+    built: list[ttk.Frame] = []
+
+    def build(_: WidgetsSection, master: tk.Misc) -> ttk.Frame:
+        built.append(ttk.Frame(master, height=60))
+        return built[-1]
+
+    monkeypatch.setattr(WidgetsSection, "build_actions", build)
+    application = make()
+    shown(application)
+
+    open_tab(application, Section.WIDGETS)
+
+    preview = application.preview
+    assert preview.winfo_ismapped()
+    assert built[0].winfo_rooty() >= preview.winfo_rooty() + preview.winfo_height()
+
+
+def test_the_preview_column_follows_the_theme(application: Application):
+    for name in ("light", "dark"):
+        application.set_theme(name)
+        application.update()
+
+        assert (
+            str(application.preview.canvas.cget("background"))
+            == (theme.palette(name)["background"])
+        )
 
 
 def test_the_menus_hold_file_view_and_presence(application: Application):
@@ -733,6 +878,37 @@ def type_level(application: Application, value: str) -> WidgetsSection:
     assert isinstance(section, WidgetsSection)
     section.cards[0].entries["level"].variable.set(value)
     return section
+
+
+def test_the_preview_selects_the_widget_open_in_the_editor(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+):
+    favourite.widgets = [*favourite.widgets, replace(favourite.widgets[0], name="Second")]
+    repository.add(favourite)
+    application.load("Coding")
+    section = application.editor.sections[Section.WIDGETS]
+    assert isinstance(section, WidgetsSection)
+
+    assert application.preview.selected == 0
+
+    section.open_page(str(section.cards[1].frame))
+
+    assert application.preview.selected == 1
+
+    application.new()
+
+    assert application.preview.selected is None
+
+
+def test_a_preloaded_favourite_has_its_open_widget_selected_in_the_preview(
+    make: Callable[..., Application], favourite: Favourite
+):
+    state = AppState()
+    state.current = favourite
+
+    assert make(state).preview.selected == 0
 
 
 def test_saving_a_widget_edit_keeps_a_client_id_stored_since_loading(
@@ -1438,6 +1614,37 @@ def test_panes_keep_their_minimums_in_a_small_window(application: Application):
     assert first >= favourites
     assert second - first - sash >= editor - 1
     assert total - second - sash >= preview - 1
+
+
+def test_the_presence_form_fits_beside_its_rail_at_the_smallest_size(application: Application):
+    application.deiconify()
+    application.geometry("{}x{}".format(*application.minsize()))
+    application.update()
+    application.fit_panes()
+    application.update()
+    section = presence_section(application)
+    canvas = section.scroll.canvas
+    edge = canvas.winfo_rootx() + canvas.winfo_width()
+    controls: list[tk.Misc] = [field.entry for field in section.fields.values()]
+    controls += [picker.load_button for picker in section.pickers]
+    seen: set[tk.Misc] = set()
+
+    assert section.rail.winfo_width() == section.rail.winfo_reqwidth()
+
+    for key in section.pages:
+        section.open_page(key)
+        application.update()
+
+        for control in filter(tk.Misc.winfo_ismapped, controls):
+            seen.add(control)
+            assert control.winfo_width() >= 80, key
+            assert control.winfo_rootx() + control.winfo_width() <= edge, key
+
+    assert seen == set(controls)
+
+    section.open_page("text")
+    application.update()
+    assert canvas.yview()[1] < 1
 
 
 def test_a_dialog_holding_a_grab_counts_as_modal(
