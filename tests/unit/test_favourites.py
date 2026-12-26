@@ -525,6 +525,117 @@ def test_the_cursor_entry_scrolls_into_view(root: tk.Tk, panel: FavouritesPanel)
     assert panel.scroll.canvas.yview()[1] == 1.0
 
 
+def test_the_keyboard_keeps_its_entry_when_the_list_is_reloaded(
+    root: tk.Tk, shown: FavouritesPanel, favourite: Favourite
+):
+    press(root, shown.scroll.canvas, "<End>")
+
+    shown.populate([MUSIC, favourite])
+
+    assert shown.cursor is shown.items[0]
+    assert shown.items[0].active
+
+
+def test_an_entry_the_filter_hides_no_longer_answers_the_keyboard(
+    root: tk.Tk, shown: FavouritesPanel, actions: Actions
+):
+    canvas = shown.scroll.canvas
+    press(root, canvas, "<Down>")
+    assert shown.cursor is shown.items[1]
+
+    shown.query.set("mus")
+
+    for key in ("<Return>", "<Delete>", "<F2>"):
+        press(root, canvas, key)
+
+    assert actions.calls == []
+    assert shown.renaming is None
+
+
+def test_the_keys_do_nothing_in_an_empty_list(
+    root: tk.Tk, shown: FavouritesPanel, actions: Actions, monkeypatch: pytest.MonkeyPatch
+):
+    # Tk only prints an error in a key handler
+    errors: list[object] = []
+    monkeypatch.setattr(root, "report_callback_exception", lambda *error: errors.append(error))
+    shown.populate([])
+
+    for key in ("<Down>", "<End>", "<Return>", "<Delete>", "<F2>", "<Shift-F10>"):
+        press(root, shown.scroll.canvas, key)
+
+    assert errors == []
+    assert actions.calls == []
+    assert shown.cursor is None
+
+
+def test_enter_in_a_filter_without_matches_stays_in_the_filter(root: tk.Tk, shown: FavouritesPanel):
+    shown.query.set("nothing")
+
+    press(root, shown.search, "<Return>")
+
+    assert root.focus_get() is shown.search
+
+
+def test_escape_in_the_list_clears_the_filter_first_then_the_cursor(
+    root: tk.Tk, shown: FavouritesPanel
+):
+    canvas = shown.scroll.canvas
+    shown.query.set("evening")
+    press(root, canvas, "<Down>")
+
+    press(root, canvas, "<Escape>")
+    assert shown.query.get() == ""
+    assert shown.cursor is not None
+
+    press(root, canvas, "<Escape>")
+    assert shown.cursor is None
+
+
+def test_the_menu_key_opens_the_menu_below_the_cursor(
+    root: tk.Tk, shown: FavouritesPanel, actions: Actions, monkeypatch: pytest.MonkeyPatch
+):
+    places: list[tuple[int, int]] = []
+    monkeypatch.setattr(shown.menu, "tk_popup", lambda x, y: places.append((x, y)))
+    press(root, shown.scroll.canvas, "<Down>")
+    item = shown.items[1]
+
+    press(root, shown.scroll.canvas, "<Shift-F10>")
+    shown.menu.invoke("Export...")
+
+    [(x, y)] = places
+    assert item.winfo_rootx() <= x < item.winfo_rootx() + item.winfo_width()
+    assert y == item.winfo_rooty() + item.winfo_height()
+    assert actions.calls == [("export", "Gaming")]
+
+
+def test_moving_within_an_entry_keeps_its_preview(
+    root: tk.Tk, shown: FavouritesPanel, state: AppState, monkeypatch: pytest.MonkeyPatch
+):
+    item = shown.items[1]
+    item.name_label.event_generate("<Enter>")
+    root.update()
+    assert state.hovered is GAMING
+
+    monkeypatch.setattr(shown, "winfo_containing", lambda *_: item.body)
+    item.name_label.event_generate("<Leave>")
+    root.update()
+
+    assert state.hovered is GAMING
+
+
+def test_the_pointer_takes_over_again_once_it_moves(
+    root: tk.Tk, shown: FavouritesPanel, monkeypatch: pytest.MonkeyPatch
+):
+    press(root, shown.scroll.canvas, "<Down>")
+    monkeypatch.setattr(tk.Misc, "winfo_pointerxy", lambda _: (5, 5))
+    monkeypatch.setattr(shown, "winfo_containing", lambda *_: shown.items[2].body)
+
+    shown.items[2].name_label.event_generate("<Motion>", x=5, y=5)
+    root.update()
+
+    assert shown.cursor is shown.items[2]
+
+
 def test_delete_and_duplicate_keys_act_on_the_cursor(
     root: tk.Tk,
     shown: FavouritesPanel,

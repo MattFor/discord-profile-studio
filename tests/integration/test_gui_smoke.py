@@ -15,6 +15,7 @@ from pytest_mock import MockerFixture
 
 from discord_profile_studio.core import config
 from discord_profile_studio.core.config import Settings
+from discord_profile_studio.core.exceptions import ConfigError
 from discord_profile_studio.gui import app as app_module, layout, theme
 from discord_profile_studio.gui.app import TITLE, Application, file_name
 from discord_profile_studio.gui.controller import StudioController
@@ -482,6 +483,32 @@ def test_an_unreadable_store_reports_in_the_status_bar(application: Application,
 
     assert "not valid json" in application.message.get().casefold()
     assert application.status.error
+
+
+@pytest.mark.parametrize("action", ["load", "duplicate", "delete", "export"])
+def test_an_entry_deleted_by_the_command_line_is_named_and_changes_nothing(
+    application: Application,
+    repository: FavouriteRepository,
+    mocker: MockerFixture,
+    tmp_path: Path,
+    action: str,
+):
+    repository.add(Favourite(name="Coding"))
+    repository.add(Favourite(name="Gaming"))
+    application.list_favourites()
+    application.load("Gaming")
+    repository.delete("Coding")
+    mocker.patch.object(messagebox, "askyesno", return_value=True)
+    target = tmp_path / "out.json"
+    mocker.patch.object(filedialog, "asksaveasfilename", return_value=str(target))
+
+    getattr(application, action)("Coding")
+
+    assert application.message.get() == "No favourite named 'Coding'"
+    assert application.status.error
+    assert application.title() == f"Gaming - {TITLE}"
+    assert [favourite.name for favourite in repository.all()] == ["Gaming"]
+    assert not target.exists()
 
 
 def test_new_goes_back_to_a_blank_favourite_that_saves_as_another(
@@ -1017,6 +1044,33 @@ def test_save_as_offers_a_free_name_and_keeps_the_original(
     assert application.title() == f"Coding night - {TITLE}"
 
 
+def test_a_save_as_called_off_or_refused_keeps_the_original_with_its_changes(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    mocker: MockerFixture,
+):
+    repository.add(favourite)
+    application.load("Coding")
+    type_details(application, "Reading")
+    ask = named(mocker, None)
+
+    application.save_as()
+    assert application.title() == f"*Coding - {TITLE}"
+
+    # The command line takes the name while the question is open
+    def taken(*_: object) -> str:
+        repository.add(Favourite(name="Gaming"))
+        return "Gaming"
+
+    ask.side_effect = taken
+    application.save_as()
+
+    assert application.message.get() == "A favourite named 'Gaming' already exists"
+    assert application.title() == f"*Coding - {TITLE}"
+    assert repository.get("Gaming").presence == Presence()
+
+
 def test_rename_updates_the_list_and_the_title(
     application: Application,
     repository: FavouriteRepository,
@@ -1055,6 +1109,27 @@ def test_delete_asks_first_and_clears_the_loaded_favourite(
     assert application.message.get() == "Deleted Coding"
 
 
+def test_delete_warns_about_unsaved_changes_only_for_the_loaded_favourite(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    mocker: MockerFixture,
+):
+    repository.add(favourite)
+    repository.add(Favourite(name="Gaming"))
+    application.load("Coding")
+    type_details(application, "Reading")
+    ask = mocker.patch.object(messagebox, "askyesno", return_value=True)
+
+    application.delete("Gaming")
+    assert "unsaved" not in ask.call_args.kwargs["detail"]
+    assert application.title() == f"*Coding - {TITLE}"
+
+    application.delete("Coding")
+    assert "unsaved" in ask.call_args.kwargs["detail"]
+    assert repository.all() == []
+
+
 def test_duplicate_adds_a_copy(
     application: Application,
     repository: FavouriteRepository,
@@ -1081,6 +1156,27 @@ def test_import_customrp_adds_the_chosen_presets(
 
     assert len(application.favourites.items) == 1
     assert application.message.get().startswith("Imported ")
+
+
+def test_an_import_called_off_or_of_a_broken_file_adds_nothing(
+    application: Application,
+    repository: FavouriteRepository,
+    mocker: MockerFixture,
+    tmp_path: Path,
+):
+    broken = tmp_path / "broken.crp"
+    broken.write_text("<Preset", encoding="utf-8")
+    ask = mocker.patch.object(filedialog, "askopenfilenames", return_value=())
+
+    application.import_customrp()
+    assert application.message.get() == ""
+
+    ask.return_value = (str(FIXTURES / "preset.crp"), str(broken))
+    application.import_customrp()
+
+    assert "not valid XML" in application.message.get()
+    assert application.status.error
+    assert repository.all() == []
 
 
 @pytest.mark.parametrize("file", ["preset.crp", "user.config"])
@@ -1127,6 +1223,28 @@ def test_export_writes_the_saved_favourite_and_refuses_unsaved_changes(
 
     assert "before exporting" in application.message.get()
     ask.assert_called_once()
+
+
+def test_an_export_called_off_or_to_a_missing_folder_writes_nothing(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    mocker: MockerFixture,
+    tmp_path: Path,
+):
+    repository.add(favourite)
+    application.load("Coding")
+    ask = mocker.patch.object(filedialog, "asksaveasfilename", return_value="")
+
+    application.export_current()
+    assert application.message.get() == ""
+
+    target = tmp_path / "gone" / "out.json"
+    ask.return_value = str(target)
+    application.export_current()
+
+    assert application.message.get().startswith(f"Cannot write {target}")
+    assert application.status.error
 
 
 def test_file_name_drops_characters_no_file_system_takes():
@@ -1191,6 +1309,29 @@ def test_a_second_launch_waits_for_an_open_dialog_and_the_newest_wins(
     assert application.pending is None
 
 
+def test_a_second_launch_waits_out_the_dialog_and_raises_the_window_once(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    mocker: MockerFixture,
+):
+    repository.add(favourite)
+    reveal = mocker.patch.object(application, "reveal")
+
+    with application.dialog():
+        application.handle_request("Coding")
+        stop = time.monotonic() + 3 * app_module.PENDING_MS / 1000
+
+        while time.monotonic() < stop:
+            application.update()
+            time.sleep(0.01)
+
+        assert application.state_store.current.name == ""
+        reveal.assert_called_once()
+
+    pump(application, lambda: application.state_store.current.name == "Coding")
+
+
 def test_a_sample_picker_holds_back_a_second_launch_and_quitting(
     application: Application,
     repository: FavouriteRepository,
@@ -1236,16 +1377,21 @@ def test_an_unexpected_error_never_shows_the_token_it_quotes(application: Applic
 
 
 def test_accelerators_do_nothing_while_a_dialog_is_open(
-    application: Application,
-    mocker: MockerFixture,
+    application: Application, repository: FavouriteRepository, favourite: Favourite
 ):
-    new = mocker.patch.object(application, "new")
+    repository.add(favourite)
+    application.load("Coding")
     modifier = "Command" if application.aqua else "Control"
+    shown(application)
+    application.focus_force()
+    application.update()
 
     with application.dialog():
         application.event_generate(f"<{modifier}-n>")
+        assert application.state_store.current.name == "Coding"
 
-    new.assert_not_called()
+    application.event_generate(f"<{modifier}-n>")
+    assert application.state_store.current.name == ""
 
 
 def test_without_a_presence_its_controls_are_disabled(application: Application):
@@ -1282,6 +1428,29 @@ def test_show_and_stop_go_through_the_background_presence(
     pump(application, lambda: application.presence_status is None)
 
     assert application.status.presence.get() == "No presence running"
+
+
+def test_a_presence_that_cannot_be_shown_or_stopped_says_why(
+    make: Callable[..., Application],
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    runner: FakeRunner,
+):
+    favourite.presence.client_id = CLIENT_ID
+    repository.add(favourite)
+    application = make(presence=True)
+    application.load("Coding")
+
+    application.stop_presence()
+    pump(application, lambda: application.message.get() == "No presence is running")
+
+    runner.replies["apply"] = {"error": "Discord refused the client ID"}
+    application.show_presence()
+    pump(application, lambda: application.message.get() == "Discord refused the client ID")
+
+    assert application.status.error
+    assert not application.presence_running
+    assert application.show_button.instate(["!disabled"])
 
 
 def test_showing_unsaved_changes_is_refused(
@@ -1598,6 +1767,76 @@ def test_switching_the_theme_applies_and_saves_it(
     assert theme.current(application) == "light"
     assert application.theme_name.get() == "light"
     assert [settings.theme for settings in saved_settings] == ["light"]
+
+
+def test_broken_settings_open_the_default_theme_and_a_switch_names_them(
+    make: Callable[..., Application], monkeypatch: pytest.MonkeyPatch
+):
+    def broken() -> Settings:
+        msg = "could not read the settings"
+        raise ConfigError(msg)
+
+    monkeypatch.setattr(config, "load", broken)
+    application = make()
+    assert theme.current(application) == theme.DEFAULT
+
+    application.set_theme("light")
+
+    assert theme.current(application) == "light"
+    assert application.message.get() == "Could not read the settings"
+
+
+@pytest.mark.parametrize("maximised", [True, False])
+def test_a_window_closed_maximised_opens_maximised(
+    make: Callable[..., Application], mocker: MockerFixture, tmp_path: Path, *, maximised: bool
+):
+    layout.save(tmp_path / "window.json", layout.WindowLayout(maximised=maximised))
+    maximise = mocker.patch.object(Application, "_maximise")
+
+    make()
+
+    assert maximise.called is maximised
+
+
+def drag_sash(application: Application, index: int, by: int) -> None:
+    x, y = application.paned.sashpos(index) + 2, application.paned.winfo_height() // 2
+    application.paned.event_generate("<ButtonPress-1>", x=x, y=y)
+    application.paned.event_generate("<B1-Motion>", x=x + by, y=y)
+    application.paned.event_generate("<ButtonRelease-1>", x=x + by, y=y)
+    application.update()
+
+
+def test_dragged_pane_widths_come_back_on_the_next_start(make: Callable[..., Application]):
+    application = make()
+    shown(application)
+    application.geometry("1500x800")
+    application.update()
+    before = application.paned.sashpos(0)
+
+    drag_sash(application, 0, 40)
+    drag_sash(application, 1, -30)
+
+    assert application.paned.sashpos(0) == before + 40
+    preview = application.preview_pane.winfo_width()
+    application.save_layout()
+    application.destroy()
+
+    assert make().wanted == (before + 40, preview)
+
+
+def test_a_pane_cannot_be_dragged_below_its_minimum(application: Application):
+    shown(application)
+    application.geometry("1500x800")
+    application.update()
+    favourites, editor, preview = application.minimums
+
+    drag_sash(application, 0, -1000)
+    drag_sash(application, 1, 1000)
+    assert application.favourites.winfo_width() >= favourites
+    assert application.preview_pane.winfo_width() >= preview
+
+    drag_sash(application, 0, 1400)
+    assert application.editor.winfo_width() >= editor
 
 
 def test_the_saved_layout_comes_back(
