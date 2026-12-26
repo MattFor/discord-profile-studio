@@ -11,31 +11,53 @@ such as the title of a song. So first save a favourite with a client ID, in the 
 
 ## The browser extension
 
-The extension shows what a site plays: title, artist, cover and time. It works in Firefox 140 and later and in its
-forks Waterfox and LibreWolf, which read the same setup file. It has no access to any site until one is allowed, and it
-works only on `https` sites.
+The extension shows what a site plays: title, artist, cover and time. It has no access to any site until one is
+allowed, and it works only on `https` sites.
 
-1. Allow the extension to start `dps`:
+| Browser                                       | Version | File in `dist`                      |
+|-----------------------------------------------|---------|-------------------------------------|
+| Firefox, Waterfox, LibreWolf                  | 140     | `discord-profile-studio.xpi`        |
+| Chrome, Chromium, Edge, Brave, Vivaldi, Opera | 120     | `discord-profile-studio-chrome.zip` |
+
+The version is the oldest one of Firefox or Chromium that the extension supports.
+
+1. Allow the extension to start `dps`. This covers every browser above that is installed, so run it again after the
+   installation of another one:
 
    ```bash
    dps browser install
    ```
 
-2. Build the extension from a clone of the repository. This writes `dist/discord-profile-studio.xpi`:
+2. Build the extension from a clone of the repository. This writes both files:
 
    ```bash
    make extension
    ```
 
-3. Install it. The file has no signature from Mozilla yet, so a browser refuses it at first:
-
-   - Waterfox, LibreWolf, Firefox Developer Edition: open `about:config`, set `xpinstall.signatures.required` to
-     `false`, then open the file and confirm. From then on the browser accepts any unsigned extension, so set it back
-     after the removal of this one.
-   - Firefox: open `about:debugging`, click "This Firefox" and "Load Temporary Add-on", and choose the file. It lasts
-     until Firefox closes.
-4. Open a site that plays something and click the blue dot in the toolbar.
+3. Install the file for the browser, as the next two sections show.
+4. Open a site that plays something. Click the puzzle piece in the toolbar, then Discord Profile Studio.
 5. Choose a favourite, click "Show this site" and allow the access that the browser asks for.
+
+### Firefox and its forks
+
+The file has no signature from Mozilla yet, so a browser refuses it at first:
+
+- Waterfox, LibreWolf, Firefox Developer Edition: open `about:config`, set `xpinstall.signatures.required` to
+  `false`, then open the file and confirm. From then on the browser accepts any unsigned extension, so set it back
+  after the removal of this one.
+- Firefox: open `about:debugging`, click "This Firefox" and "Load Temporary Add-on", and choose the file. It lasts
+  until Firefox closes.
+
+### Chrome and its forks
+
+1. Unpack `discord-profile-studio-chrome.zip` into a folder that can stay. The browser reads the extension from there
+   at every start.
+2. Open `chrome://extensions` and turn on "Developer mode".
+3. Click "Load unpacked" and choose the folder.
+
+The ID on that page must be `jfnjfegbmicledmnefgakkmammmnmebd`. With another ID the browser does not start `dps`.
+
+### What it shows
 
 Each site has its own favourite, so a music site can say "Listening to" and a video site "Watching". With several
 pages playing, the one that started last is shown. A pause of more than 10 seconds ends the presence. The popup shows
@@ -46,7 +68,8 @@ the same computer, and `dps` sends it to Discord. The browser keeps extensions o
 there.
 
 To remove it, remove the extension in the browser and run `dps browser remove`. A browser from Flatpak or Snap may not
-be able to start `dps`.
+be able to start `dps`. Beta and developer versions of Chrome and its forks have folders of their own, which
+`dps browser install` does not set up.
 
 ## AI agents (MCP)
 
@@ -125,4 +148,4 @@ input("Enter stops the presence")
 `dps fav show NAME` prints a favourite with these fields.
 
 The browser extension uses the same requests through native messaging: the browser starts `dps-browser-host`, and the
-host accepts only the extension ID in the file that `dps browser install` writes.
+browser lets only the extension ID in the file that `dps browser install` writes do that.

@@ -5,6 +5,7 @@ from typing import override
 from discord_profile_studio.system.native_messaging.folder import FolderHosts
 
 HOSTS_KEY = r"Software\Mozilla\NativeMessagingHosts"
+CHROME_KEY = r"Software\Google\Chrome\NativeMessagingHosts"
 
 
 # Windows browsers read the place of the manifest from the registry
