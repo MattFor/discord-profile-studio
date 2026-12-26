@@ -393,7 +393,13 @@ class Application(tk.Tk):
 
         # The name gives the menu its search field on macOS, but moves it to the far right on X11
         support = tk.Menu(self.menubar, name="help" if self.aqua else "support", tearoff=False)
-        support.add_command(label="User guide", command=lambda: self.browse(GUIDE_URL))
+
+        # macOS puts an entry of its own at the top, named after the app
+        if self.aqua:
+            self.createcommand("tk::mac::ShowHelp", lambda: self.browse(GUIDE_URL))
+        else:
+            support.add_command(label="User guide", command=lambda: self.browse(GUIDE_URL))
+
         support.add_command(label="Report a problem", command=lambda: self.browse(ISSUES_URL))
         support.add_separator()
         support.add_command(

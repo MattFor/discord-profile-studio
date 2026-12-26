@@ -383,8 +383,13 @@ def test_the_help_menu_opens_the_guide_the_issues_and_ko_fi(
     monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url) or len(opened) < 3)
     menu = application.nametowidget(application.menubar.entrycget("Help", "menu"))
 
-    for label in ("User guide", "Report a problem", "Support MattFor on Ko-fi"):
-        menu.invoke(label)
+    if application.aqua:
+        application.tk.call("tk::mac::ShowHelp")
+    else:
+        menu.invoke("User guide")
+
+    menu.invoke("Report a problem")
+    menu.invoke("Support MattFor on Ko-fi")
 
     assert opened == [GUIDE_URL, ISSUES_URL, "https://ko-fi.com/mattfor"]
     assert "https://ko-fi.com/mattfor" in application.status.message.get()
