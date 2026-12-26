@@ -317,6 +317,9 @@ def test_broken_settings_still_list_the_tokens(
     assert len(loaded(root, section)) == 3
     assert section.backend_info.get().startswith("In use: keyring")
 
+    if settings == "{broken":
+        assert section.status.get().startswith("Could not read the settings at")
+
 
 @pytest.mark.usefixtures("keyring_store")
 def test_a_store_that_does_not_open_can_be_tried_again(

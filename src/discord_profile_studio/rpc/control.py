@@ -94,8 +94,11 @@ def _serve(listener: Listener, handle: Callable[[Message], Message], stopped: Ev
                 return
 
             try:
-                request = cast("Message", json.loads(connection.recv_bytes()))
-                connection.send_bytes(json.dumps(handle(request)).encode())
+                request = json.loads(connection.recv_bytes())
+
+                if type(request) is dict:
+                    answer = handle(cast("Message", request))
+                    connection.send_bytes(json.dumps(answer).encode())
             except (OSError, EOFError, ValueError):
                 continue
 

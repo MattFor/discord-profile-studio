@@ -8,9 +8,15 @@ from dataclasses import replace
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+from PIL import ImageTk
+
 from discord_profile_studio.assets import ICON, ICON_MACOS, ICON_SMALL
 from discord_profile_studio.core import config
-from discord_profile_studio.core.exceptions import ConfigError, StudioError
+from discord_profile_studio.core.exceptions import (
+    ConfigError,
+    FavouriteNotFoundError,
+    StudioError,
+)
 from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.paths import favourites_file
 from discord_profile_studio.gui import layout, theme
@@ -160,8 +166,9 @@ class Application(tk.Tk):
 
         # The large picture is the icon in the Dock on macOS, the others need a small one too
         files = (ICON_MACOS,) if self.aqua else (ICON, ICON_SMALL)
-        self.icons = [tk.PhotoImage(master=self, file=file) for file in files]
-        self.iconphoto(True, *self.icons)  # noqa: FBT003
+        # Through Pillow like every other image: Tk's own reader failed now and then on Windows
+        self.icons = [ImageTk.PhotoImage(file=file, master=self) for file in files]
+        self.iconphoto(True, *map(str, self.icons))  # noqa: FBT003
 
         self.theme_name.set(theme.apply(self, *self._saved_theme()))
         self._build_menus()
@@ -567,9 +574,17 @@ class Application(tk.Tk):
         self.list_favourites()
         self.favourites.select(name)
 
+    # Another program removed it meanwhile, so its entry goes too
+    def _gone(self, error: FavouriteNotFoundError) -> None:
+        self.list_favourites()
+        self.fail(error)
+
     def rename(self, name: str, new_name: str) -> bool:
         try:
             renamed = self.controller.rename(name, new_name)
+        except FavouriteNotFoundError as e:
+            self._gone(e)
+            return True
         except StudioError as e:
             self.fail(e)
             return False
@@ -581,6 +596,9 @@ class Application(tk.Tk):
     def duplicate(self, name: str) -> None:
         try:
             copy = self.controller.duplicate(name)
+        except FavouriteNotFoundError as e:
+            self._gone(e)
+            return
         except StudioError as e:
             self.fail(e)
             return
@@ -611,6 +629,9 @@ class Application(tk.Tk):
 
         try:
             cleared = self.controller.delete(name)
+        except FavouriteNotFoundError as e:
+            self._gone(e)
+            return
         except StudioError as e:
             self.fail(e)
             return

@@ -1369,6 +1369,30 @@ def test_a_sample_picker_holds_back_a_second_launch_and_quitting(
     pump(application, lambda: application.state_store.current.name == "Coding")
 
 
+@pytest.mark.parametrize("action", ["rename", "duplicate", "delete"])
+def test_a_favourite_that_another_program_deleted_leaves_the_list(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    mocker: MockerFixture,
+    action: str,
+):
+    repository.add(replace(favourite, name="Gone"))
+    application.list_favourites()
+    assert application.favourites.find("Gone") is not None
+    repository.delete("Gone")
+    mocker.patch.object(messagebox, "askyesno", return_value=True)
+
+    if action == "rename":
+        # True ends the edit in the list, there is no entry left to edit
+        assert application.rename("Gone", "Other") is True
+    else:
+        getattr(application, action)("Gone")
+
+    assert application.favourites.find("Gone") is None
+    assert "Gone" in application.message.get()
+
+
 def test_an_unexpected_error_never_shows_the_token_it_quotes(application: Application):
     secret = "abcdefgh\u200bijklmnop"
 

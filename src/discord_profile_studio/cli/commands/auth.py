@@ -303,11 +303,12 @@ def store(
 
     if backend is None:
         listing = table("Token backends", ["Backend", "Available", "Selected"])
+        ready = availability()
 
-        for name, ready in availability().items():
-            selected = "yes" if name == canonical(settings.token_backend) else ""
-
-            listing.add_row(name, "yes" if ready else "no", selected)
+        # auto is a choice between the others, so it has no row until it is the choice
+        for name in dict.fromkeys([*ready, canonical(settings.token_backend)]):
+            works = "yes" if ready.get(name, any(ready.values())) else "no"
+            listing.add_row(name, works, "yes" if name == canonical(settings.token_backend) else "")
 
         console.print(listing)
         line(f"The encrypted store lives at {token_file()}")

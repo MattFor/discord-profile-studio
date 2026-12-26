@@ -272,6 +272,16 @@ def selected() -> list[str]:
     return [cells[1].strip() for cells in rows if cells[3].strip() == "yes"]
 
 
+@pytest.mark.usefixtures("token_path", "vault")
+def test_store_shows_the_automatic_choice_as_selected():
+    before = selected()
+
+    result = dps("store", "auto")
+
+    assert result.exit_code == 0, result.output
+    assert (before, selected()) == (["keyring"], ["auto"])
+
+
 def test_store_chooses_the_backend_for_every_later_command(token_path: Path, vault: MemoryKeyring):
     before = selected()
     result = dps("store", "file")

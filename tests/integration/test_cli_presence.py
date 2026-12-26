@@ -381,7 +381,8 @@ def test_listen_refuses_while_a_runner_without_the_lock_answers(
 
 
 @pytest.mark.usefixtures("channel")
-def test_a_request_that_is_not_json_does_not_stop_the_runner():
+@pytest.mark.parametrize("request_", [b"{oops", b"[]", b'"status"', b"null"])
+def test_a_request_that_is_no_object_does_not_stop_the_runner(request_: bytes):
     replies: list[Message | None] = []
     asker = threading.Thread(
         target=lambda: replies.append(control.ask({"cmd": "status"})),
@@ -389,10 +390,10 @@ def test_a_request_that_is_not_json_does_not_stop_the_runner():
     )
 
     with (
-        control.listen(lambda _: {"name": "Coding"}),
+        control.listen(lambda message: {"name": "Coding"} if message.get("cmd") else {}),
         Client(control.address(), authkey=control.key_file().read_bytes()) as connection,
     ):
-        connection.send_bytes(b"{oops")
+        connection.send_bytes(request_)
         asker.start()
         asker.join(5)
 
