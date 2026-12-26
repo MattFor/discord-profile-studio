@@ -24,6 +24,11 @@ size and the quick guide, and saves no layout. The favourites and the settings a
 `make site` builds [dps.mattfor.com](https://dps.mattfor.com) into `dist/site`, from the pages in `site` and the texts in
 `docs`. It needs [uv](https://docs.astral.sh/uv/).
 
+## Windows program
+
+`pyinstaller tools/windows.spec`, run on Windows with [PyInstaller](https://pyinstaller.org), puts the studio and its own
+Python into `dist`. CI builds it for each pull request, and a release carries it as a zip archive.
+
 ## Translations
 
 The texts of the window are in `site/languages/CODE.json`, one file for each language: the English text, then the

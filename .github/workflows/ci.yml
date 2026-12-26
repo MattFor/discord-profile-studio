@@ -55,6 +55,40 @@ jobs:
       - name: Unit tests
         run: pytest -m "not gui and not tray and not discord"
 
+  windows:
+    name: Windows program
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Build
+        run: |
+          pip install . pyinstaller
+          pyinstaller --noconfirm --log-level WARN tools/windows.spec
+      - name: Each program starts
+        run: |
+          cd "dist/Discord Profile Studio"
+          ./dps --version
+          ./dps fav save Demo --client-id 123456789012345678
+          ./dps fav list
+          $window = Start-Process "./Discord Profile Studio.exe" -PassThru
+          Start-Sleep 20
+          $window.Refresh()
+          $window.MainWindowTitle
+          if ($window.HasExited -or $window.MainWindowTitle -notlike "*Discord Profile Studio") { exit 1 }
+          Stop-Process $window.Id
+      - name: Archive
+        run: Compress-Archive "dist/Discord Profile Studio" Discord-Profile-Studio-windows-x64.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: Discord-Profile-Studio-windows-x64.zip
+          if-no-files-found: error
+
   window:
     name: Window (Linux, part ${{ matrix.part }})
     runs-on: ubuntu-24.04
