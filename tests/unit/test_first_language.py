@@ -81,7 +81,7 @@ def test_nothing_is_downloaded_for_a_language_that_it_has_not(
     computer: Computer, monkeypatch: pytest.MonkeyPatch, system: str | None
 ):
     monkeypatch.setattr(languages, "of_system", lambda: system)
-    monkeypatch.setattr(languages.sys, "platform", "linux")
+    monkeypatch.setattr(languages, "offered", lambda: {"en", "pl"})
     launch()
 
     assert computer.opened == 1
