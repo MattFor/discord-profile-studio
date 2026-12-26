@@ -32,15 +32,15 @@ def _parse_moment(value: object) -> datetime | None:
     if isinstance(value, datetime):
         return _as_aware(value)
 
-    if isinstance(value, int | float):
-        return datetime.fromtimestamp(float(value), tz=UTC)
+    try:
+        if isinstance(value, int | float):
+            return datetime.fromtimestamp(float(value), tz=UTC)
 
-    if isinstance(value, str):
-        try:
+        if isinstance(value, str):
             return _as_aware(datetime.fromisoformat(value))
-        except ValueError as e:
-            msg = f"Invalid expiry timestamp: {value!r}"
-            raise AuthError(msg) from e
+    except (ValueError, OverflowError, OSError) as e:
+        msg = f"Invalid expiry timestamp: {value!r}"
+        raise AuthError(msg) from e
 
     msg = f"Invalid expiry timestamp: {value!r}"
     raise AuthError(msg)
