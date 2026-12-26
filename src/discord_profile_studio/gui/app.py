@@ -7,7 +7,7 @@ from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
 
 from PIL import ImageTk
 
@@ -20,7 +20,7 @@ from discord_profile_studio.core.exceptions import (
 )
 from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.paths import favourites_file
-from discord_profile_studio.gui import fonts, layout, theme
+from discord_profile_studio.gui import files, fonts, layout, theme
 from discord_profile_studio.gui.components import icons
 from discord_profile_studio.gui.components.accent_dialog import AccentDialog
 from discord_profile_studio.gui.components.background import run_in_background
@@ -65,6 +65,15 @@ UNSAFE = re.compile(r'[\x00-\x1f<>:"/\\|?*]+')
 STRIP_PADDING = (4, 12, 4, 8)
 # More favourites than this do not fit in a menu
 LISTED = 25
+JSON = ("*.json",)
+IMPORTS = [
+    ("Favourites", (*JSON, "*.crp", "*.config")),
+    ("Discord Profile Studio exports", JSON),
+    ("CustomRP presets", ("*.crp",)),
+    ("CustomRP settings", ("*.config",)),
+    ("All files", ("*",)),
+]
+EXPORTS = [("Favourites", JSON), ("All files", ("*",))]
 NO_FAVOURITES = "No favourites yet"
 
 ISSUES_URL = "https://github.com/MattFor/discord-profile-studio/issues"
@@ -279,7 +288,7 @@ class Application(tk.Tk):
 
         Tooltip(
             self.show_button,
-            "Show the loaded favourite's Rich Presence on your Discord profile (F5)",
+            "Show the loaded favourite's Rich Presence on the Discord profile (F5)",
         )
         Tooltip(
             self.stop_button,
@@ -621,7 +630,7 @@ class Application(tk.Tk):
             answer = messagebox.askyesnocancel(
                 "Unsaved changes",
                 f"Save the changes to {name!r}?" if name else "Save the new favourite?",
-                detail="Your changes are lost if you don't save them.",
+                detail="Changes that are not saved are lost.",
                 icon="warning",
                 parent=self,
             )
@@ -753,7 +762,7 @@ class Application(tk.Tk):
                 "Favourite changed",
                 f"Overwrite the stored {parts} of {conflict.stored.name!r}?",
                 detail=f"The {parts} also changed outside this window. "
-                "Choose No to keep both the stored version and your unsaved changes.",
+                "Choose No to keep both the stored version and the unsaved changes.",
                 icon="warning",
                 default="no",
                 parent=self,
@@ -857,23 +866,13 @@ class Application(tk.Tk):
 
     def import_files(self) -> None:
         with self.dialog():
-            chosen = filedialog.askopenfilenames(
-                parent=self,
-                title="Import favourites",
-                filetypes=[
-                    ("Favourites", ("*.json", "*.crp", "*.config")),
-                    ("Discord Profile Studio exports", "*.json"),
-                    ("CustomRP presets", "*.crp"),
-                    ("CustomRP settings", "*.config"),
-                    ("All files", "*"),
-                ],
-            )
+            chosen = files.open_files(self, "Import favourites", IMPORTS)
 
         if not chosen:
             return
 
         try:
-            names = self.controller.import_files([Path(path) for path in chosen])
+            names = self.controller.import_files(chosen)
         except StudioError as e:
             self.fail(e)
             return
@@ -894,19 +893,13 @@ class Application(tk.Tk):
 
     def export(self, name: str) -> None:
         with self.dialog():
-            chosen = filedialog.asksaveasfilename(
-                parent=self,
-                title="Export favourite",
-                initialfile=f"{file_name(name)}.json",
-                defaultextension=".json",
-                filetypes=[("Favourites", "*.json"), ("All files", "*")],
-            )
+            chosen = files.save_file(self, "Export favourite", f"{file_name(name)}.json", EXPORTS)
 
         if not chosen:
             return
 
         try:
-            self.controller.export(name, Path(chosen))
+            self.controller.export(name, chosen)
         except StudioError as e:
             self.fail(e)
             return

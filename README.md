@@ -10,12 +10,12 @@ editor.
 
 ## Features
 
-- Write the activity card on your profile: text, images, a party, a timer and buttons. The preview redraws it as you type.
-- Make a profile widget for your own game from a list of statistics, without the Developer Portal's editor.
+- Write the activity card of the profile: text, images, a party, a timer and buttons. The preview follows each key.
+- Make a profile widget for a game from a list of statistics, without the Developer Portal's editor.
 - Keep each design as a favourite. Point at one to preview it, click it to load it. CustomRP presets import too.
-- Take the bot tokens of your applications from the clipboard or a project folder. The system keyring stores them.
+- Take the bot tokens of applications from the clipboard or a project folder. The system keyring stores them.
 - Close the window and keep the presence. The tray icon shows its state, and the studio can start at login.
-- Show what [a browser tab, an AI agent or your own program](docs/sources.md) does, with the look of a favourite.
+- Show what [a browser tab, an AI agent or another program](docs/sources.md) does, with the look of a favourite.
 
 ## Requirements
 

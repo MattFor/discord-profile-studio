@@ -55,7 +55,7 @@ def portal_url(application_id: str) -> str:
 def _authorize_hints(application_id: str) -> dict[int, str]:
     return {
         NOT_AUTHORIZED: (
-            "the app is not authorized for your account yet, finish its Social SDK form in the "
+            "the app is not authorized for the account yet, finish its Social SDK form in the "
             f"Developer Portal, then open {authorize_url(application_id)}"
         )
     }

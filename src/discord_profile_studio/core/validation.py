@@ -46,7 +46,7 @@ def validate_presence(presence: Presence) -> dict[str, str]:
 
 def validate_client_id(client_id: str) -> str | None:
     if not client_id:
-        return "enter the client ID of your application"
+        return "enter the client ID of an application"
 
     # str.isdigit() would also accept characters like "²"
     if re.fullmatch(r"[0-9]{17,20}", client_id) is None:

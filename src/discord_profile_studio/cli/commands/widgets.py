@@ -52,7 +52,7 @@ from discord_profile_studio.widgets.spec import (
 
 app = typer.Typer(
     no_args_is_help=True,
-    help="Fill in and push the profile widgets of your apps.\n\n"
+    help="Fill in and push profile widgets.\n\n"
     "Each app's bot token is stored once and serves every favourite.",
 )
 
@@ -118,7 +118,7 @@ def token(backend: str | None = BACKEND) -> None:
     store.set(token_account(application.id), bot)
 
     success(f"Stored the bot token for {application.name} ({application.id}) in {store.name}")
-    console.print("If you have not yet, authorize the app for your account once:")
+    console.print("Before the first push, authorize the app for the account once:")
     line(authorize_url(application.id))
 
 
@@ -519,7 +519,7 @@ def remove(favourite: str = FAVOURITE, application_id: str = APPLICATION_ID) -> 
 
 @app.command(
     cls=Command,
-    help="Push the widget values of a favourite to your profile. "
+    help="Push the widget values of a favourite to the profile. "
     "Nothing is sent while a value is missing or wrong.",
 )
 def push(favourite: str = FAVOURITE, backend: str | None = BACKEND) -> None:

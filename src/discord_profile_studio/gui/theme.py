@@ -336,12 +336,11 @@ def _step(size: int, by: int) -> int:
     return size + by if size > 0 else size - by
 
 
-# X11 answers with the family of the weight, Windows and macOS with another font altogether
+# X11 names the family of a weight that it has. macOS does too, but then shows the regular weight
 def _has(root: tk.Misc, family: str) -> bool:
     found = str(root.tk.call("font", "actual", (family, 12), "-family"))
-    return found == family or found in {fonts.TEXT, fonts.TITLE_FAMILY} & {
-        family.removesuffix(" SemiBold")
-    }
+    x11 = str(root.tk.call("tk", "windowingsystem")) == "x11"
+    return found == family or (x11 and found == family.removesuffix(" SemiBold"))
 
 
 def _font(root: tk.Misc, name: str, family: str, size: int, weight: str) -> None:
@@ -612,6 +611,7 @@ def _layouts(style: ttk.Style) -> None:
     arrow = ("Button.arrow", {"side": "right", "sticky": ""})
     label = _node("Menubutton.padding", _node("Menubutton.label"))
     style.layout("TMenubutton", _node("Background.Button.box", [arrow, *label]))
+    style.layout("Header.TMenubutton", label)
     label = _node("Toolbutton.padding", _node("Toolbutton.label"))
     style.layout("Sidebar.Toolbutton", _node("Sidebar.Tool.box", label))
     style.layout("Topic.Toolbutton", _node("Sidebar.Tool.box", label))
@@ -910,6 +910,16 @@ def _surfaces(style: ttk.Style, c: dict[str, str]) -> None:
             style.configure(f"{prefix}.{kind}", background=c[prefix.lower()])
 
     style.configure("Header.TLabel", foreground=c["muted"])
+    # Only on macOS, where Tk's plain menu button takes no colours
+    style.configure(
+        "Header.TMenubutton",
+        background=c["header"],
+        foreground=c["text"],
+        font=HEADING_FONT,
+        padding=(10, 8),
+        width=0,
+    )
+    style.map("Header.TMenubutton", background=[("active", c["row_selected"])])
     style.configure("Message.TLabel", background=c["header"], foreground=c["text"])
     style.configure("Message.Error.TLabel", background=c["header"], foreground=c["error"])
     style.configure(

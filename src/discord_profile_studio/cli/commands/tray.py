@@ -62,7 +62,7 @@ def status() -> None:
 @app.command(
     cls=Command,
     help=(
-        "Start the studio hidden in the tray when you log in. Without a flag, print whether "
+        "Start the studio hidden in the tray at login. Without a flag, print whether "
         "it does. The login entry decides; when the stored setting differs, a warning says so."
     ),
 )

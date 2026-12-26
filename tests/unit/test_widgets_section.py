@@ -480,7 +480,7 @@ def test_the_section_works_without_its_actions(
     section.push()
     settle(root, section)
 
-    assert section.status.get() == "Pushed 1 widget(s) to your profile"
+    assert section.status.get() == "Pushed 1 widget(s) to the profile"
     assert discord.calls
 
 
@@ -843,7 +843,7 @@ def test_push_sends_every_widget(
     section.push()
     settle(root, section)
 
-    assert section.status.get() == "Pushed 1 widget(s) to your profile"
+    assert section.status.get() == "Pushed 1 widget(s) to the profile"
     assert [method for method, *_ in discord.calls].count("PATCH") == 1
 
 

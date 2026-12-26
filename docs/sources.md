@@ -1,6 +1,6 @@
 # Presences from other programs
 
-A browser extension, an AI agent or a program of your own can show a presence through Discord Profile Studio. Each one
+A browser extension, an AI agent or another program can show a presence through Discord Profile Studio. Each one
 has its own connection to Discord and does not touch the favourite from `dps presence apply`. Its presence ends when
 the program ends.
 
@@ -12,7 +12,7 @@ such as the title of a song. So first save a favourite with a client ID, in the 
 ## The browser extension
 
 The extension shows what a site plays: title, artist, cover and time. It works in Firefox 140 and later and in its
-forks Waterfox and LibreWolf, which read the same setup file. It has no access to any site until you allow one, and it
+forks Waterfox and LibreWolf, which read the same setup file. It has no access to any site until one is allowed, and it
 works only on `https` sites.
 
 1. Allow the extension to start `dps`:
@@ -31,9 +31,9 @@ works only on `https` sites.
 
    - Waterfox, LibreWolf, Firefox Developer Edition: open `about:config`, set `xpinstall.signatures.required` to
      `false`, then open the file and confirm. From then on the browser accepts any unsigned extension, so set it back
-     when you remove this one.
+     after the removal of this one.
    - Firefox: open `about:debugging`, click "This Firefox" and "Load Temporary Add-on", and choose the file. It lasts
-     until you quit Firefox.
+     until Firefox closes.
 4. Open a site that plays something and click the blue dot in the toolbar.
 5. Choose a favourite, click "Show this site" and allow the access that the browser asks for.
 
@@ -42,8 +42,8 @@ pages playing, the one that started last is shown. A pause of more than 10 secon
 the last error of that site, for example a favourite without a client ID.
 
 The extension reads the page title and what the page tells the browser about its player. It sends that to `dps` on
-your computer, and `dps` sends it to Discord. The browser keeps extensions out of private windows unless you allow
-them there.
+the same computer, and `dps` sends it to Discord. The browser keeps extensions out of private windows unless they are allowed
+there.
 
 To remove it, remove the extension in the browser and run `dps browser remove`. A browser from Flatpak or Snap may not
 be able to start `dps`.
@@ -56,7 +56,7 @@ be able to start `dps`.
 python -m pip install ".[mcp]"
 ```
 
-Give your MCP client the command `dps mcp`. In Claude Code:
+Set the command of the MCP client to `dps mcp`. In Claude Code:
 
 ```bash
 claude mcp add discord -- dps mcp
@@ -64,13 +64,13 @@ claude mcp add discord -- dps mcp
 
 | Tool              | Effect                                                                     |
 |-------------------|----------------------------------------------------------------------------|
-| `list_favourites` | List the names of your favourites.                                         |
+| `list_favourites` | List the names of the favourites.                                          |
 | `show_presence`   | Show a favourite. `details` and `state` replace its first and second line. |
 | `clear_presence`  | Remove the presence.                                                       |
 
-The presence ends with the session of the agent. Everyone who sees your profile can read what an agent writes there.
+The presence ends with the session of the agent. Everyone who sees the profile can read what an agent writes there.
 
-## Your own program
+## Another program
 
 Start `dps presence pipe` and write one JSON object on each line of its stdin. It answers each line with one JSON
 object on stdout. Keep stdin open: the presence ends when it closes.
@@ -102,9 +102,9 @@ input("Enter stops the presence")
 | `{"cmd": "favourites"}`                               | `{"favourites": [NAME, …]}` |
 
 - `favourite` and `presence` are both optional, but together they need a `client_id`.
-- A field in `presence` replaces the whole field of the favourite. Fields you leave out stay.
+- A field in `presence` replaces the whole field of the favourite. Fields that are left out stay.
 - While Discord does not run, `show` answers `{"shown": false, "warning": TEXT}`. The presence shows once Discord runs.
-- Discord takes five changes in 20 seconds. After that, `show` answers with a warning too, and the last presence you sent
+- Discord takes five changes in 20 seconds. After that, `show` answers with a warning too, and the last presence sent
   shows as soon as Discord takes it.
 - A refused request answers `{"error": TEXT}`, and what was shown before stays.
 

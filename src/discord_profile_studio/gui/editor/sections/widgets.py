@@ -5,12 +5,13 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
 from typing import override
 
 from discord_profile_studio.auth.store import TokenStore
 from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.core.exceptions import StudioError, TokenNotFoundError, WidgetError
+from discord_profile_studio.gui import files
 from discord_profile_studio.gui.components import prompt
 from discord_profile_studio.gui.components.background import run_in_background
 from discord_profile_studio.gui.components.rail import Rail, RailItem
@@ -58,6 +59,7 @@ PAGE_PADDING = (20, 18)
 BUTTON_GAP = 8
 # Rail key of the page that adds a widget, the others are the paths of their frames
 ADD = "add"
+JSON = [("JSON", ("*.json",)), ("All files", ("*",))]
 EMPTY = "This favourite has no widgets yet. Add widget puts the first one here."
 ADD_HINT = (
     "Use the ID of a Developer Portal app. Add widget takes the fields of its widget from "
@@ -449,7 +451,7 @@ class WidgetsSection(EditorSection):
         self._run(
             "Pushing...",
             work,
-            lambda count: self.status.set(f"Pushed {count} widget(s) to your profile"),
+            lambda count: self.status.set(f"Pushed {count} widget(s) to the profile"),
         )
 
     # The values that Discord stores, which another program or machine may have pushed
@@ -738,11 +740,7 @@ class WidgetsSection(EditorSection):
         target = self.state_store.current
 
         with self.guard():
-            chosen = filedialog.askopenfilename(
-                parent=self,
-                title="Widget config or sample data",
-                filetypes=[("JSON", "*.json"), ("All files", "*")],
-            )
+            chosen = files.open_files(self, "Widget config or sample data", JSON, several=False)
 
         if not chosen:
             return None
@@ -751,7 +749,7 @@ class WidgetsSection(EditorSection):
             self.status.set(f"{RELOADED}add the file again")
             return None
 
-        return Path(chosen)
+        return chosen[0]
 
     def _fetch_with(
         self,
@@ -903,7 +901,7 @@ class WidgetsSection(EditorSection):
         _flow(row, [design, send, publish, portal])
         row = self._row(frame)
         authorize = button(row, "Authorise app...", lambda: self._browse(authorize_url(app)))
-        Tooltip(authorize, "Let this app write to your profile, needed once before the first push")
+        Tooltip(authorize, "Let this app write to the profile, needed once before the first push")
         new_token = button(
             row, "Replace bot token...", lambda: self.replace_token(self.cards.index(card))
         )

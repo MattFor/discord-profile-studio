@@ -25,7 +25,8 @@
   progress bar. Send layout and Publish layout, or `dps widget layout --publish`, put it on Discord.
 - Load values, or `dps widget pull`, fills in the values that Discord stores for a widget.
 - Duration fields, optional fields and Discord's own statistics such as `total_wins` in widgets.
-- Accent colour: View > Accent colour or `dps config set accent "#EA580C"`.
+- Accent colour: View > Accent colour, with a colour field and a hex code, or `dps config set accent "#EA580C"`.
+- On Linux, files are opened and saved in the dialog of the desktop.
 - Account tab: choose the token backend, list stored tokens, sign in and sign out. It shows bot tokens added or removed
   in the Widgets tab at once. A slow or locked keyring does not freeze the window.
 - Favourites list: preview on hover, load on click, filter by name or tag, rename, duplicate, delete, export, and import

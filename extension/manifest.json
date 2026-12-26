@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Discord Profile Studio",
   "version": "1.0.0",
-  "description": "Shows what a site plays as your Discord Rich Presence, in the look of a favourite from Discord Profile Studio.",
+  "description": "Shows what a site plays as Discord Rich Presence, in the look of a favourite from Discord Profile Studio.",
   "browser_specific_settings": {
     "gecko": {
       "id": "discord-profile-studio@mattfor.com",

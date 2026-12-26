@@ -380,7 +380,7 @@ class AccountSection(EditorSection):
             self._set_home(
                 "No tokens yet",
                 "Sign in to add the first account, or let Find credentials take the tokens of "
-                "your applications.",
+                "own applications.",
             )
 
         self._render()
@@ -490,7 +490,7 @@ class AccountSection(EditorSection):
         accounts = [_item(row, names) for row in self._rows if not row.widget]
         bots = [_item(row, names) for row in self._rows if row.widget]
         sign_in = RailItem(SIGN_IN, "Sign in", "Add an account", add=True, group="Accounts")
-        find = RailItem(FIND, "Find", "Your credentials", icon=icons.SEARCH, group="Accounts")
+        find = RailItem(FIND, "Find", "Bot tokens", icon=icons.SEARCH, group="Accounts")
         items = [*accounts, sign_in, find, *bots]
         opened = next((item.key for item in items if item.key == self.opened), None)
 

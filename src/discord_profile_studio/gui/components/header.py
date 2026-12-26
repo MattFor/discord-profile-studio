@@ -23,7 +23,7 @@ UNSAVED = "Unsaved changes"
 # The strip at the top: the menus, and the open favourite with a list to open another one. macOS
 # keeps its own menu bar, so only the favourite is here
 class Header(ttk.Frame):
-    switcher: tk.Menubutton
+    switcher: tk.Menubutton | ttk.Menubutton
     tick: ImageTk.PhotoImage
     blank: ImageTk.PhotoImage
     wide: ImageTk.PhotoImage
@@ -47,9 +47,14 @@ class Header(ttk.Frame):
         self.wide = ImageTk.PhotoImage(Image.new("RGBA", (TICK[0] + 6, TICK[1])), master=self)
         self.chevron = ImageTk.PhotoImage("RGBA", CHEVRON, master=self)
 
-        self.switcher = self._button("")
+        if self.menubar is None:
+            self.switcher = self._button("")
+            self.switcher.configure(font=theme.HEADING_FONT)
+        else:
+            self.switcher = ttk.Menubutton(self, style="Header.TMenubutton", takefocus=False)
+
         self.switcher.pack(side="right")
-        self.switcher.configure(image=self.chevron, compound="right", font=theme.HEADING_FONT)
+        self.switcher.configure(image=self.chevron, compound="right")
         names = tk.Menu(self.switcher, tearoff=False)
         names.configure(postcommand=lambda: list_favourites(names))
         self.switcher.configure(menu=names)
