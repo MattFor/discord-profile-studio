@@ -42,6 +42,8 @@ class TokenAccess:
         # Raised by forget, so an open that started before it is not kept
         self._generation: int = 0
         self._watchers: list[Callable[[], None]] = []
+        # The application whose bot token was found last, which the Widgets tab then offers to add
+        self.found: str = ""
 
     # Hands over the unlocked store, or None when the prompt was cancelled or the backend failed
     def store(self, done: Unlocked) -> None:

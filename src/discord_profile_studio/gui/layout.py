@@ -13,6 +13,8 @@ SASH: Final[int] = 6
 
 FAVOURITES_WIDTH: Final[int] = 240
 FAVOURITES_MIN_WIDTH: Final[int] = 190
+# What is left of the favourites while they are folded: the button that brings them back
+FOLDED_WIDTH: Final[int] = 44
 EDITOR_MIN_WIDTH: Final[int] = 540
 # The preview asks for its own width, this is the floor when it asks for less
 PREVIEW_MIN_WIDTH: Final[int] = 340
@@ -79,6 +81,7 @@ class WindowLayout:
     x: int | None = None
     y: int | None = None
     maximised: bool = False
+    folded: bool = True
     favourites: int = FAVOURITES_WIDTH
     # 0 leaves the preview at the width it asks for
     preview: int = 0
@@ -112,7 +115,7 @@ def _accepts(name: str, value: object) -> bool:
     if name in {"x", "y"}:
         return value is None or type(value) is int
 
-    if name == "maximised":
+    if name in {"maximised", "folded"}:
         return type(value) is bool
 
     return type(value) is int and cast("int", value) >= 0

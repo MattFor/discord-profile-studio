@@ -61,7 +61,7 @@ EMPTY = "This favourite has no widgets yet. Add widget puts the first one here."
 ADD_HINT = (
     "Use the ID of a Developer Portal app. Add widget takes the fields of its widget from "
     "Discord, Design new makes a widget here, and a file holds the widget config or the sample "
-    "data that the portal copies."
+    "data that the portal copies. Find credentials on the Account tab takes the bot token."
 )
 NO_ID = "Enter the numeric ID of the widget's application"
 NO_DATA = "The widget shows no user data, there is nothing to fill in"
@@ -269,8 +269,16 @@ class WidgetsSection(EditorSection):
         self._build_add_page()
         # Off while a call runs, the push button joins them once it is built
         self.buttons = [self.add_button, self.design_button, self.file_button]
+        self.bind("<Map>", lambda _: self._offer_found())
 
         self.read()
+
+    def _offer_found(self) -> None:
+        found, self.tokens.found = self.tokens.found, ""
+
+        if found and self._index(found) is None and not self.application.variable.get().strip():
+            self.application.variable.set(found)
+            self._open(None)
 
     def build_actions(self, master: tk.Misc) -> ttk.Frame:
         frame = ttk.Frame(master)

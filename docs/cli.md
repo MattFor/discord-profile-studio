@@ -101,6 +101,18 @@ back into the terminal.
 $ dps auth login main --client-id 123456789012345678
 ```
 
+### dps auth find
+
+`dps auth find [--yes] [--backend NAME] PATH`
+
+Find the bot tokens of your apps in a folder or a file and store them. Discord confirms each token first. The command
+asks before it stores one; `--yes` stores all of them. It names the client secrets that `dps auth login` can use. The
+values are never shown. It reads the same files as the [Find page](window.md#find-credentials) of the window.
+
+```console
+$ dps auth find ~/projects/night-harbour
+```
+
 ### dps auth logout
 
 `dps auth logout [OPTIONS] ACCOUNT`

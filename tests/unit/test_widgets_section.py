@@ -1769,3 +1769,14 @@ def test_the_tab_key_brings_the_end_of_the_design_page_into_sight(
     assert (
         finish.winfo_rooty() + finish.winfo_height() <= canvas.winfo_rooty() + canvas.winfo_height()
     )
+
+
+def test_the_application_of_a_found_token_is_offered_once(empty: WidgetsSection):
+    empty.tokens.found = WIDGET_APP
+
+    empty.event_generate("<Map>")
+    assert empty.application.variable.get() == WIDGET_APP
+
+    empty.application.variable.set("")
+    empty.event_generate("<Map>")
+    assert not empty.application.variable.get()

@@ -5,6 +5,7 @@ from functools import partial
 from tkinter import messagebox, ttk
 
 from discord_profile_studio.auth.encrypted_store import EncryptedFileStore
+from discord_profile_studio.auth.find import Found
 from discord_profile_studio.auth.redaction import mask
 from discord_profile_studio.auth.store import (
     AUTO,
@@ -18,6 +19,7 @@ from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import AuthError, StudioError, TokenNotFoundError
 from discord_profile_studio.core.paths import token_file
+from discord_profile_studio.gui.components import icons
 from discord_profile_studio.gui.components.background import run_in_background
 from discord_profile_studio.gui.components.rail import Rail, RailItem
 from discord_profile_studio.gui.components.rail_form import RailForm
@@ -26,6 +28,7 @@ from discord_profile_studio.gui.editor.account_dialogs import (
     BUSY_EVENT,
     MESSAGE_EVENT,
     WIDGET_PREFIX,
+    Form,
     SignInForm,
     SignOutForm,
     describe,
@@ -36,13 +39,16 @@ from discord_profile_studio.gui.editor.fields import (
     STACK_GAP,
     LabelledCombo,
 )
+from discord_profile_studio.gui.editor.find_form import FindForm
 from discord_profile_studio.gui.editor.sections.base import EditorSection
 from discord_profile_studio.gui.sections import Section
+from discord_profile_studio.widgets.api import token_account
 
 PAGE_PADDING = (20, 18)
 GAP = 8
 # The rail's key of the sign-in page, no account name can hold a null character
 SIGN_IN = "\0"
+FIND = "\0find"
 FACTS = ("Kind", "Application", "Scopes", "Expires", "Access token")
 LOCKED = "The encrypted token store is locked, unlock it to list its tokens"
 
@@ -180,8 +186,8 @@ class AccountSection(EditorSection):
         self._client_id: str = ""
         # The rail's key of the open page, None while the home page shows
         self.opened: str | None = None
-        self.form: SignInForm | SignOutForm | None = None
-        # The page that was open before the sign-in page
+        self.form: Form | None = None
+        # The page that was open before the page that signs in or finds
         self._before: str | None = None
         # The open form belongs to a store that is no longer the chosen one
         self._outdated: bool = False
@@ -212,6 +218,7 @@ class AccountSection(EditorSection):
         self.controls: list[ttk.Button] = [self.retry_button, self.sign_in_button]
 
         self.bind("<Map>", lambda _: self._first_show())
+        self.winfo_toplevel().bind("<FocusIn>", lambda _: self._look(), add="+")
         unwatch = self.tokens.watch(self._tokens_changed)
         self.bind("<Destroy>", lambda _: unwatch(), add="+")
         self._render()
@@ -290,6 +297,8 @@ class AccountSection(EditorSection):
     def open_page(self, key: str) -> None:
         if key == SIGN_IN:
             self.sign_in()
+        elif key == FIND:
+            self.find()
         elif key != self.opened and self._leave():
             self.opened = key
             self.scroll.canvas.yview_moveto(0)
@@ -368,7 +377,11 @@ class AccountSection(EditorSection):
                 "Unlock...",
             )
         else:
-            self._set_home("No tokens yet", "Sign in to add the first account.")
+            self._set_home(
+                "No tokens yet",
+                "Sign in to add the first account, or let Find credentials take the tokens of "
+                "your applications.",
+            )
 
         self._render()
 
@@ -451,7 +464,7 @@ class AccountSection(EditorSection):
         accounts = [row.account for row in self._rows]
 
         # The token of an open sign-out page was removed elsewhere
-        if self.opened != SIGN_IN and self.opened not in accounts:
+        if self.opened not in {SIGN_IN, FIND, *accounts}:
             self._leave()
 
         if self.form is None and self.opened not in accounts:
@@ -461,9 +474,8 @@ class AccountSection(EditorSection):
         row = self._selected()
 
         if self.form is not None:
-            self.title.set(
-                "Sign in with Discord" if isinstance(self.form, SignInForm) else "Sign out"
-            )
+            titles = {SIGN_IN: "Sign in with Discord", FIND: "Find credentials"}
+            self.title.set(titles.get(self.opened or "", "Sign out"))
             self._show(self.form)
         elif row is not None:
             self._show_token(row)
@@ -478,7 +490,8 @@ class AccountSection(EditorSection):
         accounts = [_item(row, names) for row in self._rows if not row.widget]
         bots = [_item(row, names) for row in self._rows if row.widget]
         sign_in = RailItem(SIGN_IN, "Sign in", "Add an account", add=True, group="Accounts")
-        items = [*accounts, sign_in, *bots]
+        find = RailItem(FIND, "Find", "Your credentials", icon=icons.SEARCH, group="Accounts")
+        items = [*accounts, sign_in, find, *bots]
         opened = next((item.key for item in items if item.key == self.opened), None)
 
         # Only a row that goes away loses its mark
@@ -634,10 +647,26 @@ class AccountSection(EditorSection):
         if not self.busy and not isinstance(self.form, SignInForm):
             self._unlocked(self._sign_in)
 
-    def _sign_in(self, store: TokenStore) -> None:
+    def _sign_in(self, store: TokenStore, client_id: str = "", secret: str = "") -> None:
         if self._leave():
-            form = SignInForm(self.page, store, self._done, self._cancelled, self._client_id)
+            form = SignInForm(
+                self.page, store, self._done, self._cancelled, client_id or self._client_id
+            )
+            form.client_secret.set(secret)
             self._open_form(form, SIGN_IN)
+
+    def find(self) -> None:
+        if not self.busy and not isinstance(self.form, FindForm) and self._leave():
+            form = FindForm(self.page, self.tokens, self._done, self._cancelled, self._client_id)
+            form.sign_in = self._sign_in_with
+            self._open_form(form, FIND)
+
+    def _sign_in_with(self, found: Found) -> None:
+        self._unlocked(partial(self._sign_in, client_id=found.application_id, secret=found.value))
+
+    def _look(self) -> None:
+        if isinstance(self.form, FindForm):
+            self.form.look()
 
     def sign_out(self) -> None:
         row = self._selected()
@@ -702,8 +731,8 @@ class AccountSection(EditorSection):
         self._busy("Removing...")
         run_in_background(self, partial(store.delete, account), finished)
 
-    def _open_form(self, form: SignInForm | SignOutForm, key: str) -> None:
-        if key == SIGN_IN:
+    def _open_form(self, form: Form, key: str) -> None:
+        if key in {SIGN_IN, FIND}:
             self._before = self.opened
 
         self.form = form
@@ -737,7 +766,7 @@ class AccountSection(EditorSection):
         if self.focus_lastfor() is not widget:
             self._kept_focus = None
 
-    def _form_said(self, form: SignInForm | SignOutForm) -> None:
+    def _form_said(self, form: Form) -> None:
         if not self._outdated:
             self._kept_focus = self.focus_lastfor()
             self.scroll.reveal(form.message)
@@ -754,7 +783,7 @@ class AccountSection(EditorSection):
             self._say(message, problem=True)
 
     def _cancelled(self) -> None:
-        if self.opened == SIGN_IN:
+        if self.opened in {SIGN_IN, FIND}:
             self.opened = self._before
 
         self.form = None
@@ -770,6 +799,9 @@ class AccountSection(EditorSection):
         # The new account opens once it is listed
         if isinstance(self.form, SignInForm):
             self.opened = self.form.account.get().strip()
+        elif isinstance(self.form, FindForm):
+            self.opened = token_account(client_id)
+            self.tokens.found = client_id
 
         self.form = None
         self._client_id = client_id or self._client_id

@@ -225,7 +225,7 @@ def test_the_other_theme_is_drawn_ahead_once_the_window_is_open(application: App
 
 
 def test_the_favourites_editor_and_preview_sit_side_by_side(application: Application):
-    panes = (application.favourites, application.editor, application.preview.master)
+    panes = (application.side, application.editor, application.preview.master)
 
     assert str(application.paned.cget("orient")) == "horizontal"
     assert application.paned.panes() == tuple(str(pane) for pane in panes)
@@ -281,6 +281,7 @@ def test_the_bottom_row_holds_the_buttons_and_keeps_them_beside_a_long_message(
 def test_the_form_and_preview_share_their_edges_and_the_list_ends_with_them(
     application: Application,
 ):
+    application.fold(folded=False)
     shown(application)
     form = application.editor.sections[Section.RPC]
     columns = (application.favourites, form, application.preview)
@@ -1889,8 +1890,68 @@ def drag_sash(application: Application, index: int, by: int) -> None:
     application.update()
 
 
+def test_the_favourites_start_folded_and_a_button_brings_them_back(application: Application):
+    shown(application)
+    editor = application.editor.winfo_width()
+    assert not application.favourites.winfo_ismapped()
+    assert application.paned.sashpos(0) == layout.FOLDED_WIDTH
+
+    application.unfold_button.invoke()
+    application.update()
+
+    assert application.favourites.winfo_ismapped()
+    assert not application.strip.winfo_ismapped()
+    assert application.favourites.winfo_width() >= application.minimums[0]
+    assert application.editor.winfo_width() < editor
+
+
+def test_the_view_menu_folds_the_favourites_and_the_choice_stays(make: Callable[..., Application]):
+    application = make()
+    shown(application)
+    view = application.nametowidget(application.menubar.entrycget(1, "menu"))
+    assert view.entrycget(0, "label") == "Favourites"
+
+    view.invoke(0)
+    application.update()
+    assert application.favourites.winfo_ismapped()
+    application.save_layout()
+    application.destroy()
+
+    application = make()
+    shown(application)
+    assert application.favourites.winfo_ismapped()
+
+
+def test_folding_takes_the_keyboard_along(application: Application):
+    application.fold(folded=False)
+    shown(application)
+    application.favourites.search.focus_force()
+    application.update()
+
+    application.fold(folded=True)
+    application.update()
+    assert application.focus_lastfor() is application.unfold_button
+
+    application.fold(folded=False)
+    application.update()
+    assert application.focus_lastfor() is application.favourites.search
+
+
+def test_folded_favourites_can_be_pulled_out_by_their_border(application: Application):
+    shown(application)
+
+    drag_sash(application, 0, 60)
+    assert application.folded.get()
+    assert application.paned.sashpos(0) == layout.FOLDED_WIDTH
+
+    drag_sash(application, 0, 220)
+    assert application.favourites.winfo_ismapped()
+    assert application.wanted[0] >= layout.FAVOURITES_MIN_WIDTH
+
+
 def test_dragged_pane_widths_come_back_on_the_next_start(make: Callable[..., Application]):
     application = make()
+    application.fold(folded=False)
     shown(application)
     application.geometry("1500x800")
     application.update()
@@ -1908,6 +1969,7 @@ def test_dragged_pane_widths_come_back_on_the_next_start(make: Callable[..., App
 
 
 def test_a_pane_cannot_be_dragged_below_its_minimum(application: Application):
+    application.fold(folded=False)
     shown(application)
     application.geometry("1500x800")
     application.update()
@@ -1928,7 +1990,7 @@ def test_the_saved_layout_comes_back(
 ):
     layout.save(
         tmp_path / "window.json",
-        layout.WindowLayout(width=1400, height=800, favourites=260, preview=420),
+        layout.WindowLayout(width=1400, height=800, folded=False, favourites=260, preview=420),
     )
 
     application = make()
@@ -1947,6 +2009,7 @@ def test_the_saved_layout_comes_back(
 
 
 def test_panes_keep_their_minimums_in_a_small_window(application: Application):
+    application.fold(folded=False)
     application.deiconify()
     application.geometry(f"{application.minsize()[0]}x500")
     application.update()

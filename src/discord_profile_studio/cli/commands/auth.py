@@ -1,7 +1,10 @@
+from pathlib import Path
+
 import typer
 from rich.markup import escape
 
 from discord_profile_studio.auth.encrypted_store import EncryptedFileStore
+from discord_profile_studio.auth.find import search
 from discord_profile_studio.auth.oauth import (
     DEFAULT_REDIRECT_URI,
     DEFAULT_SCOPES,
@@ -16,15 +19,17 @@ from discord_profile_studio.auth.store import (
     canonical,
     open_store,
 )
-from discord_profile_studio.auth.token import Token
+from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.cli.console import (
     ask,
+    confirm,
     console,
     line,
     note,
     print_json,
     success,
     table,
+    warning,
 )
 from discord_profile_studio.cli.options import (
     BACKEND,
@@ -34,8 +39,9 @@ from discord_profile_studio.cli.options import (
     complete_backend,
 )
 from discord_profile_studio.core import config
-from discord_profile_studio.core.exceptions import AuthError, TokenNotFoundError
+from discord_profile_studio.core.exceptions import AuthError, TokenNotFoundError, WidgetError
 from discord_profile_studio.core.paths import token_file
+from discord_profile_studio.widgets.api import Application, WidgetApi, token_account
 
 app = typer.Typer(
     no_args_is_help=True,
@@ -181,6 +187,58 @@ def login(
 
     store.set(account, token)
     success(f"Stored a token for {account!r} in the {store.name} backend")
+
+
+@app.command(
+    cls=Command,
+    help="Find the bot tokens of your apps in a folder and store them.\n\n"
+    "It reads .env, settings and source files, but no hidden folders. Discord confirms each token "
+    "first. The tokens themselves are never shown.",
+)
+def find(
+    path: Path = typer.Argument(
+        ...,
+        metavar="PATH",
+        help="Folder of your bot, or one file.",
+        exists=True,
+        show_default=False,
+    ),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Store every token without a question."),
+    backend: str | None = BACKEND,
+) -> None:
+    found = search(path)
+    chosen: list[tuple[Application, Token]] = []
+
+    for one in found:
+        if not one.bot:
+            owner = f" of application {one.application_id}" if one.application_id else ""
+            note(f"{one.source} has the client secret{owner}, which dps auth login asks for")
+            continue
+
+        token = Token(kind=TokenKind.BOT, access_token=one.value)
+
+        try:
+            application = WidgetApi(token).application()
+        except WidgetError as e:
+            warning(f"{one.source}: {e}")
+            continue
+
+        name = f"{application.name} ({application.id})"
+
+        if yes or confirm(f"Store the bot token of {name} from {one.source}?"):
+            chosen.append((application, token))
+
+    if chosen:
+        store = unlocked_store(backend, create=True)
+
+        for application, token in chosen:
+            store.set(token_account(application.id), token)
+            success(
+                f"Stored the bot token for {application.name} ({application.id}) in {store.name}"
+            )
+
+    if not found:
+        line(f"No bot token or client secret in {path}")
 
 
 @app.command(
