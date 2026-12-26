@@ -11,8 +11,9 @@ such as the title of a song. So first save a favourite with a client ID, in the 
 
 ## The browser extension
 
-The extension shows what a site plays: title, artist, cover and time. It works in Firefox and its forks (Waterfox,
-LibreWolf). It has no access to any site until you allow one.
+The extension shows what a site plays: title, artist, cover and time. It works in Firefox 140 and later and in its
+forks Waterfox and LibreWolf, which read the same setup file. It has no access to any site until you allow one, and it
+works only on `https` sites.
 
 1. Allow the extension to start `dps`:
 
@@ -26,15 +27,19 @@ LibreWolf). It has no access to any site until you allow one.
    make extension
    ```
 
-3. Open that file in the browser and confirm. Waterfox, LibreWolf and Firefox Developer Edition can install it. The
-   normal Firefox refuses unsigned extensions: load `extension/manifest.json` in `about:debugging` there, which lasts
-   until you quit Firefox.
+3. Install it. The file has no signature from Mozilla yet, so a browser refuses it at first:
+
+   - Waterfox, LibreWolf, Firefox Developer Edition: open `about:config`, set `xpinstall.signatures.required` to
+     `false`, then open the file and confirm. From then on the browser accepts any unsigned extension, so set it back
+     when you remove this one.
+   - Firefox: open `about:debugging`, click "This Firefox" and "Load Temporary Add-on", and choose the file. It lasts
+     until you quit Firefox.
 4. Open a site that plays something and click the blue dot in the toolbar.
 5. Choose a favourite, click "Show this site" and allow the access that the browser asks for.
 
 Each site has its own favourite, so a music site can say "Listening to" and a video site "Watching". With several
-pages playing, the one that started last is shown. A pause ends the presence. The popup shows the last error, for
-example a favourite without a client ID.
+pages playing, the one that started last is shown. A pause of more than 10 seconds ends the presence. The popup shows
+the last error of that site, for example a favourite without a client ID.
 
 The extension reads the page title and what the page tells the browser about its player. It sends that to `dps` on
 your computer, and `dps` sends it to Discord. The browser keeps extensions out of private windows unless you allow
@@ -99,6 +104,8 @@ input("Enter stops the presence")
 - `favourite` and `presence` are both optional, but together they need a `client_id`.
 - A field in `presence` replaces the whole field of the favourite. Fields you leave out stay.
 - While Discord does not run, `show` answers `{"shown": false, "warning": TEXT}`. The presence shows once Discord runs.
+- Discord takes five changes in 20 seconds. After that, `show` answers with a warning too, and the last presence you sent
+  shows as soon as Discord takes it.
 - A refused request answers `{"error": TEXT}`, and what was shown before stays.
 
 ### Presence fields

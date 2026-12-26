@@ -22,7 +22,7 @@ build:
 extension:
 	mkdir -p dist
 	rm -f dist/discord-profile-studio.xpi
-	cd extension && zip -qr ../dist/discord-profile-studio.xpi .
+	cd extension && python -m zipfile -c ../dist/discord-profile-studio.xpi *
 
 clean:
 	rm -rf build dist .pytest_cache .ruff_cache htmlcov .coverage

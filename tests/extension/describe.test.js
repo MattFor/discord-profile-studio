@@ -8,7 +8,6 @@ const code = readFileSync(join(__dirname, '../../extension/describe.js'), 'utf8'
 const page = vm.createContext({});
 vm.runInContext(code, page);
 
-// Through JSON, because objects of the other context have other prototypes
 const describe = (...args) => JSON.parse(JSON.stringify(page.describe(...args)));
 const { same } = page;
 const song = { currentTime: 30, duration: 200, playbackRate: 1 };
@@ -51,6 +50,7 @@ test('double speed halves the time that is left', () => {
 test('a long title is cut between characters, a short one is left out', () => {
     assert.equal(describe(song, { title: '🎵'.repeat(200) }, 'Tab', 0).details, '🎵'.repeat(128));
     assert.equal(describe(song, { title: 'X' }, 'X - Site', 0).details, 'X - Site');
+    assert.equal(describe(song, { title: '🎵' }, 'Radio', 0).details, 'Radio');
 });
 
 test('only a real change is sent again', () => {

@@ -5,7 +5,7 @@ const MAX_URL = 256;
 
 function clip(text) {
     const kept = [...(text ?? '').trim()].slice(0, MAX_TEXT).join('').trim();
-    return kept.length < MIN_TEXT ? '' : kept;
+    return [...kept].length < MIN_TEXT ? '' : kept;
 }
 
 // What is playing, as the presence fields to replace. media is null for a player outside the page

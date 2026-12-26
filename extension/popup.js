@@ -7,14 +7,14 @@ async function open() {
     const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
     const url = new URL(tab.url ?? 'about:blank');
 
-    if (!url.protocol.startsWith('http')) {
+    if (url.protocol !== 'https:') {
         $('form').hidden = true;
-        say('Open a site that plays something first.');
+        say('Open an https site that plays something first.');
         return;
     }
 
     const site = url.hostname;
-    const request = { origins: [`*://${site}/*`] };
+    const request = { origins: [`https://${site}/*`] };
     const { sites = {} } = await browser.storage.local.get('sites');
     const allowed = await browser.permissions.contains(request);
     $('site').textContent = site;
@@ -22,7 +22,7 @@ async function open() {
     if (sites[site] && allowed) {
         $('save').textContent = 'Save';
         $('stop').hidden = false;
-        say(await browser.runtime.sendMessage('problem'));
+        say(await browser.runtime.sendMessage(site));
     }
 
     $('form').addEventListener('submit', async (event) => {
@@ -32,6 +32,8 @@ async function open() {
 
         if (await browser.permissions.request(request)) {
             window.close();
+        } else {
+            say('The browser gave no access to this site, so it cannot be shown.');
         }
     });
 

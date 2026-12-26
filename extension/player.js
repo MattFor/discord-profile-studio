@@ -6,7 +6,7 @@ if (!globalThis.watching) {
     const playing = () => {
         const metadata = navigator.mediaSession?.metadata ?? null;
         const media = [...document.querySelectorAll('video, audio')]
-            .filter((item) => !item.paused && !item.ended && item.readyState > 2)
+            .filter((item) => !item.paused && !item.ended && (item.seeking || item.readyState > 2))
             // Muted without a title is a preview or a background loop
             .filter((item) => metadata || !item.muted)
             .sort((a, b) => a.muted - b.muted)[0];
