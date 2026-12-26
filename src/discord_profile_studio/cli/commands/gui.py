@@ -155,6 +155,9 @@ def _run(
     if tray:
         bridge.tray = _start_tray(bridge, favourite)
 
+        if bridge.tray is not None:
+            bridge.tray.on_popup(bridge.popup)
+
         # Windows shows one only through a tray icon
         if bridge.tray is not None and not notifications.supported():
             root.notify = bridge.tray.notify

@@ -97,6 +97,11 @@ class TrayIcon:
         self._activate = callback
         self._refresh()
 
+    # Once the icon has started, the backend is known then
+    def on_popup(self, callback: Callable[[int, int], None]) -> None:
+        if self.backend is not None:
+            self.backend.popup = callback
+
     def _run(self, backend: TrayBackend, generation: int) -> None:
         with self._lock:
             if self._stopping or generation != self._generation:

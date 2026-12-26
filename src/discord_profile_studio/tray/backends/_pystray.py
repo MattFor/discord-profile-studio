@@ -69,13 +69,16 @@ class PystrayBackend(TrayBackend, ABC):
         self._icon: Any = None
         self._stopped = False
 
+    def icon_type(self) -> Callable[..., Any]:
+        return pystray.Icon
+
     def run(self, menu: TrayMenu, icon_path: Path, tooltip: str) -> None:
         with self._lock:
             if self._stopped:
                 self._stopped = False
                 return
 
-            icon = pystray.Icon(
+            icon = self.icon_type()(
                 APP_NAME,
                 icon=_image(icon_path),
                 title=tooltip,

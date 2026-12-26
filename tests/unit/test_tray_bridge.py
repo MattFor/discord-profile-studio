@@ -149,6 +149,23 @@ def test_poll_runs_queued_actions_on_its_own_thread_in_order(root: Any):
     root.after.assert_called_once_with(POLL_MS, bridge.poll)
 
 
+def test_a_right_click_opens_the_menu_at_the_next_poll(root: Any, mocker: MockerFixture):
+    made = mocker.patch("tkinter.Menu").return_value
+    bridge = bridge_for(root)
+
+    bridge.popup(300, 20)
+    made.tk_popup.assert_not_called()
+    bridge.poll()
+
+    labels = [call.kwargs["label"] for call in made.add_command.call_args_list]
+    assert labels == ["Show", "Start/stop presence", "Quit"]
+    made.tk_popup.assert_called_once_with(300, 20)
+
+    made.add_command.call_args_list[0].kwargs["command"]()
+    bridge.poll()
+    root.reveal.assert_called_once_with()
+
+
 def test_poll_hands_second_launch_requests_to_the_window(root: Any):
     bridge_for(root, requests=[{"favourite": "Coding"}, {}]).poll()
 
