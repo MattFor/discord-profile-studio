@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from tkinter import TclError
-from typing import Any
+from typing import Any, override
 
 import httpx
 import pytest
@@ -331,6 +331,56 @@ class FakeDiscord:
 @pytest.fixture
 def discord(monkeypatch: pytest.MonkeyPatch) -> FakeDiscord:
     fake = FakeDiscord()
+    monkeypatch.setattr(httpx, "request", fake)
+    return fake
+
+
+# Keeps the widget configs like the Developer Portal does: made as a draft, shown once published
+class FakePortal(FakeDiscord):
+    def __init__(self) -> None:
+        super().__init__()
+        self.configs: list[dict[str, Any]] = []
+
+    @override
+    def __call__(
+        self, method: str, url: str, *, headers: dict[str, str], json: Any, **_: object
+    ) -> httpx.Response:
+        base, found, rest = url.partition(f"/applications/{WIDGET_APP}/widget-configs")
+
+        if base != API or not found or (method != "GET" and (method, url) not in self._writes()):
+            return super().__call__(method, url, headers=headers, json=json)
+
+        self.calls.append((method, url, headers, json))
+
+        if method == "GET":
+            return httpx.Response(200, json=self.configs)
+
+        if not rest:
+            entry = {"config_id": f"c{len(self.configs) + 1}", "status": "draft", **json}
+            self.configs.append(entry)
+            return httpx.Response(200, json=entry)
+
+        entry = next(entry for entry in self.configs if entry["config_id"] == rest.split("/")[1])
+        entry.update({"status": "published"} if rest.endswith("/publish") else json)
+        return httpx.Response(200, json=entry)
+
+    def _writes(self) -> set[tuple[str, str]]:
+        base = f"{API}/applications/{WIDGET_APP}/widget-configs"
+        known = [entry["config_id"] for entry in self.configs]
+        patches = {("PATCH", f"{base}/{key}") for key in known}
+        return patches | {("POST", f"{base}/{key}/publish") for key in known} | {("POST", base)}
+
+    def writes(self) -> list[str]:
+        return [
+            f"{method} {url.partition('widget-configs')[2]}".strip()
+            for method, url, *_ in self.calls
+            if "widget-configs" in url and method != "GET"
+        ]
+
+
+@pytest.fixture
+def portal(monkeypatch: pytest.MonkeyPatch) -> FakePortal:
+    fake = FakePortal()
     monkeypatch.setattr(httpx, "request", fake)
     return fake
 

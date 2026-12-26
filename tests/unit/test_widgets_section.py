@@ -17,18 +17,26 @@ from discord_profile_studio.auth.store import TokenStore
 from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.gui import tokens as tokens_module
 from discord_profile_studio.gui.editor.fields import LabelledEntry
-from discord_profile_studio.gui.editor.sections.widgets import NO_DATA, UNUSABLE, WidgetsSection
+from discord_profile_studio.gui.editor.sections.widgets import (
+    NO_DATA,
+    NO_ID,
+    UNUSABLE,
+    WidgetsSection,
+)
+from discord_profile_studio.gui.editor.widget_design import DesignForm
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.gui.tokens import TokenAccess
 from discord_profile_studio.models import Favourite, FieldType, Widget, WidgetField
 from discord_profile_studio.widgets.api import API, authorize_url, portal_url, token_account
 from discord_profile_studio.widgets.config import read_config
+from discord_profile_studio.widgets.design import design, statistics
 from tests.conftest import (
     WIDGET_APP,
     WIDGET_CONFIG,
     WIDGET_OWNER,
     WIDGET_TOKEN,
     FakeDiscord,
+    FakePortal,
     MemoryStore,
 )
 
@@ -302,7 +310,7 @@ def test_a_labelled_entry_shows_its_problem_under_the_entry(
     assert len(field.variable.get()) == 300
 
 
-def test_tab_goes_from_the_application_id_to_both_add_buttons(
+def test_tab_goes_from_the_application_id_through_the_ways_to_add(
     shown: tk.Tk,
     section: WidgetsSection,
 ):
@@ -311,7 +319,8 @@ def test_tab_goes_from_the_application_id_to_both_add_buttons(
     entry = section.application.entry
 
     assert entry.tk_focusNext() == section.add_button
-    assert section.add_button.tk_focusNext() == section.file_button
+    assert section.add_button.tk_focusNext() == section.design_button
+    assert section.design_button.tk_focusNext() == section.file_button
 
 
 def test_a_narrow_pane_shortens_the_id_and_keeps_every_button_whole(
@@ -1353,8 +1362,9 @@ def test_load_values_with_a_revoked_token_asks_for_a_new_one(
 
 
 def press(section: WidgetsSection, text: str) -> None:
-    row = section.cards[0].remove.master
-    buttons = [child for child in row.winfo_children() if isinstance(child, ttk.Button)]
+    rows = section.cards[0].frame.winfo_children()
+    children = [child for row in rows for child in row.winfo_children()]
+    buttons = [child for child in children if isinstance(child, ttk.Button)]
     next(button for button in buttons if button.cget("text") == text).invoke()
 
 
@@ -1365,7 +1375,7 @@ def test_the_pages_of_an_app_open_in_the_browser(
     section.read()
     browser = mocker.patch("webbrowser.open", return_value=True)
 
-    press(section, "Edit layout...")
+    press(section, "Open portal...")
     press(section, "Authorise app...")
 
     addresses = [call.args[0] for call in browser.call_args_list]
@@ -1380,7 +1390,7 @@ def test_a_page_that_no_browser_opens_is_shown_as_an_address(
     section.read()
     mocker.patch("webbrowser.open", return_value=False)
 
-    press(section, "Edit layout...")
+    press(section, "Open portal...")
 
     assert portal_url(WIDGET_APP) in section.status.get()
 
@@ -1536,3 +1546,226 @@ def test_every_dialog_is_held_open_by_the_guard(
 
     assert seen == [1]
     assert depth == 0
+
+
+def designer(section: WidgetsSection) -> DesignForm:
+    assert section.designer is not None
+    [form] = [child for child in section.designer.winfo_children() if isinstance(child, DesignForm)]
+    return form
+
+
+def made(section: WidgetsSection, *labels: str) -> None:
+    section.application.variable.set(WIDGET_APP)
+    section.design_new()
+    form = designer(section)
+    form.name.variable.set("Harbour")
+
+    for label, (entry, _) in zip(labels, form.stats, strict=False):
+        entry.variable.set(label)
+
+    form.use()
+
+
+@pytest.fixture
+def empty(section: WidgetsSection, state: AppState) -> WidgetsSection:
+    state.current.widgets = []
+    section.read()
+    return section
+
+
+def test_a_widget_designed_here_joins_the_favourite(
+    empty: WidgetsSection, state: AppState, portal: FakePortal
+):
+    made(empty, "Wins", "Games")
+
+    [widget] = state.current.widgets
+    assert (widget.application_id, widget.name) == (WIDGET_APP, "Harbour")
+    assert widget.surfaces == design([("Wins", FieldType.NUMBER), ("Games", FieldType.NUMBER)])
+    assert list(empty.cards[0].entries)[3:] == ["stat_wins", "stat_games"]
+    assert empty.designer is None
+    assert empty.opened is empty.cards[0]
+    assert portal.calls == []
+
+
+def test_a_new_design_starts_from_the_old_one_and_keeps_the_values(
+    empty: WidgetsSection, state: AppState
+):
+    made(empty, "Wins", "Games")
+    empty.cards[0].entries["stat_wins"].variable.set("12")
+    empty.cards[0].entries["stat_games"].variable.set("30")
+
+    press(empty, "Design...")
+    form = designer(empty)
+    assert form.name.variable.get() == "Harbour"
+    assert [entry.variable.get() for entry, _ in form.stats] == ["Wins", "Games", "", "", "", ""]
+    form.stats[1][0].variable.set("Losses")
+    form.use()
+
+    values = {field.name: field.value for field in state.current.widgets[0].fields}
+    assert values["stat_wins"] == "12"
+    assert "stat_games" not in values
+    assert "dropped 1 value(s)" in empty.status.get()
+
+
+def test_the_type_of_a_statistic_is_the_one_that_was_chosen(empty: WidgetsSection, state: AppState):
+    empty.application.variable.set(WIDGET_APP)
+    empty.design_new()
+    form = designer(empty)
+    form.name.variable.set("Harbour")
+    form.stats[0][0].variable.set("Played")
+    form.stats[0][1].variable.set("Duration")
+    form.use()
+
+    assert statistics(state.current.widgets[0].surfaces) == [("Played", FieldType.DURATION)]
+
+
+def test_a_design_needs_an_application_a_name_and_different_labels(
+    empty: WidgetsSection, state: AppState
+):
+    empty.design_new()
+    assert empty.designer is None
+    assert empty.status.get() == NO_ID
+
+    empty.application.variable.set(WIDGET_APP)
+    empty.design_new()
+    form = designer(empty)
+    form.use()
+    assert form.status.get() == "The widget needs a name"
+
+    form.name.variable.set("Harbour")
+    form.stats[0][0].variable.set("Wins")
+    form.stats[1][0].variable.set("wins")
+    form.use()
+    assert form.status.get() == "Two statistics are called 'wins'"
+    assert state.current.widgets == []
+
+
+def test_a_design_called_off_leaves_everything_as_it_was(section: WidgetsSection, state: AppState):
+    before = state.current.widgets
+
+    press(section, "Design...")
+    designer(section).cancelled()
+
+    assert section.designer is None
+    assert section.cards[0].frame.winfo_manager()
+    assert state.current.widgets == before
+    assert not state.dirty
+
+
+def test_another_favourite_closes_the_design_page(section: WidgetsSection):
+    press(section, "Design...")
+    section.read()
+
+    assert section.designer is None
+
+
+def test_a_design_goes_to_discord_and_is_published(
+    root: tk.Tk, empty: WidgetsSection, portal: FakePortal, mocker: MockerFixture
+):
+    ask = mocker.patch.object(messagebox, "askyesno", return_value=True)
+    made(empty, "Wins")
+
+    press(empty, "Send layout")
+    settle(root, empty)
+    settle(root, empty)
+
+    assert portal.writes() == ["POST"]
+    assert portal.configs[0]["display_name"] == "Harbour"
+    assert "Publish layout shows it to everybody" in empty.status.get()
+    assert not ask.called
+
+    press(empty, "Send layout")
+    settle(root, empty)
+    assert portal.writes() == ["POST"]
+    assert "already has this layout" in empty.status.get()
+
+    press(empty, "Publish layout")
+    settle(root, empty)
+    assert portal.writes() == ["POST", "POST /c1/publish"]
+    assert empty.status.get() == "Published the layout Harbour"
+
+
+@pytest.mark.parametrize("sure", [True, False])
+def test_a_layout_on_discord_is_replaced_only_after_a_yes(
+    root: tk.Tk, empty: WidgetsSection, portal: FakePortal, mocker: MockerFixture, *, sure: bool
+):
+    portal.configs = [{**WIDGET_CONFIG, "status": "published"}]
+    ask = mocker.patch.object(messagebox, "askyesno", return_value=sure)
+    made(empty, "Wins")
+
+    press(empty, "Send layout")
+    settle(root, empty)
+
+    assert "it is published" in ask.call_args.args[1]
+    assert ask.call_args.kwargs["default"] == "no"
+    assert portal.writes() == ([f"PATCH /{WIDGET_CONFIG['config_id']}"] if sure else [])
+
+
+def test_publishing_called_off_asks_discord_nothing(
+    empty: WidgetsSection, portal: FakePortal, mocker: MockerFixture
+):
+    mocker.patch.object(messagebox, "askyesno", return_value=False)
+    made(empty, "Wins")
+
+    press(empty, "Publish layout")
+
+    assert portal.calls == []
+
+
+def test_a_widget_without_a_layout_says_so_before_the_store_opens(
+    section: WidgetsSection, state: AppState, portal: FakePortal
+):
+    filled(state)
+    section.read()
+
+    press(section, "Send layout")
+
+    assert section.status.get().startswith("The widget has no layout")
+    assert portal.calls == []
+
+
+def test_a_refused_layout_shows_the_reason_and_frees_the_buttons(
+    root: tk.Tk, empty: WidgetsSection, discord: FakeDiscord
+):
+    discord.routes["GET", CONFIG_URL] = httpx.Response(200, json=[])
+    discord.routes["POST", CONFIG_URL] = httpx.Response(
+        403, json={"code": 50001, "message": "Missing Access"}
+    )
+    made(empty, "Wins")
+
+    press(empty, "Send layout")
+    settle(root, empty)
+
+    assert "Missing Access" in empty.status.get()
+    assert enabled(empty.cards[0].send)
+
+
+def test_the_design_page_fits_a_narrow_pane(shown: tk.Tk, empty: WidgetsSection):
+    shown.geometry("480x700")
+    empty.application.variable.set(WIDGET_APP)
+    empty.design_new()
+    shown.update()
+    form = designer(empty)
+
+    for entry, kind in form.stats:
+        assert entry.winfo_width() > kind.winfo_width()
+        assert right_edge(entry) <= kind.winfo_rootx()
+        assert right_edge(kind) <= right_edge(form)
+
+
+def test_the_tab_key_brings_the_end_of_the_design_page_into_sight(
+    shown: tk.Tk, empty: WidgetsSection
+):
+    shown.geometry("480x400")
+    empty.application.variable.set(WIDGET_APP)
+    empty.design_new()
+    shown.update()
+    finish, canvas = designer(empty).finish, empty.scroll.canvas
+    assert finish.winfo_rooty() > canvas.winfo_rooty() + canvas.winfo_height()
+
+    finish.event_generate("<FocusIn>")
+    shown.update()
+
+    assert (
+        finish.winfo_rooty() + finish.winfo_height() <= canvas.winfo_rooty() + canvas.winfo_height()
+    )

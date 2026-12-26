@@ -453,6 +453,26 @@ refreshes them and keeps the values that still fit. With `--config` the command 
 | `--offline`            | Take the fields from `--sample` instead of Discord. `dps widget push` checks them.       |
 | `-b`, `--backend NAME` | Token store for this run.                                                                |
 
+### dps widget design
+
+`dps widget design [--name NAME] [--stat LABEL:TYPE]... FAVOURITE APP_ID`
+
+Design a widget and add it to a favourite, without the Developer Portal. The top shows a title, a subtitle and a
+picture. Below come up to six statistics, or a progress bar without any. `TYPE` is `number`, `duration` or `text`; without
+it a statistic is a number. Values that still fit stay. Nothing is sent to Discord.
+
+```console
+$ dps widget design Coding 123456789012345678 --name "Night Harbour" --stat Wins --stat "Time played:duration"
+```
+
+### dps widget layout
+
+`dps widget layout [--publish] [--yes] [--backend NAME] FAVOURITE APP_ID`
+
+Send the layout of a widget to Discord, which keeps it as a draft. `--publish` also lets other people see it. The command
+asks before it replaces another layout; `--yes` replaces it without a question. It needs the bot token. Discord does not
+document these requests, so it can refuse or change them.
+
 ### dps widget set
 
 `dps widget set FAVOURITE APP_ID FIELD VALUE`

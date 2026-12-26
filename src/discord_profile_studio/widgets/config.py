@@ -80,6 +80,41 @@ def read_config(config: dict[str, object], application_id: str = "") -> WidgetCo
     )
 
 
+# The surfaces as Discord takes them, the reverse of read_config
+def to_surfaces(surfaces: dict[str, Surface]) -> dict[str, object]:
+    if not surfaces:
+        msg = "the widget has no layout, design one or add its config from a file"
+        raise WidgetError(msg)
+
+    found: dict[str, object] = {}
+
+    for key, surface in surfaces.items():
+        components: dict[str, dict[str, dict[str, object]]] = {}
+
+        for place, slot in surface.slots.items():
+            component, _, role = place.partition(".")
+            components.setdefault(component, {"fields": {}})["fields"][role] = _entry(slot)
+
+        found[key] = {"layout": surface.layout, "components": components}
+
+    return found
+
+
+def _entry(slot: Slot) -> dict[str, object]:
+    # read_config puts the address of the image in place of its key, which cannot be undone
+    if slot.source is Source.ASSET and "://" in slot.value:
+        msg = "the layout shows images stored in the Developer Portal, change it there"
+        raise WidgetError(msg)
+
+    entry: dict[str, object] = {
+        "value_type": slot.source.value,
+        "presentation_type": slot.kind.name.lower(),
+        "value": slot.value,
+    }
+
+    return entry if slot.fallback is None else {**entry, "fallback": _entry(slot.fallback)}
+
+
 # What the Developer Portal copies or generates: a widget config, or sample data for one.
 # The file can come from anybody, so whatever is wrong with it ends in a message
 def read_file(path: Path) -> tuple[WidgetConfig | None, list[WidgetField]]:
