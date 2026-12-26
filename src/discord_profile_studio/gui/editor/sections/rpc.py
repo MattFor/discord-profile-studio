@@ -458,9 +458,11 @@ class RpcSection(EditorSection):
         for path in CUSTOM_TIMES:
             self.fields[path].entry.state(["!disabled" if custom else "disabled"])
 
+        # Nobody has started this presence yet, and a favourite can be for its widgets alone
+        blank = self._presence == Presence()
         found = {
             GROUP_FIELDS.get(path, path): problem
-            for path, problem in validate_presence(self._presence).items()
+            for path, problem in ({} if blank else validate_presence(self._presence)).items()
         }
         found.update(self._broken)
 

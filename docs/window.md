@@ -131,7 +131,9 @@ changes shows a `*` before its name in the title (a dot in the close button on m
 
 ## The Presence tab
 
-The tab edits the presence of the favourite. The preview shows it as a presence card with the large and small images.
+The tab edits the presence of the favourite. The preview shows it as Discord draws it on a profile. A game has its name as
+the title. For the other types, the name goes into the first line and the details are the title. A presence without a name
+shows the name of the application, and one without images shows its icon.
 The rail has six pages and shows a summary of each one. Each field is checked while the text changes. A problem shows
 under the field, and the rail counts the fields to fix on each page. Save keeps the saved value of a field that does not
 parse. If the rest of its party or time does not fit that saved value, the rest keeps its saved values too. The message
@@ -175,7 +177,8 @@ The preview shows the images when it can load them. It caches them in the backgr
 
 The Custom start and Custom end fields are active only in the Custom mode. They use local time, written as
 `YYYY-MM-DD HH:MM:SS`. The end must be later than the start. A custom start in the future with no end counts down to
-that time. The preview shows the time as elapsed time, time left, or a progress bar for listening and watching.
+that time. The preview shows the time since the start, the time left with an hourglass, or a progress bar for listening
+and watching.
 
 ## The Widgets tab
 

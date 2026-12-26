@@ -12,7 +12,14 @@ from PIL import Image
 
 from discord_profile_studio.gui.preview import images as images_module
 from discord_profile_studio.gui.preview.images import ImageStore
-from discord_profile_studio.rpc.assets import API, CDN, forget_assets
+from discord_profile_studio.rpc.assets import (
+    API,
+    CDN,
+    ICON_CDN,
+    TIMEOUT,
+    application,
+    forget_assets,
+)
 from tests.conftest import FakeWeb
 
 pytestmark = pytest.mark.gui
@@ -66,6 +73,38 @@ def collected() -> Iterator[None]:
     yield
     gc.enable()
     gc.collect()
+
+
+@pytest.mark.parametrize(
+    ("status", "answer", "expected"),
+    [
+        (200, {"name": "App", "icon": "abc"}, ("App", f"{ICON_CDN}/{CLIENT}/abc.png")),
+        (200, {"name": "App", "icon": None}, ("App", "")),
+        (200, ["odd"], ("", "")),
+        (404, {"message": "Unknown Application"}, None),
+    ],
+)
+def test_an_application_is_looked_up_without_a_token(
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    answer: object,
+    expected: tuple[str, str] | None,
+):
+    sent: list[tuple[str, dict[str, object]]] = []
+
+    def request(method: str, url: str, **options: object) -> httpx.Response:
+        sent.append((url, options))
+        return httpx.Response(status, json=answer, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(httpx, "request", request)
+
+    if expected is None:
+        with pytest.raises(httpx.HTTPStatusError):
+            application(CLIENT)
+    else:
+        assert application(CLIENT) == expected
+
+    assert sent == [(f"{API}/applications/{CLIENT}/rpc", {"timeout": TIMEOUT})]
 
 
 @pytest.fixture(autouse=True)

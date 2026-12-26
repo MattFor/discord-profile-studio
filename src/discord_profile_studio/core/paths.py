@@ -1,6 +1,7 @@
 import os
 import sys
 import tempfile
+import warnings
 from pathlib import Path
 
 from platformdirs import (
@@ -29,7 +30,10 @@ def cache_dir() -> Path:
 
 
 def runtime_dir() -> Path:
-    return user_runtime_path(APP_NAME, appauthor=False)
+    # platformdirs warns where XDG_RUNTIME_DIR is not set, its answer is right all the same
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return user_runtime_path(APP_NAME, appauthor=False)
 
 
 def settings_file() -> Path:

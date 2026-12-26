@@ -2,11 +2,21 @@ import tkinter as tk
 from tkinter import font as tkfont
 from typing import Any
 
+from discord_profile_studio.gui.preview.applications import ApplicationStore
 from discord_profile_studio.gui.preview.images import ImageStore
-from discord_profile_studio.gui.preview.renderer import CARD, TEXT, TILE, Ink, Point, Renderer
+from discord_profile_studio.gui.preview.renderer import (
+    CARD,
+    GREEN,
+    TEXT,
+    TILE,
+    Ink,
+    Point,
+    Renderer,
+)
 from discord_profile_studio.gui.preview.widget_card import (
     CAPTION,
     FAILED,
+    HOST_INK,
     LABEL_GAP,
     LABEL_INK,
     LOADING,
@@ -29,11 +39,17 @@ HEADERS = {
     ActivityType.WATCHING: "Watching",
     ActivityType.COMPETING: "Competing in",
 }
+# The icon before the time since the start, a controller for the others
+CLOCKS = {ActivityType.LISTENING: "music", ActivityType.WATCHING: "screen"}
 # The activity types Discord draws a progress bar for
 TRACKS = (ActivityType.LISTENING, ActivityType.WATCHING)
-# Discord shows the application's own name there, which is not known here
+# Until the application's own name is known
 PLACEHOLDER = "Application name"
 PLACEHOLDER_INK = Ink(LABEL_INK.fill, TITLE_INK.font)
+TIME_INK = Ink(GREEN, CAPTION)
+ICON = 12
+ICON_GAP = 4
+TIME_GAP = 8
 
 LARGE = 64
 SMALL = 24
@@ -55,10 +71,18 @@ def duration(seconds: int) -> str:
     return f"{hours}:{minute:02}:{second:02}" if hours else f"{minute:02}:{second:02}"
 
 
+# Discord writes a time that runs as 2:02, and the ends of a bar as 02:02
+def running(seconds: int) -> str:
+    return duration(seconds).removeprefix("0")
+
+
 class PresenceCard:
-    def __init__(self, canvas: tk.Canvas, images: ImageStore) -> None:
+    def __init__(
+        self, canvas: tk.Canvas, images: ImageStore, applications: ApplicationStore
+    ) -> None:
         self.canvas: tk.Canvas = canvas
         self.images: ImageStore = images
+        self.applications: ApplicationStore = applications
         self.tag: str = "presence-card"
         self.renderer: Renderer = Renderer(canvas, self.tag)
 
@@ -69,15 +93,32 @@ class PresenceCard:
         background = paint.card((x, y, x + WIDTH, y), RADIUS)
         left = x + PADDING
         width = WIDTH - 2 * PADDING
-        header = HEADERS[presence.activity_type]
-        top = paint.text((left, y + PADDING), header, LABEL_INK, width) + ROW_GAP
-        beside, bottom = left, top
+        application = self.applications.get(presence.client_id)
+        name = presence.name.strip() or application.name
+        kind = presence.activity_type
+        header = HEADERS[kind]
 
-        if self._images(activity.get("assets", {}), presence.client_id, (left, top)):
+        # A game has its name as the title. Anything else has it up here, over its details
+        if kind is not ActivityType.PLAYING and activity.get("details", "").strip():
+            header = f"{header} {name or PLACEHOLDER}"
+
+        top = paint.text((left, y + PADDING), header, HOST_INK, width) + ROW_GAP
+        beside, bottom = left, top
+        assets = {"large_image": application.icon} | activity.get("assets", {})
+
+        if self._images(assets, presence.client_id, (left, top)):
             beside += LARGE + TILE_GAP
             bottom += LARGE
 
-        bottom = max(bottom, self._lines(activity, (beside, top), left + width - beside, now))
+        before = self.canvas.find_withtag(paint.tag)
+        lines = self._lines(activity, name, (beside, top), left + width - beside, now)
+
+        # Lines shorter than the image stand at its middle
+        if lines < bottom:
+            for item in set(self.canvas.find_withtag(paint.tag)).difference(before):
+                self.canvas.move(item, 0, (bottom - lines) // 2)
+
+        bottom = max(bottom, lines)
         gap = ROW_GAP
 
         for button in activity.get("buttons", [])[:MAX_BUTTONS]:
@@ -92,39 +133,92 @@ class PresenceCard:
     def clear(self) -> None:
         self.renderer.clear()
 
-    def _lines(self, activity: dict[str, Any], at: Point, width: int, now: int) -> int:
+    def _lines(self, activity: dict[str, Any], name: str, at: Point, width: int, now: int) -> int:
         paint = self.renderer
         left, top = at
-        name = activity.get("name", "").strip()
-        ink = TITLE_INK if name else PLACEHOLDER_INK
-        top = paint.text(at, name or PLACEHOLDER, ink, width)
-        state = activity.get("state", "")
+        kind = activity["type"]
+        music = kind == ActivityType.LISTENING
+        details, state = (activity.get(key, "").strip() for key in ("details", "state"))
+        title = name
 
-        if "party" in activity:
-            size, maximum = activity["party"]["size"]
-            party = f" ({size} of {maximum})"
-            # Only the state is cut, the party after it stays readable
-            room = width - tkfont.nametofont(VALUE_INK.font, root=self.canvas).measure(party)
-            state = paint.fit(state, VALUE_INK.font, room, 1)[0] + party
+        if kind != ActivityType.PLAYING:
+            title, details = details or name, ""
 
-        for line in (activity.get("details", ""), state):
-            if line.strip():
-                top = paint.text((left, top + LABEL_GAP), line, VALUE_INK, width)
-
+        ink = TITLE_INK if title else PLACEHOLDER_INK
+        top = paint.text(at, title or PLACEHOLDER, ink, width)
         times = activity.get("timestamps", {})
         start, end = times.get("start"), times.get("end")
+        track = clock = None
+
+        if start is not None and end is not None and kind in TRACKS:
+            track = (now - start, end - start)
+        elif end is not None:
+            clock = ("hourglass", running(end - now))
+        elif start is not None:
+            clock = (CLOCKS.get(kind, "application"), running(now - start))
+
+        if details:
+            top = paint.text((left, top + LABEL_GAP), details, VALUE_INK, width)
+
+        # Discord shows no party for music, and the text of the large image for nothing else
+        if "party" in activity and not music:
+            size = activity["party"]["size"]
+            top = self._party(size, state, clock, (left, top + LABEL_GAP), width)
+            clock = None
+        elif state:
+            top = paint.text((left, top + LABEL_GAP), state, VALUE_INK, width)
+
+        if music and (album := activity.get("assets", {}).get("large_text", "")):
+            top = paint.text((left, top + LABEL_GAP), album, VALUE_INK, width)
+
         at = (left, top + LABEL_GAP)
 
-        if start is not None and end is not None and activity["type"] in TRACKS:
-            return self._track(at, width, now - start, end - start)
+        if track is not None:
+            return self._track(at, width, *track)
 
-        if end is not None:
-            return paint.text(at, f"{duration(end - now)} left", STATE_INK, width)
+        return top if clock is None else self._clock(clock, at, width)
 
-        if start is not None:
-            return paint.text(at, f"{duration(now - start)} elapsed", STATE_INK, width)
+    # The state with the size of the party, and the time behind it
+    def _party(
+        self,
+        size: list[int],
+        state: str,
+        clock: tuple[str, str] | None,
+        at: Point,
+        width: int,
+    ) -> int:
+        paint = self.renderer
+        left, top = at
+        party = f"{size[0]} of {size[1]}"
+        party = f" ({party})" if state else party
+        behind = 0
 
-        return top
+        if clock is not None:
+            behind = TIME_GAP + ICON + ICON_GAP + paint.measure(clock[1], TIME_INK.font)
+
+        # Only the state is cut, the party and the time after it stay readable
+        room = width - ICON - ICON_GAP - paint.measure(party, VALUE_INK.font) - behind
+        shown = paint.fit(state, VALUE_INK.font, room, 1)[0] + party
+        middle = (paint.linespace(VALUE_INK.font) - ICON) // 2
+        paint.icon((left, top + middle), "party", ICON, TEXT)
+        left += ICON + ICON_GAP
+        bottom = paint.text((left, top), shown, VALUE_INK, width)
+
+        if clock is not None:
+            left += paint.measure(shown, VALUE_INK.font) + TIME_GAP
+            down = (bottom - top - paint.linespace(TIME_INK.font)) // 2
+            self._clock(clock, (left, top + down), width)
+
+        return bottom
+
+    def _clock(self, clock: tuple[str, str], at: Point, width: int) -> int:
+        paint = self.renderer
+        left, top = at
+        icon, time = clock
+        middle = (paint.linespace(TIME_INK.font) - ICON) // 2
+        paint.icon((left, top + middle), icon, ICON, GREEN)
+
+        return paint.text((left + ICON + ICON_GAP, top), time, TIME_INK, width)
 
     # The time played, a bar and the full length on one line
     def _track(self, at: Point, width: int, played: int, length: int) -> int:
@@ -138,8 +232,8 @@ class PresenceCard:
         before, after = (
             paint.fit(duration(value), CAPTION, width // 3, 1)[0] for value in (played, length)
         )
-        bottom = paint.text(at, before, STATE_INK, width)
-        paint.text((right - measure(after), top), after, STATE_INK, width)
+        bottom = paint.text(at, before, HOST_INK, width)
+        paint.text((right - measure(after), top), after, HOST_INK, width)
 
         start = left + measure(before) + BAR_GAP
         end = right - measure(after) - BAR_GAP

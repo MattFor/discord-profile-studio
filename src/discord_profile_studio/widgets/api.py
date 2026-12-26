@@ -12,6 +12,7 @@ from discord_profile_studio.auth.token import Token
 from discord_profile_studio.core import activity
 from discord_profile_studio.core.exceptions import WidgetError
 from discord_profile_studio.models.widget import Widget, WidgetField
+from discord_profile_studio.rpc.assets import ICON_CDN
 from discord_profile_studio.widgets.config import (
     WidgetConfig,
     choose,
@@ -21,7 +22,6 @@ from discord_profile_studio.widgets.config import (
 from discord_profile_studio.widgets.spec import Spec, fit, from_payload, problems, to_payload
 
 API = "https://discord.com/api/v10"
-ICON_CDN = "https://cdn.discordapp.com/app-icons"
 AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
 PORTAL_URL = "https://discord.com/developers/applications"
 USER_AGENT = f"DiscordBot (https://github.com/MattFor/discord-profile-studio, {__version__})"

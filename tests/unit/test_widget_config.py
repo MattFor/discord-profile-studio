@@ -100,9 +100,17 @@ def test_a_fallback_is_kept_with_its_field(fallback: object, expected: Slot | No
     assert config.fields["rank"].optional is (expected is not None)
 
 
-def test_an_asset_becomes_the_url_that_discord_resolved():
+@pytest.mark.parametrize(
+    "entry",
+    [
+        # What Discord sends, and what its documentation says
+        {"asset_id": "77", "key": "badge", "asset_type": "image", "visibility": "public"},
+        {"id": "77", "name": "badge", "type": 1},
+    ],
+)
+def test_an_asset_becomes_the_url_that_discord_resolved(entry: dict[str, object]):
     asset = {"value_type": "application_asset", "value": "badge", "presentation_type": "image"}
-    resolved: list[object] = [{"id": "77", "name": "badge", "type": 1}, {"name": "no id"}, "junk"]
+    resolved: list[object] = [entry, {"name": "no id"}, "junk"]
     url = f"https://cdn.discordapp.com/app-assets/{APP}/77.png"
 
     assert slot_of(asset, resolved_assets=resolved) == Slot(Source.ASSET, FieldType.IMAGE, url)

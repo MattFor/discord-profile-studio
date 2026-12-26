@@ -2,9 +2,8 @@ import tkinter as tk
 from itertools import count
 from urllib.parse import urlsplit
 
-from discord_profile_studio.gui.preview.images import ImageStore
+from discord_profile_studio.gui.preview.images import FADE, FADED, ImageStore, Size
 from discord_profile_studio.gui.preview.renderer import (
-    ACCENT,
     ERROR,
     MUTED,
     TEXT,
@@ -56,6 +55,8 @@ ICON = 14
 ICON_GAP = 4
 PICTURE = 84
 SMALL_PICTURE = 40
+# The large picture fills the right end of the top, in the proportions of a profile
+HERO = (140, 130)
 COLUMNS = 3
 BAR_HEIGHT = 6
 
@@ -135,13 +136,17 @@ class WidgetCard:
         left, top = x + PADDING, y + PADDING
         width = WIDTH - 2 * PADDING
         bottom = top
+        subtitles = _components(part, "subtitle")
 
         # The contained layout has a picture in a box on top of the large one
-        picture = part.slots.get("contained_image.image") or part.slots.get("hero_image.image")
-
-        if picture is not None:
+        if (picture := part.slots.get("contained_image.image")) is not None:
             width -= PICTURE + TILE_GAP
             bottom = self._picture(picture, (left + width + TILE_GAP, top), PICTURE)
+        elif (picture := part.slots.get("hero_image.image")) is not None:
+            width -= HERO[0] - FADE
+            # Inside the edge that marks a selected card
+            self._picture(picture, (x + WIDTH - HERO[0] - 1, y + 1), HERO)
+            bottom = y + HERO[1] - PADDING
 
         indent = 0
 
@@ -151,13 +156,17 @@ class WidgetCard:
 
         name = widget.name or f"Widget ({widget.application_id})"
         top = paint.text((left + indent, top), name, HOST_INK, width - indent)
-        top = max(top, y + PADDING + (APP_ICON if widget.icon else 0)) + ROW_GAP
+        top = max(top, y + PADDING + (APP_ICON if widget.icon else 0))
+        title = "title.text" in part.slots
+        text = title * paint.linespace(HEADING) + len(subtitles) * paint.linespace(CAPTION)
+        # In the middle of what a picture leaves free under the name
+        top += max(ROW_GAP, (bottom + PADDING - top - text - len(subtitles) * LABEL_GAP) // 2)
 
-        if "title.text" in part.slots:
+        if title:
             top = self._text(part, "title", (left, top), TITLE_INK, width) + LABEL_GAP
 
-        for component in _components(part, "subtitle"):
-            top = self._text(part, component, (left, top), LABEL_INK, width) + LABEL_GAP
+        for component in subtitles:
+            top = self._text(part, component, (left, top), HOST_INK, width) + LABEL_GAP
 
         return max(top, bottom) + PADDING
 
@@ -187,43 +196,52 @@ class WidgetCard:
 
         return top - ROW_GAP + PADDING
 
-    # A goal with its picture, and the bar of how much of it is done
+    # The picture of a goal; beside it the bar, the name with the numbers, and the description
     def _progress(self, part: Surface, left: int, top: int) -> int:
         paint = self.renderer
         width = WIDTH - 2 * PADDING
-        picture = part.slots.get("objective.image")
-        indent, bottom = 0, top
+        slots = part.slots
+        bottom = top
 
-        if picture is not None:
+        if (picture := slots.get("objective.image")) is not None:
             bottom = self._picture(picture, (left, top), SMALL_PICTURE)
-            indent = SMALL_PICTURE + TILE_GAP
+            left += SMALL_PICTURE + TILE_GAP
+            width -= SMALL_PICTURE + TILE_GAP
 
-        for role, ink in (("name", VALUE_INK), ("description", LABEL_INK)):
-            slot = part.slots.get(f"objective.{role}")
+        current, goal = (slots.get(f"progress.{role}") for role in ("current", "max"))
+        room = width
 
-            if slot is not None:
-                place = (left + indent, top)
-                top = self._written(self._content(slot), place, ink, width - indent)
+        if current is not None:
+            paint.box((left, top, left + width, top + BAR_HEIGHT), TILE, BAR_HEIGHT // 2)
+            done = round(width * self._share(current, goal))
 
-        top = max(top, bottom) + ROW_GAP
-        current, goal = (part.slots.get(f"progress.{role}") for role in ("current", "max"))
+            # A bar narrower than its round ends would be drawn as a blot
+            if done >= BAR_HEIGHT:
+                paint.box((left, top, left + done, top + BAR_HEIGHT), TEXT, BAR_HEIGHT // 2)
 
-        if current is None:
-            return top
+            top += BAR_HEIGHT + 2 * LABEL_GAP
+            found = [
+                content(slot, self.fields, exact=True)
+                for slot in (current, goal)
+                if slot is not None
+            ]
 
-        paint.box((left, top, left + width, top + BAR_HEIGHT), TILE, BAR_HEIGHT // 2)
-        done = round(width * self._share(current, goal))
+            if issue := next((value.issue for value in found if value.issue), ""):
+                top = paint.text((left, top), issue, NOTE_INK, width, NOTE_LINES)
+            else:
+                amount = "/".join(value.text for value in found)
+                long = paint.measure(amount, VALUE_INK.font)
+                room = max(0, width - long - TILE_GAP)
+                below = paint.text((left + max(0, width - long), top), amount, VALUE_INK, width)
+                bottom = max(bottom, below)
 
-        # A bar narrower than its round ends would be drawn as a blot
-        if done >= BAR_HEIGHT:
-            paint.box((left, top, left + done, top + BAR_HEIGHT), ACCENT, BAR_HEIGHT // 2)
+        if (slot := slots.get("objective.name")) is not None:
+            top = self._written(self._content(slot), (left, top), VALUE_INK, room)
 
-        top += BAR_HEIGHT + LABEL_GAP
-        shown = [self._content(slot) for slot in (current, goal) if slot is not None]
-        issue = next((part.issue for part in shown if part.issue), "")
-        caption = Content(text=" / ".join(part.text for part in shown), issue=issue)
+        if (slot := slots.get("objective.description")) is not None:
+            top = self._written(self._content(slot), (left, top), HOST_INK, width)
 
-        return self._written(caption, (left, top), LABEL_INK, width) + ROW_GAP
+        return max(top, bottom) + ROW_GAP
 
     def _share(self, current: Slot, goal: Slot | None) -> float:
         done, whole = (
@@ -293,28 +311,30 @@ class WidgetCard:
             self.renderer.image(at, image)
 
     # Returns the bottom; a tile holds the place of a picture that is loading, broken or missing
-    def _picture(self, slot: Slot, at: Point, size: int) -> int:
+    def _picture(self, slot: Slot, at: Point, size: Size) -> int:
         paint = self.renderer
         found = self._content(slot)
         left, top = at
-        area: Box = (left, top, left + size, top + size)
+        wide, high = (size, size) if isinstance(size, int) else size
+        radius = FADED if size == HERO else RADIUS
+        area: Box = (left, top, left + wide, top + high)
 
         if found.image:
-            image = self.images.rounded(found.image, size, RADIUS, self.application_id)
+            image = self.images.rounded(found.image, size, radius, self.application_id)
 
             if image is not None:
                 paint.image(at, image)
-                return top + size
+                return top + high
 
         paint.box(area, TILE, RADIUS)
-        failed = self.images.has_failed(found.image, size, RADIUS, self.application_id)
+        failed = self.images.has_failed(found.image, size, radius, self.application_id)
         note = found.issue or (FAILED if failed else "")
 
-        # Only the large tile has room for words, the editor marks the field in any case
-        if note and size == PICTURE:
-            paint.text((left + 6, top + 6), note, NOTE_INK, size - 12, TEXT_LINES)
+        # Only a large tile has room for words, the editor marks the field in any case
+        if note and size != SMALL_PICTURE:
+            paint.text((left + 6, top + 6), note, NOTE_INK, wide - 12, TEXT_LINES)
 
-        return top + size
+        return top + high
 
     # A value as Discord would show it, then the editor's words for what is wrong with it
     def _value(self, field: WidgetField, left: int, top: int, width: int) -> int:

@@ -8,6 +8,7 @@ from PIL import Image, ImageTk
 from discord_profile_studio.core.paths import cache_dir
 from discord_profile_studio.gui import shapes, theme
 from discord_profile_studio.gui.components.scrollable import Glide
+from discord_profile_studio.gui.preview.applications import ApplicationStore
 from discord_profile_studio.gui.preview.images import ImageStore
 from discord_profile_studio.gui.preview.presence_card import PresenceCard
 from discord_profile_studio.gui.preview.renderer import MUTED, Ink, Renderer
@@ -33,6 +34,7 @@ class PreviewPanel(ttk.Frame):
     scrollbar: ttk.Scrollbar
     grid_image: ImageTk.PhotoImage
     images: ImageStore
+    applications: ApplicationStore
     presence: PresenceCard
     empty: Renderer
 
@@ -67,10 +69,13 @@ class PreviewPanel(ttk.Frame):
         self.grid_image = ImageTk.PhotoImage("RGB", (1, 1), master=self)
         self.canvas.create_image(0, 0, image=self.grid_image, anchor="nw", tags=GRID)
         self.empty = Renderer(self.canvas, "widgets-empty")
-        self.images = ImageStore(
-            cache_dir(), self, lambda: self.refresh(self.state_store.previewed)
-        )
-        self.presence = PresenceCard(self.canvas, self.images)
+
+        def redraw() -> None:
+            self.refresh(self.state_store.previewed)
+
+        self.images = ImageStore(cache_dir(), self, redraw)
+        self.applications = ApplicationStore(self, redraw)
+        self.presence = PresenceCard(self.canvas, self.images, self.applications)
 
         # Bound on the canvas, not on all, so the editor's scrolled list never unbinds it
         self.canvas.bind("<MouseWheel>", self._wheel)
@@ -201,6 +206,7 @@ class PreviewPanel(ttk.Frame):
 
     def retry_names(self) -> None:
         self.images.retry_names()
+        self.applications.retry()
         self.refresh(self.state_store.previewed)
 
     # Hidden by colour like the editor's, so the cards never move when the preview starts to fit
@@ -232,3 +238,4 @@ class PreviewPanel(ttk.Frame):
     def _closed(self, unsubscribe: Callable[[], None]) -> None:
         unsubscribe()
         self.images.close()
+        self.applications.close()

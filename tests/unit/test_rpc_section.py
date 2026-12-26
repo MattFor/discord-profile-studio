@@ -528,6 +528,15 @@ def test_the_second_row_can_be_filled_first_and_an_emptied_row_leaves_no_button(
     assert section.to_model().buttons == []
 
 
+def test_a_new_presence_has_no_marks_until_something_is_typed(section: RpcSection):
+    section.from_model(Presence())
+    assert not marks(section)
+    assert to_fix(section) == {}
+
+    put(section, "details", "Writing tests")
+    assert problem(section, "client_id") == "Enter the client ID of an application"
+
+
 def test_another_favourite_shows_nothing_of_the_previous_one(
     root: tk.Tk, section: RpcSection, state: AppState
 ):

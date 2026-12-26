@@ -493,4 +493,5 @@ class FavouritesPanel(ttk.Frame):
         self.hint.pack(fill="x", padx=PADDING, pady=PADDING)
 
     def _wrap_hint(self, width: int) -> None:
-        self.hint.configure(wraplength=max(width - 2 * PADDING - 2, 80))
+        # The label keeps 4 pixels around its text
+        self.hint.configure(wraplength=max(width - 2 * PADDING - 4, 80))
