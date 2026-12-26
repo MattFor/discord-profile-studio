@@ -45,6 +45,7 @@ def test_linux_entry_opens_the_window_and_names_its_icon(tmp_path: Path):
 
 
 # The fixture skips the test where there is no display
+@pytest.mark.gui
 @pytest.mark.usefixtures("root")
 def test_linux_entry_names_the_class_of_the_window(tmp_path: Path):
     window = tk.Tk(className=launcher.WINDOW_CLASS)
