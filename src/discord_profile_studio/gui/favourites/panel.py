@@ -233,6 +233,7 @@ class FavouritesPanel(ttk.Frame):
         self.cancel_rename()
         self.scroll.reveal(item)
         entry = ttk.Entry(item, style="Rename.TEntry")
+        bind_select_all(entry)
         entry.insert(0, item.favourite.name if text is None else text)
         entry.select_range(0, "end")
         entry.icursor("end")

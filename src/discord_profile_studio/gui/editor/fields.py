@@ -3,6 +3,8 @@ from collections.abc import Sequence
 from tkinter import font as tkfont, ttk
 from typing import TypedDict, Unpack
 
+from discord_profile_studio.gui.components.entry import bind_select_all
+
 LABEL_WIDTH = 20
 # Pixels a note under the entry may never wrap narrower than
 NOTE_MIN_WRAP = 120
@@ -65,6 +67,7 @@ class LabelledField(ttk.Frame):
             self.caption.grid(row=0, column=0, sticky="w")
 
         self.entry = self._control()
+        bind_select_all(self.entry)
         self.entry.grid(row=int(self.stacked), column=column, sticky="ew")
         # width=1: a wrapping label must not ask for width, or wrapping and layout chase each other
         self.note = ttk.Label(

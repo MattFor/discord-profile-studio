@@ -34,6 +34,21 @@ def test_a_combo_lists_its_values_and_shows_the_one_set(root: tk.Tk):
     assert field.combo.current() == 1
 
 
+@pytest.mark.skipif("sys.platform == 'darwin'", reason="Command-A already selects all")
+def test_control_a_selects_the_whole_value(root: tk.Tk):
+    root.deiconify()
+    field = LabelledEntry(root, "Details", limit=None)
+    field.build()
+    field.pack()
+    field.variable.set("Writing docs")
+    field.entry.focus_force()
+    root.update()
+
+    field.entry.event_generate("<Control-a>")
+
+    assert field.entry.selection_get() == "Writing docs"
+
+
 def test_choosing_from_a_combo_sets_its_variable(root: tk.Tk):
     field = combo(root)
 
