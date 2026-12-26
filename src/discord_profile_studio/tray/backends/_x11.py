@@ -1,6 +1,8 @@
 # pystray draws its X11 window without transparency, which leaves black corners and stray colours
 # around the icon, and it never asks for the clicks on it
+import time
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from PIL import Image
@@ -20,12 +22,24 @@ def pixels(image: Image.Image, size: tuple[int, int]) -> bytes:
     return scaled.convert("RGBa").tobytes("raw", "BGRa")
 
 
+# Xlib returns at once when another thread is still sending, and can leave the request behind. An
+# icon whose window was not closed that way never ends. Its sync can wait forever in that case
+def flush(connection: Any) -> None:
+    connection.flush()
+
+    while connection.request_queue:
+        time.sleep(0.001)
+        connection.flush()
+
+
 class X11Icon(Icon):
     _alpha: bool = False
 
     def __init__(self, *args: Any, popup: Callable[[int, int], None], **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._popup: Callable[[int, int], None] = popup
+        self._display.flush = partial(flush, self._display.display)
+
         # Not at the press: X keeps the pointer for this window until the button is up
         self._message_handlers[X.ButtonRelease] = self._on_button_release
 
