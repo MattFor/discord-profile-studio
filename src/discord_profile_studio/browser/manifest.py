@@ -1,8 +1,8 @@
 import json
-import sysconfig
 from pathlib import Path
 
 from discord_profile_studio.core.exceptions import ConfigError
+from discord_profile_studio.system.launcher import installed_script
 from discord_profile_studio.system.native_messaging import backend
 
 # The same names stand in extension/manifest.json and extension/background.js
@@ -11,18 +11,14 @@ EXTENSION_ID = "discord-profile-studio@mattfor.com"
 SCRIPT = "dps-browser-host"
 
 
-# Only where pip puts it: a search of PATH takes one from the current folder on Windows
 def host_script() -> str:
-    name = SCRIPT + (sysconfig.get_config_var("EXE") or "")
+    path = installed_script(SCRIPT)
 
-    for scheme in (sysconfig.get_default_scheme(), sysconfig.get_preferred_scheme("user")):
-        path = Path(sysconfig.get_path("scripts", scheme)) / name
+    if path is None:
+        msg = f"cannot find {SCRIPT} next to Python, install Discord Profile Studio again"
+        raise ConfigError(msg)
 
-        if path.is_file():
-            return str(path.absolute())
-
-    msg = f"cannot find {name} next to Python, install Discord Profile Studio again"
-    raise ConfigError(msg)
+    return str(path)
 
 
 def install() -> Path:

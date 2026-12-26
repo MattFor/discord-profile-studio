@@ -17,6 +17,7 @@ from discord_profile_studio.gui.tray_bridge import TrayBridge
 from discord_profile_studio.rpc.background import BackgroundPresence
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.system import notifications
+from discord_profile_studio.system.launcher import APP_ID
 from discord_profile_studio.system.single_instance import SingleInstance
 from discord_profile_studio.tray.icon import TrayIcon
 from discord_profile_studio.tray.menu import TrayMenu
@@ -144,6 +145,10 @@ def _run(
     minimized: bool,
     tray: bool,
 ) -> None:
+    if sys.platform == "win32":
+        # The taskbar and the notifications then show the studio, not Python
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+
     root = _window(state)
     bridge = TrayBridge(root, guard.take_all, close_to_tray=lambda: _settings().close_to_tray)
 

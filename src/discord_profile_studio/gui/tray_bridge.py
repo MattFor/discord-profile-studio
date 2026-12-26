@@ -105,6 +105,9 @@ class TrayBridge:
             if self.root.state() == "withdrawn":
                 self.restore()
 
+        if self.tray is not None:
+            self.tray.set_state(connected=self.root.presence_connected)
+
         for request in self.requests():
             self.root.handle_request(request.get("favourite"))
 

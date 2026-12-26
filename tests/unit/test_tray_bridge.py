@@ -92,6 +92,15 @@ def test_closing_with_a_dead_tray_asks_to_quit(root: Any, tray: Any):
     root.request_quit.assert_called_once_with()
 
 
+@pytest.mark.parametrize("connected", [True, False])
+def test_poll_gives_the_tray_the_state_of_the_connection(root: Any, tray: Any, *, connected: bool):
+    root.presence_connected = connected
+
+    bridge_for(root, tray).poll()
+
+    tray.set_state.assert_called_once_with(connected=connected)
+
+
 def test_toggle_starts_the_presence_when_none_is_running(root: Any):
     bridge_for(root).toggle_presence()
 

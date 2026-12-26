@@ -8,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+from discord_profile_studio.assets import ICON, ICON_MACOS, ICON_SMALL
 from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import ConfigError, StudioError
 from discord_profile_studio.core.logging import get
@@ -37,8 +38,8 @@ from discord_profile_studio.rpc.background import Shown, Status
 from discord_profile_studio.storage.document import free_name
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.system import monitors
+from discord_profile_studio.system.launcher import TITLE, WINDOW_CLASS
 
-TITLE = "Discord Profile Studio"
 BUSY = "The presence is busy, try again in a moment"
 NEW_NAME = "New favourite"
 PRESENCE_POLL_MS = 3000
@@ -82,7 +83,7 @@ class Application(tk.Tk):
         layout_file: Path | None = None,
         notify: Notify | None = None,
     ) -> None:
-        super().__init__()
+        super().__init__(className=WINDOW_CLASS)
         self.state_store = state or AppState()
         self.controller = controller or StudioController(
             self.state_store, FavouriteRepository(favourites_file())
@@ -127,6 +128,10 @@ class Application(tk.Tk):
 
         return self.presence_status is not None
 
+    @property
+    def presence_connected(self) -> bool:
+        return self.presence_status is not None and self.presence_status.connected
+
     # Our own dialogs count through dialog(), anyone else's through the grab it holds
     @property
     def modal(self) -> bool:
@@ -151,6 +156,11 @@ class Application(tk.Tk):
 
         if x11:
             self.wm_state(before)
+
+        # The large picture is the icon in the Dock on macOS, the others need a small one too
+        files = (ICON_MACOS,) if self.aqua else (ICON, ICON_SMALL)
+        self.icons = [tk.PhotoImage(master=self, file=file) for file in files]
+        self.iconphoto(True, *self.icons)  # noqa: FBT003
 
         self.theme_name.set(theme.apply(self, self._saved_theme()))
         self._build_menus()
@@ -275,7 +285,11 @@ class Application(tk.Tk):
 
         # macOS puts Quit in the application menu and routes Command-Q to tk::mac::Quit
         if self.aqua:
+            file.add_separator()
+            file.add_command(label="Close", accelerator=self._label("W"), command=self._close)
             self.createcommand("tk::mac::Quit", self.request_quit)
+            # A click on the icon in the Dock
+            self.createcommand("tk::mac::ReopenApplication", self.reveal)
         elif sys.platform == "win32":
             file.add_separator()
             file.add_command(label="Exit", accelerator="Alt+F4", command=self.request_quit)
@@ -305,6 +319,12 @@ class Application(tk.Tk):
             label="Stop", accelerator=f"{self._shift()}F5", command=self.stop_presence
         )
         self.menubar.add_cascade(label="Presence", menu=self.presence_menu, underline=0)
+
+        # By this name macOS fills it with its own entries
+        if self.aqua:
+            window = tk.Menu(self.menubar, name="window", tearoff=False)
+            self.menubar.add_cascade(label="Window", menu=window)
+
         self.configure(menu=self.menubar)
         self._bind_accelerators()
 
@@ -322,11 +342,17 @@ class Application(tk.Tk):
             "<Shift-F5>": self.stop_presence,
         }
 
-        if not self.aqua and sys.platform != "win32":
+        if self.aqua:
+            keys[f"<{modifier}-w>"] = self._close
+        elif sys.platform != "win32":
             keys[f"<{modifier}-q>"] = self.request_quit
 
         for sequence, action in keys.items():
             self.bind(sequence, lambda _, action=action: self._accelerator(action))
+
+    # What the close button does, which the tray decides
+    def _close(self) -> None:
+        self.tk.eval(self.protocol("WM_DELETE_WINDOW"))
 
     def _accelerator(self, action: Callable[[], object]) -> str:
         if not self.modal:
