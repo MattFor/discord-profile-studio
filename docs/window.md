@@ -64,7 +64,7 @@ button, the open item and the focused field. The colour gets lighter or darker w
 | Quit (not on Windows) | Ctrl+Q       |
 
 On macOS, use Command instead of Ctrl, and Command+W to close the window. On Windows, use Alt+F4 to exit. File > Export
-writes the current favourite to a file.
+writes the current favourite to a file. The Help menu opens this guide, the issue tracker and Ko-fi in the browser.
 
 ## The favourites list
 

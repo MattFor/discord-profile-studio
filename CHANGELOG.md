@@ -14,6 +14,7 @@
   `dps widget add --config`. This needs no bot token.
 - Find on the Account tab, or `dps auth find`, takes the bot tokens and client secrets of applications from the clipboard
   or from the folder of a bot.
+- Help menu with the user guide, the issue tracker and Ko-fi.
 - The favourites start folded. The arrow at the left edge, or View > Favourites, unfolds them.
 - Widgets can be designed without the Developer Portal: Design new, or `dps widget design`, makes one with statistics or a
   progress bar. Send layout and Publish layout, or `dps widget layout --publish`, put it on Discord.
