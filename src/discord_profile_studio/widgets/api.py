@@ -11,7 +11,12 @@ from discord_profile_studio.auth.redaction import scrub
 from discord_profile_studio.auth.token import Token
 from discord_profile_studio.core.exceptions import WidgetError
 from discord_profile_studio.models.widget import Widget, WidgetField
-from discord_profile_studio.widgets.config import WidgetConfig, choose, read_config
+from discord_profile_studio.widgets.config import (
+    WidgetConfig,
+    choose,
+    read_config,
+    to_surfaces,
+)
 from discord_profile_studio.widgets.spec import Spec, fit, from_payload, problems, to_payload
 
 API = "https://discord.com/api/v10"
@@ -26,6 +31,8 @@ NOT_AUTHORIZED = 50025
 # The player ID of a profile that this studio makes, an app has one player here: its owner
 NEW_IDENTITY = "0"
 RATE_LIMITED = 429
+# Longest name of a widget config
+NAME_LIMIT = 100
 UNSENDABLE = "the bot token has a character that tokens never contain, copy it again"
 
 
@@ -86,14 +93,44 @@ class WidgetApi:
         )
 
     def config(self, application_id: str) -> WidgetConfig:
-        data = self._request("GET", f"{API}/applications/{application_id}/widget-configs")
-        config = choose(data)
+        config = self.found(application_id)
 
         if config is None:
-            msg = f"no widget config yet, create one at {portal_url(application_id)}"
+            msg = (
+                "Discord has no layout for this widget yet, design one here and send it, or "
+                f"create it at {portal_url(application_id)}"
+            )
             raise WidgetError(msg)
 
-        return read_config(config, application_id)
+        return config
+
+    # None while the app has no widget config
+    def found(self, application_id: str) -> WidgetConfig | None:
+        config = choose(self._request("GET", _configs_url(application_id)))
+
+        return None if config is None else read_config(config, application_id)
+
+    # Makes the app's widget config, or replaces the layout of the one that found() gave.
+    # Discord documents neither this nor publish, the Developer Portal itself uses them
+    def send_layout(self, widget: Widget, known: WidgetConfig | None) -> WidgetConfig:
+        url, surfaces = _configs_url(widget.application_id), to_surfaces(widget.surfaces)
+
+        if known is None:
+            made: dict[str, object] = {"display_name": _label(widget)[:NAME_LIMIT]}
+            data = self._request("POST", url, payload={**made, "surfaces": surfaces})
+        else:
+            target = f"{url}/{quote(known.id, safe='')}"
+            data = self._request("PATCH", target, payload={"surfaces": surfaces})
+
+        return read_config(_object(data, "widget config"), widget.application_id)
+
+    # Shows the layout that Discord has to everybody, and gives its name
+    def publish(self, application_id: str) -> str:
+        config = self.config(application_id)
+        url = f"{_configs_url(application_id)}/{quote(config.id, safe='')}/publish"
+        self._request("POST", url)
+
+        return config.name or application_id
 
     # A profile is stored under the player ID it was first written with, by this studio or by any
     # other program, and Discord refuses a write under another one
@@ -186,6 +223,10 @@ class WidgetApi:
         except ValueError as e:
             msg = "Discord returned a response that is not JSON"
             raise WidgetError(msg) from e
+
+
+def _configs_url(application_id: str) -> str:
+    return f"{API}/applications/{application_id}/widget-configs"
 
 
 def _profile_url(application_id: str, user_id: str, identity: str) -> str:

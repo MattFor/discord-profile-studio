@@ -24,10 +24,11 @@ from discord_profile_studio.gui.editor.fields import (
     Placing,
 )
 from discord_profile_studio.gui.editor.sections.base import EditorSection
+from discord_profile_studio.gui.editor.widget_design import DesignForm
 from discord_profile_studio.gui.errors import unexpected
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.models.favourite import Favourite
-from discord_profile_studio.models.widget import Widget, WidgetField
+from discord_profile_studio.models.widget import Surface, Widget, WidgetField
 from discord_profile_studio.widgets.api import (
     UNSENDABLE,
     Application,
@@ -38,7 +39,7 @@ from discord_profile_studio.widgets.api import (
     push_all,
     token_account,
 )
-from discord_profile_studio.widgets.config import WidgetConfig, read_file
+from discord_profile_studio.widgets.config import WidgetConfig, read_file, to_surfaces
 from discord_profile_studio.widgets.spec import (
     fit,
     fits,
@@ -58,9 +59,11 @@ BUTTON_GAP = 8
 ADD = "add"
 EMPTY = "This favourite has no widgets yet. Add widget puts the first one here."
 ADD_HINT = (
-    "Use the ID of a Developer Portal app that has a widget. Its fields come from Discord, or "
-    "from a file with the widget config or the sample data that the portal copies."
+    "Use the ID of a Developer Portal app. Add widget takes the fields of its widget from "
+    "Discord, Design new makes a widget here, and a file holds the widget config or the sample "
+    "data that the portal copies."
 )
+NO_ID = "Enter the numeric ID of the widget's application"
 NO_DATA = "The widget shows no user data, there is nothing to fill in"
 REFUSED = "Discord rejected the request: 401"
 UNUSABLE = "That is not a bot token, it has a space or an invisible or non-English character"
@@ -78,6 +81,9 @@ class Card:
     pull: ttk.Button
     up: ttk.Button
     down: ttk.Button
+    design: ttk.Button
+    send: ttk.Button
+    publish: ttk.Button
     replace: ttk.Button
     forget: ttk.Button
     remove: ttk.Button
@@ -122,10 +128,11 @@ class _StoredApi(WidgetApi):
         with self._explained():
             return super().application()
 
+    # Behind config too
     @override
-    def config(self, application_id: str) -> WidgetConfig:
+    def found(self, application_id: str) -> WidgetConfig | None:
         with self._explained():
-            return super().config(application_id)
+            return super().found(application_id)
 
     @contextmanager
     def _explained(self) -> Iterator[None]:
@@ -238,7 +245,10 @@ class WidgetsSection(EditorSection):
     add_page: ttk.Frame
     application: LabelledEntry
     add_button: ttk.Button
+    design_button: ttk.Button
     file_button: ttk.Button
+    # The page that makes a layout, while it is open
+    designer: ttk.Frame | None
     scroll: ScrollableFrame
     empty: ttk.Label
     push_button: ttk.Button
@@ -247,6 +257,7 @@ class WidgetsSection(EditorSection):
     def build(self) -> None:
         self.cards = []
         self.opened = None
+        self.designer = None
         self.on_selected = lambda _: None
         self.busy = False
         self.status = tk.StringVar(self)
@@ -257,7 +268,7 @@ class WidgetsSection(EditorSection):
         self.rail, self.scroll = body.rail, body.scroll
         self._build_add_page()
         # Off while a call runs, the push button joins them once it is built
-        self.buttons = [self.add_button, self.file_button]
+        self.buttons = [self.add_button, self.design_button, self.file_button]
 
         self.read()
 
@@ -289,10 +300,13 @@ class WidgetsSection(EditorSection):
         self.add_button = ttk.Button(
             row, text="Add widget", style="Panel.Accent.TButton", command=self.fetch
         )
+        self.design_button = ttk.Button(
+            row, text="Design new...", style="Panel.TButton", command=self.design_new
+        )
         self.file_button = ttk.Button(
             row, text="Add from file...", style="Panel.TButton", command=self.add_file
         )
-        _flow(row, [self.add_button, self.file_button])
+        _flow(row, [self.add_button, self.design_button, self.file_button])
         hint = _wrapping(ttk.Label(page, text=ADD_HINT, style="Panel.Muted.TLabel"))
         hint.pack(fill="x", pady=(STACK_GAP, 0))
 
@@ -311,6 +325,10 @@ class WidgetsSection(EditorSection):
     def _open(self, card: Card | None) -> None:
         self.opened = card
         page = card.frame if card else self.add_page
+
+        if self.designer is not None:
+            self.designer.destroy()
+            self.designer = None
         self.rail.select(str(page) if card else ADD)
 
         if not page.winfo_manager():
@@ -382,7 +400,7 @@ class WidgetsSection(EditorSection):
         wanted = (typed if application_id is None else application_id).strip()
 
         if not is_application_id(wanted):
-            self.status.set("Enter the numeric ID of the widget's application")
+            self.status.set(NO_ID)
             return
 
         target = self.state_store.current
@@ -533,6 +551,141 @@ class WidgetsSection(EditorSection):
         self.status.set(f"Forgot the bot token of {title}")
         self.tokens.changed()
 
+    def design_new(self) -> None:
+        application_id = self.application.variable.get().strip()
+
+        if self.busy:
+            return
+
+        if not is_application_id(application_id):
+            self.status.set(NO_ID)
+            return
+
+        index = self._index(application_id)
+        self._design(Widget(application_id) if index is None else self.cards[index].widget)
+
+    # Takes the place of the open page; every way out of it goes through _open, which removes it
+    def _design(self, widget: Widget) -> None:
+        self._open(self.opened)
+        page = self.designer = self._page()
+        ttk.Label(page, text="Design widget", style="Panel.Title.TLabel").pack(anchor="w")
+        ttk.Label(
+            page, text=f"Application {widget.application_id}", style="Panel.Muted.TLabel"
+        ).pack(anchor="w")
+
+        def use(name: str, surfaces: dict[str, Surface]) -> None:
+            self._designed(widget.application_id, name, surfaces)
+
+        form = DesignForm(page, widget.name, widget.surfaces, use, lambda: self._open(self.opened))
+        form.build()
+        form.pack(fill="x", pady=(STACK_GAP, 0))
+
+        for part in (form.name, *(part for pair in form.stats for part in pair)):
+            self._reveal(part.entry, part)
+
+        self._reveal(form.finish, form.finish)
+
+        for other in self.scroll.inner.pack_slaves():
+            other.pack_forget()
+
+        page.pack(fill="x")
+        self.scroll.canvas.yview_moveto(0)
+        form.name.entry.focus_set()
+
+    # The Tab key can reach a part that is out of sight
+    def _reveal(self, control: ttk.Widget, part: ttk.Widget) -> None:
+        control.bind("<FocusIn>", lambda _: self.scroll.reveal(part), add="+")
+
+    def _designed(self, application_id: str, name: str, surfaces: dict[str, Surface]) -> None:
+        index = self._index(application_id)
+        current = Widget(application_id) if index is None else self.cards[index].model()
+        layout_made = WidgetConfig(surfaces=surfaces)
+        widget = layout_made.applied(replace(current, name=name), [])
+        self._place(index, widget)
+        self.application.variable.set("")
+        changes = _changes(current.fields, widget)
+        self.status.set(f"Designed {_title(widget)}{changes}. Send layout puts it on Discord")
+
+    # Discord is asked first, so a layout made there is never replaced unseen
+    def send_layout(self, index: int) -> None:
+        if self.busy:
+            return
+
+        widget = self.cards[index].model()
+
+        try:
+            to_surfaces(widget.surfaces)
+        except WidgetError as e:
+            self.status.set(_sentence(str(e)) or "")
+            return
+
+        self._with_store(
+            lambda store: self._run(
+                f"Looking for a layout of {_title(widget)} on Discord...",
+                lambda: _api(store, widget.application_id).found(widget.application_id),
+                lambda known: self._send_layout(store, widget, known),
+            )
+        )
+
+    def _send_layout(self, store: TokenStore, widget: Widget, known: WidgetConfig | None) -> None:
+        title = _title(widget)
+
+        if known is not None and known.surfaces == widget.surfaces:
+            self.status.set(f"Discord already has this layout of {title}")
+            return
+
+        if known is not None:
+            with self.guard():
+                sure = messagebox.askyesno(
+                    "Replace layout",
+                    f"Discord has another layout for {title}"
+                    f"{', and it is published' if not known.draft else ''}. Replace it?",
+                    detail="The layout on Discord is lost, the values on the profile stay.",
+                    icon="warning",
+                    default="no",
+                    parent=self,
+                )
+
+            if not sure:
+                self.status.set("")
+                return
+
+        self._run(
+            f"Sending the layout of {title}...",
+            lambda: _api(store, widget.application_id).send_layout(widget, known),
+            lambda sent: self.status.set(
+                f"Discord has the layout of {title} now"
+                + (f". {DRAFT}. Publish layout shows it to everybody" if sent.draft else "")
+            ),
+        )
+
+    def publish_layout(self, index: int) -> None:
+        if self.busy:
+            return
+
+        widget = self.cards[index].widget
+        title = _title(widget)
+
+        with self.guard():
+            sure = messagebox.askyesno(
+                "Publish layout",
+                f"Publish the layout that Discord has for {title}?",
+                detail="Other people can then see the widget. Send layout comes first when the "
+                "layout was changed here.",
+                parent=self,
+            )
+
+        if not sure:
+            return
+
+        self._with_store(
+            lambda store: self._run(
+                f"Publishing the layout of {title}...",
+                lambda: _api(store, widget.application_id).publish(widget.application_id),
+                lambda name: self.status.set(f"Published the layout {name}"),
+            )
+        )
+
     # Offline: the fields come from the file, Refresh or Push checks them against Discord
     def add_file(self) -> None:
         if self.busy:
@@ -541,7 +694,7 @@ class WidgetsSection(EditorSection):
         application_id = self.application.variable.get().strip()
 
         if not is_application_id(application_id):
-            self.status.set("Enter the numeric ID of the widget's application")
+            self.status.set(NO_ID)
             return
 
         path = self._pick_file()
@@ -730,9 +883,17 @@ class WidgetsSection(EditorSection):
         ttk.Separator(frame, orient="horizontal").pack(fill="x", pady=(STACK_GAP, 0))
         row = self._row(frame)
         app = widget.application_id
-        design = button(row, "Edit layout...", lambda: self._browse(portal_url(app)))
+        design = button(row, "Design...", lambda: self._design(widget))
+        send = button(row, "Send layout", lambda: self.send_layout(self.cards.index(card)))
+        publish = button(row, "Publish layout", lambda: self.publish_layout(self.cards.index(card)))
+        portal = button(row, "Open portal...", lambda: self._browse(portal_url(app)))
+        Tooltip(design, "Choose what the widget shows, values that still fit stay")
+        Tooltip(send, "Put this layout on Discord, it asks before it replaces another one")
+        Tooltip(publish, "Let other people see the widget with the layout that Discord has")
+        Tooltip(portal, "Open the widget editor of this app in the Developer Portal")
+        _flow(row, [design, send, publish, portal])
+        row = self._row(frame)
         authorize = button(row, "Authorise app...", lambda: self._browse(authorize_url(app)))
-        Tooltip(design, "Open the widget editor of this app in the Developer Portal")
         Tooltip(authorize, "Let this app write to your profile, needed once before the first push")
         new_token = button(
             row, "Replace bot token...", lambda: self.replace_token(self.cards.index(card))
@@ -740,8 +901,22 @@ class WidgetsSection(EditorSection):
         forget = button(row, "Forget bot token", lambda: self.forget_token(self.cards.index(card)))
         remove = button(row, "Remove widget", lambda: self.remove_widget(self.cards.index(card)))
         remove.configure(style="Panel.Danger.TButton")
-        _flow(row, [design, authorize, new_token, forget, remove], last_right=True)
-        card = Card(widget, frame, entries, refresh, pull, up, down, new_token, forget, remove)
+        _flow(row, [authorize, new_token, forget, remove], last_right=True)
+        card = Card(
+            widget,
+            frame,
+            entries,
+            refresh=refresh,
+            pull=pull,
+            up=up,
+            down=down,
+            design=design,
+            send=send,
+            publish=publish,
+            replace=new_token,
+            forget=forget,
+            remove=remove,
+        )
 
         return card
 
@@ -752,7 +927,7 @@ class WidgetsSection(EditorSection):
             self.write()
 
         entry.variable.trace_add("write", edited)
-        entry.entry.bind("<FocusIn>", lambda _: self.scroll.reveal(entry), add="+")
+        self._reveal(entry.entry, entry)
 
     def _list(self) -> None:
         items = [card.item() for card in self.cards]
@@ -776,7 +951,16 @@ class WidgetsSection(EditorSection):
             _enable(button, enabled=idle)
 
         for index, card in enumerate(self.cards):
-            for control in (card.refresh, card.pull, card.replace, card.forget, card.remove):
+            for control in (
+                card.refresh,
+                card.pull,
+                card.design,
+                card.send,
+                card.publish,
+                card.replace,
+                card.forget,
+                card.remove,
+            ):
                 _enable(control, enabled=idle)
 
             _enable(card.up, enabled=idle and index > 0)

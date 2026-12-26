@@ -12,6 +12,8 @@
   and activity. Numbers, durations and fallbacks show as on Discord. Images load and stay cached in the background.
 - Widgets take the config or the sample data that the Developer Portal copies, with Add from file or
   `dps widget add --config`. This needs no bot token.
+- Widgets can be designed without the Developer Portal: Design new, or `dps widget design`, makes one with statistics or a
+  progress bar. Send layout and Publish layout, or `dps widget layout --publish`, put it on Discord.
 - Load values, or `dps widget pull`, fills in the values that Discord stores for a widget.
 - Duration fields, optional fields and Discord's own statistics such as `total_wins` in widgets.
 - Accent colour: View > Accent colour or `dps config set accent "#EA580C"`.

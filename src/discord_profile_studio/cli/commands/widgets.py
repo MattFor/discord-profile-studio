@@ -10,6 +10,7 @@ from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.cli.commands.auth import unlocked_store
 from discord_profile_studio.cli.console import (
     ask,
+    confirm,
     console,
     fail,
     line,
@@ -39,7 +40,8 @@ from discord_profile_studio.widgets.api import (
     push_all,
     token_account,
 )
-from discord_profile_studio.widgets.config import WidgetConfig, read_file
+from discord_profile_studio.widgets.config import WidgetConfig, read_file, to_surfaces
+from discord_profile_studio.widgets.design import STAT_KINDS, Stat, design as make_design
 from discord_profile_studio.widgets.spec import (
     fit,
     fits,
@@ -274,11 +276,7 @@ def add(
         named = replace(held, name=name or held.name, icon=icon or held.icon)
         widget = wanted.applied(named, given)
 
-    dropped = ", ".join(
-        field.name
-        for field in held.fields
-        if field.value.strip() and not fits(field, layout(widget.fields))
-    )
+    dropped = _dropped(held, widget)
 
     if current is None:
         stored.widgets.append(widget)
@@ -294,9 +292,115 @@ def add(
     _list_problems(widget)
 
 
+def _dropped(held: Widget, widget: Widget) -> str:
+    wanted = layout(widget.fields)
+
+    return ", ".join(
+        field.name for field in held.fields if field.value.strip() and not fits(field, wanted)
+    )
+
+
 def _list_problems(widget: Widget) -> None:
     for problem in problems(widget.fields, layout(widget.fields)):
         console.print(f"  {escape(problem)}")
+
+
+# "Wins:number", a number when no type is given; the label itself can hold a colon
+def _stat(text: str) -> Stat:
+    kinds = {kind.name.lower(): kind for kind in STAT_KINDS}
+    label, colon, kind = text.rpartition(":")
+
+    if not colon:
+        return text, kinds["number"]
+
+    if kind.strip().lower() not in kinds:
+        msg = f"{text!r} needs a type after the colon: {', '.join(kinds)}"
+        raise typer.BadParameter(msg, param_hint="'--stat'")
+
+    return label, kinds[kind.strip().lower()]
+
+
+@app.command(
+    cls=Command,
+    help="Design an app's widget and add it to a favourite.\n\n"
+    "The top shows a title, a subtitle and a picture. Below come up to six statistics, or a "
+    "progress bar without any. Nothing is sent: dps widget layout puts the design on Discord.",
+)
+def design(
+    favourite: str = FAVOURITE,
+    application_id: str = APPLICATION_ID,
+    name: str = typer.Option("", "--name", help="Name of the widget.", show_default=False),
+    stat: list[str] = typer.Option(
+        [],
+        "--stat",
+        metavar="LABEL:TYPE",
+        help="A statistic, like Wins:number or Playtime:duration. The type is text, number or "
+        "duration. Give it once for each statistic.",
+        show_default=False,
+    ),
+) -> None:
+    surfaces = make_design([_stat(text) for text in stat])
+    repository = _repository()
+    stored = repository.get(favourite)
+    current = next((w for w in stored.widgets if w.application_id == application_id), None)
+    held = current or Widget(application_id)
+    named = replace(held, name=name.strip() or held.name)
+    widget = WidgetConfig(surfaces=surfaces).applied(named, [])
+    dropped = _dropped(held, widget)
+
+    if current is None:
+        stored.widgets.append(widget)
+    else:
+        stored.widgets[stored.widgets.index(current)] = widget
+
+    repository.update(stored)
+    success(f"{'Changed' if current else 'Added'} the design of {_label(widget)} on {favourite!r}")
+
+    if dropped:
+        warning(f"dropped stored values that the design has no place for: {dropped}")
+
+    _list_problems(widget)
+
+
+@app.command(
+    "layout",
+    cls=Command,
+    help="Send the layout of a widget to Discord.\n\n"
+    "Discord keeps it as a draft until it is published. The command asks before it replaces "
+    "another layout.",
+)
+def layout_(
+    favourite: str = FAVOURITE,
+    application_id: str = APPLICATION_ID,
+    publish: bool = typer.Option(
+        False, "--publish", help="Publish the layout too, so other people see the widget."
+    ),
+    yes: bool = typer.Option(
+        False, "--yes", "-y", help="Replace a layout on Discord without asking for confirmation."
+    ),
+    backend: str | None = BACKEND,
+) -> None:
+    widget = _widget(_repository().get(favourite), application_id)
+    # Checked first, so a layout that cannot be sent never asks for the store passphrase
+    to_surfaces(widget.surfaces)
+    api = _api(unlocked_store(backend), application_id)
+    known = api.found(application_id)
+
+    if known is not None and known.surfaces == widget.surfaces:
+        line(f"Discord already has this layout of {_label(widget)}")
+    else:
+        if known is not None and not yes:
+            state = "draft" if known.draft else "published"
+
+            if not confirm(f"Replace the {state} layout that Discord has for {_label(widget)}?"):
+                line("Nothing was sent")
+                return
+
+        api.send_layout(widget, known)
+        success(f"Sent the layout of {_label(widget)} to Discord")
+
+    if publish:
+        success(f"Published the layout {api.publish(application_id)}")
 
 
 @app.command(

@@ -19,8 +19,9 @@ from discord_profile_studio.widgets.api import (
     check_ready,
     push_all,
 )
+from discord_profile_studio.widgets.design import design
 from discord_profile_studio.widgets.spec import layout
-from tests.conftest import WIDGET_APP, WIDGET_CONFIG, WIDGET_OWNER, FakeDiscord
+from tests.conftest import WIDGET_APP, WIDGET_CONFIG, WIDGET_OWNER, FakeDiscord, FakePortal
 
 SECRET = "bot-secret-token"
 ME = ("GET", f"{API}/oauth2/applications/@me")
@@ -501,3 +502,58 @@ def test_push_all_names_the_widgets_already_live_when_a_later_one_fails(
         "Second: Discord rejected the request: 500 Broken",
         "already pushed: First",
     ]
+
+
+MADE = Widget(WIDGET_APP, "Harbour", surfaces=design([("Wins", FieldType.NUMBER)]))
+CONFIG_PATH = f"{API}/applications/{WIDGET_APP}/widget-configs"
+
+
+def test_a_first_layout_makes_a_draft_with_the_name_of_the_widget(
+    api: WidgetApi, portal: FakePortal
+):
+    assert api.found(WIDGET_APP) is None
+
+    sent = api.send_layout(MADE, None)
+
+    assert sent.draft
+    assert (sent.name, sent.surfaces) == ("Harbour", MADE.surfaces)
+    assert portal.calls[-1][:2] == ("POST", CONFIG_PATH)
+    assert portal.calls[-1][2]["Authorization"] == f"Bot {SECRET}"
+    assert api.config(WIDGET_APP) == sent
+
+
+# The name was chosen in the Developer Portal, only the layout is replaced
+def test_a_layout_replaces_the_one_that_was_found_and_keeps_its_name(
+    api: WidgetApi, portal: FakePortal
+):
+    portal.configs = [{"config_id": "c7", "status": "published", "display_name": "Old"}]
+
+    api.send_layout(MADE, api.found(WIDGET_APP))
+
+    assert portal.writes() == ["PATCH /c7"]
+    assert set(cast("dict[str, object]", portal.calls[-1][3])) == {"surfaces"}
+    assert api.config(WIDGET_APP).name == "Old"
+
+
+def test_publish_shows_the_layout_that_discord_has(api: WidgetApi, portal: FakePortal):
+    api.send_layout(MADE, None)
+
+    assert api.publish(WIDGET_APP) == "Harbour"
+    assert not api.config(WIDGET_APP).draft
+    assert portal.writes() == ["POST", "POST /c1/publish"]
+
+
+def test_publish_without_a_layout_sends_nothing(api: WidgetApi, portal: FakePortal):
+    with pytest.raises(WidgetError, match="no layout for this widget yet"):
+        api.publish(WIDGET_APP)
+
+    assert portal.writes() == []
+
+
+def test_a_layout_that_discord_refuses_says_why(api: WidgetApi, discord: FakeDiscord):
+    discord.routes["POST", CONFIG_PATH] = httpx.Response(
+        403, json={"code": 50001, "message": "Missing Access"}
+    )
+
+    with pytest.raises(WidgetError, match="Missing Access"):
+        api.send_layout(MADE, None)

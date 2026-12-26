@@ -8,7 +8,7 @@ The window designs a favourite: a named presence with its widgets. It shows a li
 - To show a presence, run the Discord desktop app on the same computer.
 - A presence needs a client ID. It is the Application ID of an application in the Discord Developer Portal. Create the
   application there and copy the number from its General Information page.
-- A widget needs the Application ID of an application that has a widget, and the bot token of that application. Discord
+- A widget needs the Application ID of an application in the Developer Portal, and the bot token of it. Discord
   offers widgets to games that are claimed in the Developer Portal and have the Social SDK enabled. Only the team of
   an application sees a draft widget.
 
@@ -147,6 +147,25 @@ Widgets show on your Discord profile. Each widget belongs to one application in 
 4. Fill in the fields. Each value is checked as you type.
 5. Choose Push widgets to send the values to your profile.
 
+### Design a widget
+
+The Developer Portal has an editor for widgets, but a simple widget can also be made in the window:
+
+1. Enter the Application ID and choose Design new....
+2. Enter the name of the widget and up to six statistics, each with its type. Without statistics the widget gets a
+   progress bar.
+3. Choose Use layout. The widget joins the favourite, and the preview shows it. Fill in its values.
+4. Choose Send layout. Discord keeps the layout as a draft. If Discord has another layout for the application, the
+   window asks before it replaces that one.
+5. Choose Publish layout to let other people see the widget.
+6. Choose Push widgets to send the values.
+
+Send layout and Publish layout use the bot token. If none is stored, choose Replace bot token... first. Discord does not
+document these two requests, so it can refuse or change them. The application itself, its name, its icon and the claim
+of a game stay in the Developer Portal.
+
+### Add a widget from a file
+
 Add from file... needs no bot token. It reads the JSON that the widget editor in the Developer Portal copies: the
 config of the widget, or its sample data. A config also brings the layout.
 
@@ -157,7 +176,10 @@ Each widget has its own page:
 | Up, Down                               | Move the widget. The order is the order on the profile.                        |
 | Refresh                                | Fetch the fields and the layout again. Values that still fit stay.             |
 | Load values                            | Fill in the values that Discord stores now.                                    |
-| Edit layout...                         | Open the widget editor of the application in the Developer Portal.             |
+| Design...                              | Change the name and the statistics. Values that still fit stay.                |
+| Send layout                            | Put the layout on Discord. It asks before it replaces another one.             |
+| Publish layout                         | Let other people see the widget, with the layout that Discord has.             |
+| Open portal...                         | Open the widget editor of the application in the Developer Portal.             |
 | Authorise app...                       | Open the page that lets the application write to your profile.                 |
 | Replace bot token..., Forget bot token | Change or remove the stored token. Every favourite with this widget uses it.   |
 | Remove widget                          | Remove the widget from the favourite. The profile on Discord keeps its values. |

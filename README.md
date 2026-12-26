@@ -11,7 +11,7 @@ editor.
 ## Features
 
 - See the card before you show it. The preview redraws its text, images, party, timer and buttons as you type.
-- Fill in the widgets of your own apps. The preview draws each one with its layout from the Developer Portal, and one
+- Design a widget for your own app, or take its layout from the Developer Portal. The preview draws it, and one
   button sends the values to your profile.
 - Keep every design as a favourite. Point at one to preview it, click to load it, or import your CustomRP presets.
 - Leave it in the tray. A presence stays up while the window is hidden, and the studio can start at login.

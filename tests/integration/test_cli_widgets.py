@@ -12,7 +12,14 @@ from discord_profile_studio.cli.commands import widgets as widgets_cli
 from discord_profile_studio.models import Favourite, FieldType, Widget, WidgetField
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.widgets.api import API, token_account
-from tests.conftest import WIDGET_APP, WIDGET_CONFIG, WIDGET_OWNER, FakeDiscord, MemoryStore
+from tests.conftest import (
+    WIDGET_APP,
+    WIDGET_CONFIG,
+    WIDGET_OWNER,
+    FakeDiscord,
+    FakePortal,
+    MemoryStore,
+)
 
 ACCOUNT = token_account(WIDGET_APP)
 PROFILE = f"{API}/applications/{WIDGET_APP}/users/{WIDGET_OWNER}/identities/0/profile"
@@ -491,3 +498,68 @@ def test_set_still_refuses_unknown_options_and_shows_help(repository: FavouriteR
     assert helped.exit_code == 0
     assert "Usage" in helped.output
     assert values(repository) == {"rank": "", "level": "", "cover": ""}
+
+
+def test_a_widget_is_designed_sent_and_published_without_the_portal(
+    repository: FavouriteRepository, portal: FakePortal
+):
+    first = dps("design", "Coding", WIDGET_APP, "--name", "Harbour", "--stat", "Wins")
+    assert first.exit_code == 0, first.output
+    assert portal.calls == []
+
+    result = dps("layout", "Coding", WIDGET_APP, "--publish")
+
+    assert result.exit_code == 0, result.output
+    assert "Published the layout Harbour" in result.output
+    assert portal.writes() == ["POST", "POST /c1/publish"]
+    assert "stat_wins" in values(repository)
+
+    again = dps("layout", "Coding", WIDGET_APP)
+    assert "already has this layout" in again.output
+    assert len(portal.writes()) == 2
+
+
+def test_a_new_design_keeps_values_and_names_the_dropped_ones(repository: FavouriteRepository):
+    dps("design", "Coding", WIDGET_APP, "--name", "Harbour", "--stat", "Wins", "--stat", "Games")
+    dps("set", "Coding", WIDGET_APP, "stat_wins", "12")
+    dps("set", "Coding", WIDGET_APP, "stat_games", "30")
+
+    result = dps("design", "Coding", WIDGET_APP, "--stat", "Wins", "--stat", "Played:duration")
+
+    assert result.exit_code == 0, result.output
+    assert values(repository)["stat_wins"] == "12"
+    assert "stat_games" in result.output
+    assert repository.get("Coding").widgets[0].name == "Harbour"
+
+
+@pytest.mark.parametrize(
+    ("options", "answer", "replaced"),
+    [([], "n\n", False), ([], "y\n", True), (["--yes"], None, True)],
+)
+def test_a_layout_on_discord_is_replaced_only_when_confirmed(
+    portal: FakePortal, options: list[str], answer: str | None, *, replaced: bool
+):
+    portal.configs = [WIDGET_CONFIG.copy()]
+    dps("design", "Coding", WIDGET_APP, "--stat", "Wins")
+
+    result = dps("layout", "Coding", WIDGET_APP, *options, prompt=answer)
+
+    assert result.exit_code == 0, result.output
+    assert bool(portal.writes()) is replaced
+
+
+def test_a_statistic_of_an_unknown_type_is_refused():
+    result = dps("design", "Coding", WIDGET_APP, "--stat", "Wins:colour")
+
+    assert result.exit_code == 2
+    assert "text, number, duration" in result.output
+
+
+def test_a_widget_without_a_layout_is_not_sent(repository: FavouriteRepository, portal: FakePortal):
+    with_widget(repository, rank="Gold")
+
+    result = dps("layout", "Coding", WIDGET_APP)
+
+    assert result.exit_code == 1
+    assert "has no layout" in result.output
+    assert portal.calls == []

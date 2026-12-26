@@ -13,6 +13,7 @@
 - [x] Fill in the RPC section of the editor and its presence card in the preview.
 - [x] Fill in the widget section of the editor and its widget cards in the preview.
 - [x] Draw widgets with the layout from the Developer Portal, and read stored values back from Discord.
+- [x] Design a widget in the studio and send its layout to Discord.
 - [x] Add a favourites list that previews an entry on hover and loads it on click.
 - [x] Cache and render asset images for the large and small icons.
 - [x] Put the app in the tray on Windows, Linux and macOS with a close-to-tray option.
