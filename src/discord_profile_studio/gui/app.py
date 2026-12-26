@@ -263,7 +263,7 @@ class Application(tk.Tk):
         self.show_section()
 
         self.state_store.watch(self.refresh_title)
-        self._restore_layout()
+        self.restore_layout()
         self.refresh_title()
         self.list_favourites()
         self._presence_controls()
@@ -1342,7 +1342,7 @@ class Application(tk.Tk):
         self.presence_menu.entryconfigure(0, state="normal" if idle else "disabled")
         self.presence_menu.entryconfigure(1, state="normal" if idle and running else "disabled")
 
-    def _restore_layout(self) -> None:
+    def restore_layout(self) -> None:
         self.update_idletasks()
         preview_min = max(layout.PREVIEW_MIN_WIDTH, self.preview_pane.winfo_reqwidth())
         self.minimums = (layout.FAVOURITES_MIN_WIDTH, layout.EDITOR_MIN_WIDTH, preview_min)

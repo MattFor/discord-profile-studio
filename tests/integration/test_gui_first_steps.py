@@ -186,7 +186,7 @@ def test_the_window_opens_as_it_was_left(application: Application, clock: Clock)
     shown(application)
 
     # What build() does, in a window that is on the screen like the launcher's
-    application._restore_layout()
+    application.restore_layout()
 
     assert not application.sliding.running
     assert application.strip.winfo_manager() == "pack"
