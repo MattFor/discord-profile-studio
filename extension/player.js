@@ -18,6 +18,11 @@ if (!globalThis.watching) {
         return describe(media ?? null, metadata, document.title, Date.now() / 1000);
     };
 
+    const forget = () => {
+        port = null;
+        sent = null;
+    };
+
     const tick = () => {
         const now = playing();
 
@@ -27,12 +32,9 @@ if (!globalThis.watching) {
 
         try {
             if (!port) {
-                port = browser.runtime.connect();
-                // Gone when the page went into the history and came back
-                port.onDisconnect.addListener(() => {
-                    port = null;
-                    sent = null;
-                });
+                port = chrome.runtime.connect();
+                // The browser ended background.js, the next tick starts it again
+                port.onDisconnect.addListener(forget);
             }
 
             port.postMessage(now);
@@ -42,6 +44,12 @@ if (!globalThis.watching) {
             clearInterval(globalThis.watching);
         }
     };
+
+    // Firefox leaves the port open while it keeps the page for the back button
+    window.addEventListener('pagehide', () => {
+        port?.disconnect();
+        forget();
+    });
 
     globalThis.watching = setInterval(tick, 2000);
     tick();

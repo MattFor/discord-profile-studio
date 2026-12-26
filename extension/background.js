@@ -3,18 +3,18 @@ const HOST = 'discord_profile_studio';
 const GRACE = 10_000;
 const RETRY = 15_000;
 
+// The browser ends this script while the studio is stopped, so the variables hold nothing that must last
 // Site -> the favourite that gives its presence the look, for the sites the browser lets us read
 let sites = {};
-// Site -> what went wrong there last
-let problems = {};
-let registered = [];
 let host = null;
 let timer = null;
 // Port of a page -> what it plays; the page that started last is shown
 const pages = new Map();
 
-const origins = (site) => ({ origins: [`https://${site}/*`] });
+const origin = (site) => `https://${site}/*`;
 const siteOf = (port) => new URL(port.sender.url).hostname;
+// What went wrong last on a site, for the popup
+const report = (site, problem) => chrome.storage.session.set({ [site]: problem });
 
 // The studio ends with its input, and the presence with it
 function stop() {
@@ -23,13 +23,16 @@ function stop() {
 }
 
 function start() {
-    const started = browser.runtime.connectNative(HOST);
+    const started = chrome.runtime.connectNative(HOST);
     // The studio answers in order
     started.asked = [];
     started.onMessage.addListener((reply) => {
-        problems[started.asked.shift()] = reply.error ?? reply.warning ?? '';
+        report(started.asked.shift(), reply.error ?? reply.warning ?? '');
     });
     started.onDisconnect.addListener(() => {
+        // Firefox has the reason on the port
+        const error = started.error ?? chrome.runtime.lastError;
+
         if (host !== started) {
             return;
         }
@@ -38,7 +41,7 @@ function start() {
         const [port] = shown();
 
         if (port) {
-            problems[siteOf(port)] = started.error?.message ?? 'The studio stopped';
+            report(siteOf(port), error?.message ?? 'The studio stopped');
             timer = setTimeout(show, RETRY);
         }
     });
@@ -63,7 +66,7 @@ function show() {
     host.postMessage({ cmd: 'show', favourite: sites[site], presence });
 }
 
-browser.runtime.onConnect.addListener((port) => {
+chrome.runtime.onConnect.addListener((port) => {
     port.onMessage.addListener((presence) => {
         if (presence) {
             pages.set(port, presence);
@@ -80,31 +83,29 @@ browser.runtime.onConnect.addListener((port) => {
 });
 
 async function sync() {
-    const saved = (await browser.storage.local.get('sites')).sites ?? {};
+    const { sites: saved = {} } = await chrome.storage.local.get('sites');
     const allowed = {};
-    await Promise.all(registered.map((script) => script.unregister()));
-    registered = [];
 
     for (const site of Object.keys(saved)) {
-        if (!(await browser.permissions.contains(origins(site)))) {
-            continue;
+        if (await chrome.permissions.contains({ origins: [origin(site)] })) {
+            allowed[site] = saved[site];
         }
+    }
 
-        allowed[site] = saved[site];
-        const js = [{ file: '/describe.js' }, { file: '/player.js' }];
-        const matches = origins(site).origins;
-        registered.push(await browser.contentScripts.register({ matches, js }));
+    const matches = Object.keys(allowed).map(origin);
+    const js = ['describe.js', 'player.js'];
+    await chrome.scripting.unregisterContentScripts();
 
-        // Pages that are open already; one that has the scripts refuses them
-        for (const tab of await browser.tabs.query({ url: matches })) {
-            for (const script of js) {
-                await browser.tabs.executeScript(tab.id, script).catch(() => {});
-            }
+    if (matches.length) {
+        await chrome.scripting.registerContentScripts([{ id: 'player', matches, js }]);
+
+        // Pages that are open already; not awaited, because a page that still loads answers late
+        for (const { id } of await chrome.tabs.query({ url: matches })) {
+            chrome.scripting.executeScript({ target: { tabId: id }, files: js }).catch(() => {});
         }
     }
 
     sites = allowed;
-    problems = {};
 
     // The user took the site away: no grace
     if (!shown().length) {
@@ -119,9 +120,12 @@ let syncing = Promise.resolve();
 const resync = () => {
     syncing = syncing.then(sync, sync);
 };
+const changed = () => {
+    chrome.storage.session.clear();
+    resync();
+};
 
-browser.runtime.onMessage.addListener((site) => Promise.resolve(problems[site] ?? ''));
-browser.storage.onChanged.addListener(resync);
-browser.permissions.onAdded.addListener(resync);
-browser.permissions.onRemoved.addListener(resync);
+chrome.storage.local.onChanged.addListener(changed);
+chrome.permissions.onAdded.addListener(changed);
+chrome.permissions.onRemoved.addListener(changed);
 resync();
