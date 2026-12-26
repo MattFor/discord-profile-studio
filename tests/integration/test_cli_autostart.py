@@ -310,7 +310,7 @@ def test_registered_gui_script_opens_the_studio_minimised(
         gui_app.run()
 
     assert exit_info.value.code == 0
-    assert launches == [{"favourite": None, "minimized": True, "tray": True}]
+    assert launches == [{"favourite": None, "minimized": True, "tray": True, "first_launch": False}]
 
 
 @pytest.mark.posix
@@ -323,7 +323,7 @@ def test_registered_module_fallback_opens_the_studio_minimised(
     result = dps(*argv[3:])
 
     assert result.exit_code == 0, result.output
-    assert launches == [{"favourite": None, "minimized": True, "tray": True}]
+    assert launches == [{"favourite": None, "minimized": True, "tray": True, "first_launch": False}]
 
 
 @pytest.mark.windows
@@ -344,7 +344,7 @@ def test_windows_run_key_command_opens_the_studio_minimised(
         result = runner.invoke(gui_cli.app, arguments)
 
     assert result.exit_code == 0, result.output
-    assert launches == [{"favourite": None, "minimized": True, "tray": True}]
+    assert launches == [{"favourite": None, "minimized": True, "tray": True, "first_launch": False}]
 
 
 @pytest.mark.windows

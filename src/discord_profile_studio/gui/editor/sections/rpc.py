@@ -204,7 +204,7 @@ class RpcSection(EditorSection):
             other.pack_forget()
 
         page.pack(fill="x")
-        self.scroll.canvas.yview_moveto(0)
+        self.scroll.turn()
 
     def read(self) -> None:
         self.from_model(self.state_store.current.presence)

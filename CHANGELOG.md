@@ -20,7 +20,10 @@
 - The header shows the open favourite and its unsaved changes, and opens another one from a list.
 - A console line in the bottom row shows each request to Discord with its result and duration, without tokens.
 - File menu: open, revert, rename, duplicate, delete, import and export favourites, and set the tray and login options.
-- The favourites start folded. The arrow at the left edge, or View > Favourites, unfolds them.
+- The favourites start folded. The strip at the left edge, or View > Favourites, unfolds them.
+- A quick guide goes through the parts of the window on the first launch. Help > Quick guide shows it again.
+- Animations: the favourites slide open, the brush stroke moves between the tabs, the gear turns, and the pages and lists
+  glide. View > Animations turns them off.
 - Widgets can be designed without the Developer Portal: Design new, or `dps widget design`, makes one with statistics or a
   progress bar. Send layout and Publish layout, or `dps widget layout --publish`, put it on Discord.
 - Load values, or `dps widget pull`, fills in the values that Discord stores for a widget.

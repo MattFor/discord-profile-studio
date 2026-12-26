@@ -301,7 +301,7 @@ class AccountSection(EditorSection):
             self.find()
         elif key != self.opened and self._leave():
             self.opened = key
-            self.scroll.canvas.yview_moveto(0)
+            self.scroll.turn()
 
         # Also puts the rail back on the page that stays when nothing was opened
         self._render()
@@ -743,7 +743,7 @@ class AccountSection(EditorSection):
         form.bind(MESSAGE_EVENT, lambda _: self._form_said(form))
         self._bind_keys(form)
         self._render()
-        self.scroll.canvas.yview_moveto(0)
+        self.scroll.turn()
 
         # Opening the store can take long enough to leave the tab
         if self.winfo_viewable():

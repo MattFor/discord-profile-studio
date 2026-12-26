@@ -85,6 +85,8 @@ class WindowLayout:
     favourites: int = FAVOURITES_WIDTH
     # 0 leaves the preview at the width it asks for
     preview: int = 0
+    # Whether the quick guide has been shown
+    guided: bool = False
 
     def geometry(
         self,
@@ -115,7 +117,7 @@ def _accepts(name: str, value: object) -> bool:
     if name in {"x", "y"}:
         return value is None or type(value) is int
 
-    if name in {"maximised", "folded"}:
+    if name in {"maximised", "folded", "guided"}:
         return type(value) is bool
 
     return type(value) is int and cast("int", value) >= 0
@@ -135,7 +137,8 @@ def load(path: Path) -> WindowLayout:
     if not isinstance(data, dict):
         return layout
 
-    saved = cast("dict[str, object]", data)
+    # A file from before the quick guide is no first launch
+    saved = {"guided": True} | cast("dict[str, object]", data)
 
     for entry in fields(WindowLayout):
         value = saved.get(entry.name)

@@ -15,7 +15,7 @@ from discord_profile_studio.cli.commands import gui as gui_cli
 from discord_profile_studio.core import config
 from discord_profile_studio.core.config import Settings
 from discord_profile_studio.core.exceptions import ConfigError, TrayUnavailableError
-from discord_profile_studio.gui import tray_bridge
+from discord_profile_studio.gui import motion, tray_bridge
 from discord_profile_studio.gui.app import Application
 from discord_profile_studio.models import Favourite
 from discord_profile_studio.rpc.background import BackgroundPresence
@@ -568,3 +568,31 @@ def test_the_running_window_shows_itself_and_loads_the_requested_favourite(
 
     with SingleInstance(lock) as guard:
         assert guard.acquired
+
+
+def test_a_simulated_first_launch_opens_beside_a_running_studio(
+    taken: list[Message], window: Any, mocker: MockerFixture
+):
+    tray = mocker.patch.object(gui_cli, "create_tray_icon")
+
+    result = runner.invoke(app, ["gui", "--first-launch"])
+
+    assert result.exit_code == 0, result.output
+    assert taken == []
+    # Nothing saved is read or replaced
+    assert window.call_args.kwargs["layout_file"] is None
+    window.return_value.greet.assert_called_once()
+    tray.assert_not_called()
+
+
+def test_the_launcher_moves_things_as_the_setting_says(
+    window: Any, monkeypatch: pytest.MonkeyPatch
+):
+    assert window
+    monkeypatch.setattr(gui_cli.config, "load", lambda: Settings(animations=False))
+    runner.invoke(app, ["gui", "--no-tray"])
+    assert not motion.enabled()
+
+    monkeypatch.setattr(gui_cli.config, "load", Settings)
+    runner.invoke(app, ["gui", "--no-tray"])
+    assert motion.enabled()

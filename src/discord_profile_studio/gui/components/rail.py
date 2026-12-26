@@ -7,9 +7,10 @@ from PIL import Image, ImageChops, ImageTk
 
 from discord_profile_studio.gui import shapes, theme
 from discord_profile_studio.gui.components import icons
-from discord_profile_studio.gui.components.scrollable import X11_WHEEL_EVENTS
+from discord_profile_studio.gui.components.scrollable import STEP, X11_WHEEL_EVENTS, Glide
 from discord_profile_studio.gui.components.tooltip import Tooltip
 from discord_profile_studio.gui.favourites.item import shorten
+from discord_profile_studio.gui.motion import MOVE_MS, QUICK_MS, Motion, between, blend
 
 WIDTH = 204
 HEIGHT = 300
@@ -41,6 +42,23 @@ class RailItem:
     group: str = ""
 
 
+# How a badge looks: a plain disc that grows teeth and turns into the gear of the app's icon
+@dataclass(frozen=True, slots=True)
+class Badge:
+    teeth: float
+    turn: float
+    fill: str
+    glyph: str
+
+    def towards(self, goal: "Badge", part: float) -> "Badge":
+        return Badge(
+            between(self.teeth, goal.teeth, part),
+            between(self.turn, goal.turn, part),
+            blend(self.fill, goal.fill, part),
+            blend(self.glyph, goal.glyph, part),
+        )
+
+
 def initials(title: str) -> str:
     return "".join(word[0] for word in title.split()[:2]).upper() or "?"
 
@@ -61,6 +79,8 @@ class Rail(ttk.Frame):
     canvas: tk.Canvas
     scrollbar: ttk.Scrollbar
     tip: Tooltip
+    glide: Glide
+    motion: Motion
     colours: dict[str, str]
     title_font: tkfont.Font
     small_font: tkfont.Font
@@ -84,16 +104,20 @@ class Rail(ttk.Frame):
         self.theme = ("", "")
         self.seen = (0, 0)
         self.images: dict[tuple[object, ...], ImageTk.PhotoImage] = {}
+        # Each badge as it is drawn now, and the pictures of those that are changing
+        self.badges: dict[str, Badge] = {}
+        self.moving: dict[str, ImageTk.PhotoImage] = {}
 
     def build(self) -> None:
         # The scrollbar takes its room from the rows, the rail keeps its width
         self.pack_propagate(flag=False)
         self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0, takefocus=1)
-        self.scrollbar = ttk.Scrollbar(
-            self, orient="vertical", command=self._scroll_to, style="Rail.Vertical.TScrollbar"
-        )
+        self.scrollbar = ttk.Scrollbar(self, orient="vertical", style="Rail.Vertical.TScrollbar")
         self.canvas.configure(yscrollcommand=self.scrollbar.set)
         self.canvas.pack(side="left", fill="both", expand=True)
+        self.glide = Glide(self.canvas, self._moved)
+        self.motion = Motion(self.canvas)
+        self.scrollbar.configure(command=self.glide.jump)
         self.tip = _RowTip(self.canvas, self._tip_text)
         self._bind_events()
         self._recolour()
@@ -117,10 +141,13 @@ class Rail(ttk.Frame):
             if before != after:
                 self._paint(index)
 
+        self._change()
+
     def select(self, key: str) -> None:
         index = [item.key for item in self.items].index(key)
         self.selected = self.cursor = key
         self._paint_all()
+        self._change(MOVE_MS)
         self._reveal(index)
 
     def lock(self, *, locked: bool) -> None:
@@ -128,6 +155,7 @@ class Rail(ttk.Frame):
         self.pressed = None
         self._track()
         self._paint_all()
+        self._change()
 
     def _bind_events(self) -> None:
         canvas = self.canvas
@@ -175,6 +203,8 @@ class Rail(ttk.Frame):
         self.title_font = tkfont.Font(self, font=theme.HEADING_FONT)
         self.small_font = tkfont.Font(self, font=theme.SMALL_FONT)
         self.canvas.configure(background=self.colours["rail"])
+        self.motion.stop()
+        self.badges.clear()
         self._draw()
 
     def _draw(self) -> None:
@@ -214,6 +244,7 @@ class Rail(ttk.Frame):
 
         self._place_corners()
         self._paint_all()
+        self._change()
 
     def _paint_all(self) -> None:
         for index in range(len(self.items)):
@@ -222,36 +253,27 @@ class Rail(ttk.Frame):
     def _paint(self, index: int) -> None:
         item, c, tag = self.items[index], self.colours, f"row{index}"
         middle = self.tops[index] + self.row // 2
-        opened = item.key == self.selected
-        hovered = index == self.hover
-        # The open item stays readable while the rail is locked
-        dimmed = self.locked and not opened
+        dimmed = self._dimmed(item)
+        goal = self._goal(index)
+        look = self.badges.setdefault(item.key, goal)
+        badge = self._badge(item, look, keep=look == goal)
         self.canvas.delete(tag)
 
         if self.focused and not self.by_mouse and item.key == self.cursor:
             outline = self._outline()
             self.canvas.create_image(OUTLINE, middle, image=outline, anchor="w", tags=tag)
 
-        if dimmed:
-            glyph = c["disabled"]
-        elif opened:
-            glyph = c["accent_text"]
-        else:
-            glyph = c["icon_text"]
-
         centre = BADGE_LEFT + BADGE // 2
-        icon = icons.PLUS if item.add else item.icon
-        badge = self._badge(icon, glyph, (opened, hovered, item.problem))
-        self.canvas.create_image(centre, middle, image=badge, tags=tag)
+        self.canvas.create_image(centre, middle, image=badge, tags=(tag, f"badge{index}"))
 
-        if not icon:
+        if not self._icon(item):
             self.canvas.create_text(
                 centre,
                 middle,
                 text=initials(item.title),
                 font=self.title_font,
-                fill=glyph,
-                tags=tag,
+                fill=look.glyph,
+                tags=(tag, f"initials{index}"),
             )
 
         text = c["disabled"] if dimmed else c["text"]
@@ -279,30 +301,77 @@ class Rail(ttk.Frame):
         for corner in CORNERS:
             self.canvas.tag_raise(corner)
 
-    # A plain disc that becomes the gear of the app's icon when its page opens
-    def _badge(self, icon: str, glyph: str, state: tuple[bool, bool, bool]) -> ImageTk.PhotoImage:
-        opened, hovered, problem = state
+    # The open item stays readable while the rail is locked
+    def _dimmed(self, item: RailItem) -> bool:
+        return self.locked and item.key != self.selected
+
+    def _icon(self, item: RailItem) -> str:
+        return icons.PLUS if item.add else item.icon
+
+    def _goal(self, index: int) -> Badge:
+        item, c = self.items[index], self.colours
+
+        if item.key == self.selected:
+            return Badge(1, 2, c["accent"], c["accent_text"])
+
+        glyph = c["disabled" if self._dimmed(item) else "icon_text"]
+        return (
+            Badge(1, 1, c["icon_hover"], glyph)
+            if index == self.hover
+            else Badge(0, 0, c["icon"], glyph)
+        )
+
+    # Every badge that does not look as it should turns into what it is now
+    def _change(self, ms: int = QUICK_MS) -> None:
+        moves = [
+            (index, item, self.badges[item.key], self._goal(index))
+            for index, item in enumerate(self.items)
+            if self.badges[item.key] != self._goal(index)
+        ]
+
+        def step(part: float) -> None:
+            for index, item, start, goal in moves:
+                look = goal if part == 1 else start.towards(goal, part)
+                self.badges[item.key] = look
+                badge = self._badge(item, look, keep=part == 1)
+                self.canvas.itemconfigure(f"badge{index}", image=badge)
+                self.canvas.itemconfigure(f"initials{index}", fill=look.glyph)
+
+        self.motion.stop()
+
+        if moves:
+            self.motion.run(step, ms)
+
+    # Only a badge at rest is worth keeping, on its way it looks like this once
+    def _badge(self, item: RailItem, look: Badge, *, keep: bool) -> ImageTk.PhotoImage:
+        icon = self._icon(item)
 
         def draw() -> Image.Image:
             c = self.colours
             side = BADGE + 2 * RING
-            shape = shapes.gear if opened or hovered else shapes.disc
-            fill = c["accent"] if opened else c["icon_hover" if hovered else "icon"]
             image = Image.new("RGBA", (side, side), (0, 0, 0, 0))
 
-            if problem:
-                image.alpha_composite(shape(side, c["problem"]))
-                image.alpha_composite(shape(side - 4, c["rail"]), (2, 2))
+            def add(size: int, fill: str) -> None:
+                at = (side - size) // 2
+                image.alpha_composite(shapes.gear(size, fill, look.teeth, look.turn), (at, at))
 
-            image.alpha_composite(shape(BADGE, fill), (RING, RING))
+            if item.problem:
+                add(side, c["problem"])
+                add(side - 4, c["rail"])
+
+            add(BADGE, look.fill)
 
             if icon:
                 at = (side - GLYPH) // 2
-                image.alpha_composite(icons.draw(icon, GLYPH, glyph), (at, at))
+                image.alpha_composite(icons.draw(icon, GLYPH, look.glyph), (at, at))
 
             return image
 
-        return self._photo(("badge", icon, glyph, state), draw)
+        if keep:
+            return self._photo(("badge", icon, look, item.problem), draw)
+
+        self.moving[item.key] = ImageTk.PhotoImage(draw(), master=self)
+        return self.moving[item.key]
 
     def _outline(self) -> ImageTk.PhotoImage:
         width = max(self.canvas.winfo_width() - 2 * OUTLINE, 1)
@@ -423,10 +492,7 @@ class Rail(ttk.Frame):
         if old == self.hover:
             return
 
-        for index in (old, self.hover):
-            if index is not None:
-                self._paint(index)
-
+        self._change()
         self.tip.hide()
 
         if self.hover is not None:
@@ -434,12 +500,7 @@ class Rail(ttk.Frame):
 
     def _scroll(self, step: int) -> None:
         if self.total > self.canvas.winfo_height():
-            self.canvas.yview_scroll(step, "units")
-            self._moved()
-
-    def _scroll_to(self, *args: str) -> None:
-        self.tk.call(self.canvas, "yview", *args)
-        self._moved()
+            self.glide.by(step * STEP * self.canvas.winfo_height())
 
     def _reveal(self, index: int) -> None:
         top = self.tops[index] - GAP if index else 0
@@ -447,11 +508,9 @@ class Rail(ttk.Frame):
         view, visible = self.canvas.winfo_height(), self.canvas.canvasy(0)
 
         if top < visible:
-            self.canvas.yview_moveto(top / self.total)
+            self.glide.to(top)
         elif bottom > visible + view:
-            self.canvas.yview_moveto((bottom - view) / self.total)
-
-        self._moved()
+            self.glide.to(bottom - view)
 
     # The corners stay with the window while the rows scroll
     def _moved(self) -> None:

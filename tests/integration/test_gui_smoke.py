@@ -1926,7 +1926,7 @@ def test_the_favourites_start_folded_and_a_button_brings_them_back(application: 
     assert not application.favourites.winfo_ismapped()
     assert application.paned.sashpos(0) == layout.FOLDED_WIDTH
 
-    application.unfold_button.invoke()
+    application.strip.button.invoke()
     application.update()
 
     assert application.favourites.winfo_ismapped()
@@ -1960,7 +1960,7 @@ def test_folding_takes_the_keyboard_along(application: Application):
 
     application.fold(folded=True)
     application.update()
-    assert application.focus_lastfor() is application.unfold_button
+    assert application.focus_lastfor() is application.strip.button
 
     application.fold(folded=False)
     application.update()

@@ -62,6 +62,7 @@ to the account where the system allows it.
 |--------------------------|--------|-----------|----------------------------------------------------------------------------------|
 | `theme`                  | text   | `dark`    | Window theme, `dark` or `light`. Changed by View > Theme.                        |
 | `accent`                 | text   | empty     | Accent colour like `#EA580C`. Empty: the colour of the theme.                    |
+| `animations`             | switch | `true`    | Movement in the window. Changed by View > Animations. Read at start.             |
 | `token_backend`          | text   | `keyring` | Token store: `keyring`, `encrypted-file` or `auto`. Changed by `dps auth store`. |
 | `close_to_tray`          | switch | `true`    | Closing the window hides it in the tray. The window reads it at each close.      |
 | `autostart`              | switch | `false`   | Start the studio hidden in the tray at login.                                    |

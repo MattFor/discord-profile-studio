@@ -2,6 +2,8 @@ import tkinter as tk
 from collections.abc import Callable
 from tkinter import ttk
 
+from discord_profile_studio.gui.motion import QUICK_MS, Motion
+
 OFFSET = 6
 WRAP = 320
 MARGIN = 4
@@ -23,6 +25,7 @@ class Tooltip:
         self.wrap = wrap
         self.window: tk.Toplevel | None = None
         self.pending: str | None = None
+        self.motion = Motion(widget)
 
         widget.bind("<Enter>", lambda _: self.schedule(), add="+")
         for sequence in ("<Leave>", "<ButtonPress>", "<KeyPress>", "<Destroy>", "<Unmap>"):
@@ -70,11 +73,14 @@ class Tooltip:
 
         window.update_idletasks()
         window.geometry("+{}+{}".format(*self._position(window)))
+        window.wm_attributes("-alpha", 0)
         window.deiconify()
         self.window = window
+        self.motion.run(lambda part: window.wm_attributes("-alpha", part), QUICK_MS)
 
     def hide(self) -> None:
         self.cancel()
+        self.motion.stop()
 
         if self.window is not None:
             self.window.destroy()

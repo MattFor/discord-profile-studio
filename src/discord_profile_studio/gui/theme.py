@@ -527,7 +527,10 @@ def _tab(root: tk.Misc, theme: str, c: dict[str, str]) -> dict[str, Any]:
         return _image(root, f"{theme}-tab-{name}", image.convert("RGB"))
 
     flat, hover = c["background"], c["hover"]
+    # While the stroke is on its way to the tab it is drawn over it, see components.tabs
     looks = [
+        ("alternate", "selected", "focus", look("await", flat, c["accent"], painted=False)),
+        ("alternate", "selected", look("bare", flat, flat, painted=False)),
         ("selected", "focus", look("focus", flat, c["accent"], painted=True)),
         ("selected", look("open", flat, flat, painted=True)),
         ("active", look("hover", hover, hover, painted=False)),

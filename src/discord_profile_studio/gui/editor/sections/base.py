@@ -3,6 +3,7 @@ from abc import abstractmethod
 from contextlib import nullcontext
 from tkinter import ttk
 
+from discord_profile_studio.gui.components.scrollable import ScrollableFrame
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.gui.tokens import Guard, TokenAccess
@@ -10,6 +11,7 @@ from discord_profile_studio.gui.tokens import Guard, TokenAccess
 
 class EditorSection(ttk.Frame):
     section: Section
+    scroll: ScrollableFrame
 
     def __init__(
         self,

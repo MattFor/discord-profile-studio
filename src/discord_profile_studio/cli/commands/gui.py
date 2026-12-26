@@ -10,6 +10,7 @@ from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import ConfigError, StudioError
 from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.paths import favourites_file, lock_file, window_file
+from discord_profile_studio.gui import motion
 from discord_profile_studio.gui.app import Application
 from discord_profile_studio.gui.controller import StudioController
 from discord_profile_studio.gui.state import AppState
@@ -84,13 +85,17 @@ def _hand_off(guard: SingleInstance, favourite: str | None) -> bool:
     return False
 
 
-def _window(state: AppState) -> Application:
+def _window(state: AppState, *, first_launch: bool) -> Application:
     repository = FavouriteRepository(favourites_file())
     controller = StudioController(state, repository, BackgroundPresence())
+    motion.enable(on=_settings().animations)
 
     try:
         root = Application(
-            state, controller, layout_file=window_file(), notify=notifications.notify
+            state,
+            controller,
+            layout_file=None if first_launch else window_file(),
+            notify=notifications.notify,
         )
     except tk.TclError as e:
         fail(f"could not open the window, is a display available? ({e})")
@@ -116,6 +121,7 @@ def _launch(
     favourite: str | None,
     minimized: bool,
     tray: bool,
+    first_launch: bool = False,
 ) -> None:
     state = AppState()
 
@@ -127,12 +133,20 @@ def _launch(
 
     guard = SingleInstance(lock_file())
 
-    if _hand_off(guard, favourite):
+    # The simulated one opens beside a studio that runs
+    if not first_launch and _hand_off(guard, favourite):
         success("Discord Profile Studio is already running, brought its window to the front")
         return
 
     try:
-        _run(guard, state, favourite=favourite, minimized=minimized, tray=tray)
+        _run(
+            guard,
+            state,
+            favourite=favourite,
+            minimized=minimized,
+            tray=tray and not first_launch,
+            first_launch=first_launch,
+        )
     finally:
         guard.release()
 
@@ -144,12 +158,13 @@ def _run(
     favourite: str | None,
     minimized: bool,
     tray: bool,
+    first_launch: bool,
 ) -> None:
     if sys.platform == "win32":
         # The taskbar and the notifications then show the studio, not Python
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
 
-    root = _window(state)
+    root = _window(state, first_launch=first_launch)
     bridge = TrayBridge(root, guard.take_all, close_to_tray=lambda: _settings().close_to_tray)
 
     if tray:
@@ -162,7 +177,9 @@ def _run(
         if bridge.tray is not None and not notifications.supported():
             root.notify = bridge.tray.notify
 
-    bridge.install(minimized=minimized or _settings().start_minimized)
+    hidden = not first_launch and _settings().start_minimized
+    bridge.install(minimized=minimized or hidden)
+    root.greet()
     root.mainloop()
 
 
@@ -185,9 +202,16 @@ def launch(
         "--tray/--no-tray",
         help="Keep an icon in the system tray and close the window to it.",
     ),
+    first_launch: bool = typer.Option(
+        False,
+        "--first-launch",
+        hidden=True,
+        help="Open a second window as on a new computer, and forget its size and layout.",
+    ),
 ) -> None:
     _launch(
         favourite=favourite,
         minimized=minimized,
         tray=tray,
+        first_launch=first_launch,
     )
