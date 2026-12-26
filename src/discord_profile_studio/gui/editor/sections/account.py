@@ -573,14 +573,24 @@ class AccountSection(EditorSection):
         def work() -> str:
             name = canonical(chosen)
             open_store(name)
-            # Read after the store opens: a keyring prompt can take long enough for another save
-            settings = config.load()
-            settings.token_backend = name
-            config.save(settings)
+            return name
+
+        # On the Tk thread like every other save of the settings, so none overwrites another
+        def store(name: str) -> str | StudioError:
+            try:
+                settings = config.load()
+                settings.token_backend = name
+                config.save(settings)
+            except StudioError as e:
+                return e
+
             return name
 
         def finished(result: str | Exception) -> None:
             self._idle()
+
+            if isinstance(result, str):
+                result = store(result)
 
             if isinstance(result, Exception):
                 self._say(describe(result), problem=True)
