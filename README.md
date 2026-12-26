@@ -37,11 +37,11 @@ dps menu install  # adds the studio to the application menu
 
 ```bash
 dps gui                                                         # open the window
-dps fav save Coding -c 123456789012345678 -d "Writing docs"     # or save a favourite from the terminal
+dps fav save Coding -c 123456789012345678 -d "Writing docs"     # or save a favourite here
 dps presence apply Coding                                       # show it on Discord
 dps presence status                                             # what is shown now
 dps presence clear                                              # stop it
-dps widget add Coding 123456789012345678 --config widget.json   # add a widget copied from the Developer Portal
+dps widget add Coding 123456789012345678 --config widget.json   # add a widget from a file
 ```
 
 `123456789012345678` stands for the application ID from the [Developer Portal](https://discord.com/developers/applications).
