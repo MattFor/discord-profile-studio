@@ -2,6 +2,7 @@ import importlib
 import re
 import sys
 import tkinter as tk
+import webbrowser
 from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -60,6 +61,11 @@ SASH_TAG = "DpsSash"
 UNSAFE = re.compile(r'[\x00-\x1f<>:"/\\|?*]+')
 
 STRIP_PADDING = (4, 12, 4, 8)
+
+PROJECT_URL = "https://github.com/MattFor/discord-profile-studio"
+GUIDE_URL = f"{PROJECT_URL}/blob/master/docs/window.md"
+ISSUES_URL = f"{PROJECT_URL}/issues"
+SUPPORT_URL = "https://ko-fi.com/mattfor"
 
 type Notify = Callable[[str, str], bool]
 
@@ -385,6 +391,22 @@ class Application(tk.Tk):
             window = tk.Menu(self.menubar, name="window", tearoff=False)
             self.menubar.add_cascade(label="Window", menu=window)
 
+        # The name gives the menu its search field on macOS, but moves it to the far right on X11
+        support = tk.Menu(self.menubar, name="help" if self.aqua else "support", tearoff=False)
+
+        # macOS puts an entry of its own at the top, named after the app
+        if self.aqua:
+            self.createcommand("tk::mac::ShowHelp", lambda: self.browse(GUIDE_URL))
+        else:
+            support.add_command(label="User guide", command=lambda: self.browse(GUIDE_URL))
+
+        support.add_command(label="Report a problem", command=lambda: self.browse(ISSUES_URL))
+        support.add_separator()
+        support.add_command(
+            label="Support MattFor on Ko-fi", command=lambda: self.browse(SUPPORT_URL)
+        )
+        self.menubar.add_cascade(label="Help", menu=support, underline=0)
+
         self.configure(menu=self.menubar)
         self._bind_accelerators()
 
@@ -448,6 +470,10 @@ class Application(tk.Tk):
 
         if actions is not None:
             actions.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+
+    def browse(self, url: str) -> None:
+        if not webbrowser.open(url):
+            self.report(f"No browser opened, the address is {url}")
 
     def report(self, text: str, *, error: bool = False) -> None:
         self.status.set_message(text, error=error)

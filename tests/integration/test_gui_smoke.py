@@ -17,7 +17,7 @@ from discord_profile_studio.core import config
 from discord_profile_studio.core.config import Settings
 from discord_profile_studio.core.exceptions import ConfigError
 from discord_profile_studio.gui import app as app_module, layout, theme
-from discord_profile_studio.gui.app import TITLE, Application, file_name
+from discord_profile_studio.gui.app import GUIDE_URL, ISSUES_URL, TITLE, Application, file_name
 from discord_profile_studio.gui.components.accent_dialog import AccentDialog
 from discord_profile_studio.gui.controller import StudioController
 from discord_profile_studio.gui.editor import asset_picker
@@ -374,6 +374,25 @@ def test_the_menus_hold_file_view_and_presence(application: Application):
 
     if sys.platform not in {"darwin", "win32"}:
         assert file[-1] == "Quit"
+
+
+def test_the_help_menu_opens_the_guide_the_issues_and_ko_fi(
+    application: Application, monkeypatch: pytest.MonkeyPatch
+):
+    opened: list[str] = []
+    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url) or len(opened) < 3)
+    menu = application.nametowidget(application.menubar.entrycget("Help", "menu"))
+
+    if application.aqua:
+        application.tk.call("tk::mac::ShowHelp")
+    else:
+        menu.invoke("User guide")
+
+    menu.invoke("Report a problem")
+    menu.invoke("Support MattFor on Ko-fi")
+
+    assert opened == [GUIDE_URL, ISSUES_URL, "https://ko-fi.com/mattfor"]
+    assert "https://ko-fi.com/mattfor" in application.status.message.get()
 
 
 def test_an_empty_store_lists_no_favourites(application: Application):

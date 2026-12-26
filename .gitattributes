@@ -1,2 +1,7 @@
 * text=auto eol=lf
+
+# Encrypted with git-crypt, and left out of source archives
+/private/** filter=git-crypt diff=git-crypt -text
+/private export-ignore
+
 tests/fixtures/customrp/** -text
