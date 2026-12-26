@@ -179,3 +179,15 @@ def test_the_ring_follows_what_happens_in_the_window(application: Application):
     application.editor.show(Section.ACCOUNT)
     application.update()
     assert tour.at[:2] == (0, 0)
+
+
+def test_the_window_opens_as_it_was_left(application: Application, clock: Clock):
+    assert clock.now == 0
+    shown(application)
+
+    # What build() does, in a window that is on the screen like the launcher's
+    application._restore_layout()
+
+    assert not application.sliding.running
+    assert application.strip.winfo_manager() == "pack"
+    assert not application.favourites.winfo_manager()

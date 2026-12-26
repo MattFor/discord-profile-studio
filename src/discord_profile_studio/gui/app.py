@@ -1354,6 +1354,7 @@ class Application(tk.Tk):
         self.wanted = (saved.favourites, saved.preview or preview_min)
         self.normal = saved
         self.fold(folded=saved.folded)
+        self.sliding.finish()
         self.geometry(saved.geometry(screen, minimum, self._monitors()))
 
         if saved.maximised:
