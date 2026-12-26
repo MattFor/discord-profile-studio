@@ -31,7 +31,8 @@ dps fav save Coding -c 123456789012345678 -d "Writing docs"
 dps presence apply Coding
 ```
 
-See the [command line reference](docs/cli.md) and the [window guide](docs/window.md).
+See the [command line reference](docs/cli.md) and the [window guide](docs/window.md). A browser extension, an AI agent
+or your own program can [show presences too](docs/sources.md).
 
 ## Contributing
 
@@ -55,6 +56,7 @@ See the [command line reference](docs/cli.md) and the [window guide](docs/window
 - [x] Register autostart through the Windows run key and a Linux desktop entry.
 - [x] Guard against a second instance and hand off to the running one.
 - [x] Cover the models, storage, token store, and RPC layers with tests in CI.
+- [x] Let a browser extension, MCP clients and other programs show presences of their own.
 - [ ] Publish the first release to PyPI.
 
 ### Tasks
