@@ -57,8 +57,8 @@ the theme between dark and light. The preview cards follow it.
 | Stop presence         | Shift+F5     |
 | Quit (not on Windows) | Ctrl+Q       |
 
-On macOS, use Command instead of Ctrl. On Windows, use Alt+F4 to exit. File > Export writes the current favourite to a
-file.
+On macOS, use Command instead of Ctrl, and Command+W to close the window. On Windows, use Alt+F4 to exit. File > Export
+writes the current favourite to a file.
 
 ## The favourites list
 
@@ -180,7 +180,8 @@ to fix. If something else stops the presence, the window reports it.
 
 ## The tray
 
-With the tray on, the window keeps an icon in the system tray. The menu has three entries:
+With the tray on, the window keeps an icon in the system tray, which is the menu bar on macOS. The dot in the icon is
+filled while a presence is connected to Discord. The menu has three entries:
 
 | Entry               | Effect                                                      |
 |---------------------|-------------------------------------------------------------|
@@ -196,8 +197,9 @@ action. Linux needs `notify-send` or `gdbus` for it. On Windows it comes from th
 
 ### Close to tray
 
-With `close_to_tray` on (the default), closing the window hides it in the tray. With it off, or without a tray icon,
-closing the window quits the studio. The window reads the setting at each close, so a change applies at once:
+With `close_to_tray` on (the default), closing the window hides it in the tray. On macOS, a click on the icon in the
+Dock also brings it back. With the setting off, or without a tray icon, closing the window quits the studio. The window
+reads the setting at each close, so a change applies at once:
 
 ```console
 $ dps config set close_to_tray false
@@ -205,7 +207,7 @@ $ dps config set close_to_tray false
 
 ### Autostart
 
-Autostart starts the studio hidden in the tray when you log in. It works on Windows and Linux.
+Autostart starts the studio hidden in the tray when you log in.
 
 ```console
 $ dps tray autostart --enable

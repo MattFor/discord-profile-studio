@@ -1,13 +1,33 @@
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).parent
 ICONS = ROOT / "icons"
 FONTS = ROOT / "fonts"
 
-TRAY_CONNECTED = ICONS / "tray_connected.png"
-TRAY_IDLE = ICONS / "tray_idle.png"
+# Drawn by tools/icons.py
+ICON = ICONS / "icon.png"
+ICON_SMALL = ICONS / "icon_small.png"
+ICON_MACOS = ICONS / "icon_macos.png"
+ICON_WINDOWS = ICONS / "icon.ico"
 
-__all__ = ["FONTS", "ICONS", "ROOT", "TRAY_CONNECTED", "TRAY_IDLE", "tray_icon"]
+# macOS wants a shape only, and colours it like the rest of the menu bar
+_KIND = "_template" if sys.platform == "darwin" else ""
+TRAY_CONNECTED = ICONS / f"tray_connected{_KIND}.png"
+TRAY_IDLE = ICONS / f"tray_idle{_KIND}.png"
+
+__all__ = [
+    "FONTS",
+    "ICON",
+    "ICONS",
+    "ICON_MACOS",
+    "ICON_SMALL",
+    "ICON_WINDOWS",
+    "ROOT",
+    "TRAY_CONNECTED",
+    "TRAY_IDLE",
+    "tray_icon",
+]
 
 
 def tray_icon(*, connected: bool) -> Path:

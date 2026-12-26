@@ -298,6 +298,26 @@ Open the studio window, or bring a running one to the front. See [the window gui
 | `--minimized`            | Start hidden in the tray, or minimised when there is no tray.              |
 | `--tray`, `--no-tray`    | Keep an icon in the system tray and close the window to it. Default: tray. |
 
+## dps menu
+
+Put the studio in the application menu of the system.
+
+### dps menu install
+
+Add the studio, with its icon, to the application menu of this user. The command prints the path of the entry:
+
+| System  | Entry                                                                        |
+|---------|------------------------------------------------------------------------------|
+| Linux   | `~/.local/share/applications/discord-profile-studio.desktop`                 |
+| Windows | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Discord Profile Studio.lnk` |
+| macOS   | `Discord Profile Studio.app` in the Applications folder of the home folder   |
+
+Run it again after you move or replace the Python environment that holds `dps`.
+
+### dps menu remove
+
+Remove the entry and its icon.
+
 ```console
 $ dps gui --favourite Coding --minimized
 ```
@@ -375,8 +395,9 @@ Studio is not running, no presence is running
 
 Start the studio hidden in the tray when you log in. Without a flag, print `enabled` or `disabled`. The login entry
 decides. A warning appears when the stored `autostart` setting differs. Autostart works on Windows (the `Run` key of
-the current user) and on Linux (`~/.config/autostart/discord-profile-studio.desktop`). On other systems there is no
-login entry: the command prints `disabled`, `--disable` stores the setting and succeeds, and only `--enable` fails.
+the current user), on Linux (`~/.config/autostart/discord-profile-studio.desktop`) and on macOS
+(`~/Library/LaunchAgents/com.mattfor.discord-profile-studio.plist`). On other systems there is no login entry: the
+command prints `disabled`, `--disable` stores the setting and succeeds, and only `--enable` fails.
 
 ```console
 $ dps tray autostart --enable

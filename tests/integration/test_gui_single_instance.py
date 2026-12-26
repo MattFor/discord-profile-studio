@@ -379,6 +379,9 @@ class ClickableTray:
     def set_tooltip(self, text: str) -> None:
         pass
 
+    def set_state(self, *, connected: bool) -> None:
+        pass
+
     def notify(self, title: str, message: str) -> bool:
         return bool(title and message)
 

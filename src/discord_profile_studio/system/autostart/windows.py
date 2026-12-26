@@ -1,16 +1,13 @@
-import shutil
-import sys
 import winreg
 from collections.abc import Callable
-from pathlib import Path
 
 from discord_profile_studio.core.exceptions import AutostartError
 from discord_profile_studio.system.autostart.base import (
     APP_NAME,
-    MODULE_COMMAND,
     START_MINIMIZED,
     AutostartBackend,
 )
+from discord_profile_studio.system.launcher import window_command
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
@@ -19,21 +16,9 @@ class WindowsAutostart(AutostartBackend):
     def __init__(self, value_name: str = APP_NAME) -> None:
         self.value_name: str = value_name
 
-    def _target(self) -> str:
-        exe = shutil.which("discord-profile-studio-gui")
-        if exe:
-            return f'"{exe}"'
-
-        py = Path(sys.executable)
-        if py.name.lower() == "python.exe":
-            py = py.with_name(name="pythonw.exe")
-        return f'"{py}" {MODULE_COMMAND}'
-
     def command(self, *, minimized: bool) -> str:
-        cmd = self._target()
-        if minimized:
-            cmd = cmd + " " + START_MINIMIZED
-        return cmd
+        program, *rest = window_command()
+        return " ".join([f'"{program}"', *rest, *([START_MINIMIZED] if minimized else [])])
 
     def enabled(self) -> bool:
         try:

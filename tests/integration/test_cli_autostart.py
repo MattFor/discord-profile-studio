@@ -10,8 +10,8 @@ from discord_profile_studio.cli.commands import config as config_cli, gui as gui
 from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import AutostartError, ConfigError
 from discord_profile_studio.gui import app as gui_app
-from discord_profile_studio.system.autostart import factory, linux
-from discord_profile_studio.system.autostart.base import MODULE_COMMAND
+from discord_profile_studio.system import launcher
+from discord_profile_studio.system.autostart import factory
 from discord_profile_studio.system.autostart.linux import LinuxAutostart
 from tests.conftest import FakeAutostart
 
@@ -39,7 +39,7 @@ def launches(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
 def no_backend(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(login, "backend", factory.backend)
     monkeypatch.setattr(login, "supported", factory.supported)
-    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(sys, "platform", "freebsd14")
 
 
 def dps(*args: str) -> Result:
@@ -51,7 +51,7 @@ def stored(settings: Path) -> bool:
 
 
 def exec_argv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, script: str | None) -> list[str]:
-    monkeypatch.setattr(linux.shutil, "which", lambda _: script)
+    monkeypatch.setattr(launcher, "installed_script", lambda _: script)
     entry = LinuxAutostart(autostart_dir=tmp_path).render_desktop_entry(minimized=True)
     value = next(line for line in entry.splitlines() if line.startswith("Exec="))
     return split_exec(value.removeprefix("Exec=").replace("\\\\", "\\").replace("%%", "%"))
@@ -186,7 +186,7 @@ def test_switching_on_without_a_backend_fails_clearly(settings: Path, args: tupl
     result = dps(*args)
 
     assert result.exit_code == 1
-    assert "not supported on platform darwin" in result.output
+    assert "not supported on platform freebsd14" in result.output
     assert not settings.exists()
 
 
@@ -242,6 +242,7 @@ def test_linux_exec_keeps_the_script_path_as_one_argument(
     assert exec_argv(monkeypatch, tmp_path, script) == [script, "--minimized"]
 
 
+@pytest.mark.posix
 def test_linux_exec_keeps_an_interpreter_path_with_spaces_as_one_argument(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
@@ -312,11 +313,12 @@ def test_registered_gui_script_opens_the_studio_minimised(
     assert launches == [{"favourite": None, "minimized": True, "tray": True}]
 
 
+@pytest.mark.posix
 def test_registered_module_fallback_opens_the_studio_minimised(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, launches: list[dict[str, object]]
 ):
     argv = exec_argv(monkeypatch, tmp_path, None)
-    assert argv[:3] == [sys.executable, *MODULE_COMMAND.split()[:2]]
+    assert argv[:3] == [sys.executable, "-m", "discord_profile_studio"]
 
     result = dps(*argv[3:])
 
@@ -331,7 +333,7 @@ def test_windows_run_key_command_opens_the_studio_minimised(
 ):
     from discord_profile_studio.system.autostart import windows  # noqa: PLC0415
 
-    monkeypatch.setattr(windows.shutil, "which", lambda _: script)
+    monkeypatch.setattr(launcher, "installed_script", lambda _: script)
     command = windows.WindowsAutostart().command(minimized=True)
     arguments = command.split('" ', 1)[1].split()
 
@@ -355,6 +357,6 @@ def test_windows_counts_any_run_key_value_as_enabled(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(
         windows.winreg, "QueryValueEx", lambda *_: (r'"D:\old venv\pythonw.exe" -m x', 1)
     )
-    monkeypatch.setattr(windows.shutil, "which", lambda _: None)
+    monkeypatch.setattr(launcher, "installed_script", lambda _: None)
 
     assert windows.WindowsAutostart().enabled()

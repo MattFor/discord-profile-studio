@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test build extension clean
+.PHONY: install lint format typecheck test build extension icons clean
 
 install:
 	pip install -e ".[dev]"
@@ -23,6 +23,10 @@ extension:
 	mkdir -p dist
 	rm -f dist/discord-profile-studio.xpi
 	cd extension && python -m zipfile -c ../dist/discord-profile-studio.xpi *
+
+# Needs cairosvg, which is not in the dev extra
+icons:
+	python tools/icons.py
 
 clean:
 	rm -rf build dist .pytest_cache .ruff_cache htmlcov .coverage
