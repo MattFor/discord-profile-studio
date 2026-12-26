@@ -792,6 +792,7 @@ def test_a_sign_out_message_scrolls_into_view_in_a_low_window(root: tk.Tk, secti
     section.sign_out()
     form = form_of(section, SignOutForm)
     form.check.invoke()
+    root.update()
     section.scroll.canvas.yview_moveto(0)
     root.update()
     assert not in_view(section, form.message)

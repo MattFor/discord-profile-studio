@@ -139,7 +139,19 @@ class Application(tk.Tk):
 
     def build(self) -> None:
         # Invisible until it is complete, or it would open empty and fill in piece by piece
+        x11 = self.tk.call("tk", "windowingsystem") == "x11"
+        before = self.wm_state()
+
+        # X11 drops the setting while the window does not exist there yet
+        if x11:
+            self.withdraw()
+            self.update_idletasks()
+
         self.wm_attributes("-alpha", 0)
+
+        if x11:
+            self.wm_state(before)
+
         self.theme_name.set(theme.apply(self, self._saved_theme()))
         self._build_menus()
         self.status.build()
