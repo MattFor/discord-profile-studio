@@ -162,7 +162,8 @@ def test_a_tray_without_transparency_still_shows_the_icon(tray: Any, clicks: lis
     icon = until(panel.docked)
 
     assert icon.get_geometry().depth == panel.display.screen().root_depth
-    assert until(lambda: panel.picture(icon))[:3] == bytes(3)
+    # What was on the screen before can show for a moment
+    assert until(lambda: (panel.picture(icon) or b"-")[:3] == bytes(3))
 
 
 def test_a_tray_that_starts_later_gets_the_icon(tray: Any, clicks: list[object]):

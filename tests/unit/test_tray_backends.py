@@ -219,6 +219,36 @@ def test_a_stopped_icon_takes_no_update(tray: TrayBackend, running: Any):
     assert running.title == "Idle"
 
 
+# pystray waits for ever for a loop that has ended, which a second stop would ask
+def test_a_stop_while_the_icon_starts_stops_it_once(
+    tray: TrayBackend, icons: list[Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    stops: list[str] = []
+    pystray: Any = sys.modules["pystray"]
+    picture = tmp_path / "icon.png"
+    Image.new("RGBA", (4, 4)).save(picture)
+
+    class StartingIcon(pystray.Icon):
+        def run(self, setup: Callable[[object], None]) -> None:
+            tray.stop()
+            super().run(setup)
+
+        def stop(self) -> None:
+            stops.append("stop")
+            super().stop()
+
+    monkeypatch.setattr(pystray, "Icon", StartingIcon)
+    tray.run(TrayMenu([]), picture, "Studio")
+
+    assert len(icons) == 1
+    assert stops == ["stop"]
+
+    # The next run is not stopped
+    monkeypatch.setattr(StartingIcon, "run", lambda *_: stops.append("run"))
+    tray.run(TrayMenu([]), picture, "Studio")
+    assert stops == ["stop", "run"]
+
+
 def test_a_stop_before_the_run_cancels_only_that_run(
     tray: TrayBackend, menu: TrayMenu, icons: list[Any]
 ):

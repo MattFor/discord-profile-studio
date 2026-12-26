@@ -68,6 +68,7 @@ class PystrayBackend(TrayBackend, ABC):
         self._lock = threading.Lock()
         self._icon: Any = None
         self._stopped = False
+        self._ready = False
 
     def icon_type(self) -> Callable[..., Any]:
         return pystray.Icon
@@ -90,8 +91,11 @@ class PystrayBackend(TrayBackend, ABC):
             active.visible = True
 
             with self._lock:
-                if self._stopped:
-                    active.stop()
+                self._ready = True
+                stopped = self._stopped
+
+            if stopped:
+                active.stop()
 
         try:
             icon.run(setup=on_ready)
@@ -99,6 +103,7 @@ class PystrayBackend(TrayBackend, ABC):
             with self._lock:
                 self._icon = None
                 self._stopped = False
+                self._ready = False
 
     def update(self, menu: TrayMenu, icon_path: Path, tooltip: str) -> None:
         with self._lock:
@@ -115,7 +120,9 @@ class PystrayBackend(TrayBackend, ABC):
     def stop(self) -> None:
         with self._lock:
             self._stopped = True
-            icon = self._icon
+            # Before that, the icon stops itself as soon as it is ready. A second stop would wait
+            # for ever for a loop that has ended
+            icon = self._icon if self._ready else None
             self._icon = None
 
         if icon is not None:
