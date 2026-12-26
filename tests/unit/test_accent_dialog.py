@@ -49,7 +49,15 @@ def test_the_default_comes_back(root: tk.Tk, seen: list[str]):
 def test_it_closes_with_the_escape_key_and_keeps_the_colour(root: tk.Tk, seen: list[str]):
     root.deiconify()
     dialog = opened(root, "#c2410c", seen)
-    root.after(50, lambda: dialog.event_generate("<Escape>"))
+
+    # Again until it works, a key pressed before the dialog has the focus is lost
+    def press() -> None:
+        if dialog.winfo_exists():
+            root.after(50, press)
+            dialog.focus_force()
+            dialog.event_generate("<Escape>")
+
+    root.after(50, press)
 
     dialog.show()
 
