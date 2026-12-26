@@ -171,6 +171,28 @@ def test_a_cancelled_prompt_returns_none_and_asks_again_next_time(
     assert ask.call_count == 2
 
 
+@pytest.mark.parametrize("nested", [False, True])
+def test_a_cancelled_prompt_answers_everyone_who_waited_for_it(
+    access: TokenAccess, isolated: Path, mocker: MockerFixture, *, nested: bool
+):
+    existing(isolated)
+    ask = answers(mocker, None, PASSPHRASE)
+    found: list[TokenStore | None] = []
+
+    access.store(found.append)
+
+    if nested:
+        access.opened(lambda _: access.store(found.append))
+    else:
+        access.store(found.append)
+
+    wait(access.parent, lambda: len(found) == 2)
+
+    assert found == [None, None]
+    assert ask.call_count == 1
+    assert unlocked(access) is not None
+
+
 def test_cancelling_the_repeat_returns_none(access: TokenAccess, mocker: MockerFixture):
     answers(mocker, PASSPHRASE, None)
 
