@@ -8,7 +8,7 @@ import pytest
 
 from discord_profile_studio.gui import theme
 from discord_profile_studio.gui.components.background import run_in_background
-from discord_profile_studio.gui.components.prompt import TextPrompt
+from discord_profile_studio.gui.components.prompt import TextPrompt, ask_text
 from discord_profile_studio.gui.components.scrollable import ScrollableFrame
 from discord_profile_studio.gui.components.status_bar import StatusBar, sentence
 from discord_profile_studio.gui.components.tooltip import Tooltip
@@ -89,6 +89,26 @@ def test_a_tooltip_text_can_change_with_the_widget(root: tk.Tk):
     text[0] = "second"
 
     assert tip.current_text() == "second"
+
+
+def test_a_tooltip_at_the_bottom_of_the_screen_stays_on_it_beside_the_widget(root: tk.Tk):
+    root.geometry(f"200x40+40+{root.winfo_screenheight() - 50}")
+    root.deiconify()
+    button = ttk.Button(root, text="Save")
+    button.pack()
+    root.update()
+    tip = Tooltip(button, "Save the favourite\nand what changed in it")
+
+    tip.show()
+    root.update()
+
+    assert tip.window is not None
+    top = tip.window.winfo_rooty()
+    bottom = top + tip.window.winfo_height()
+    button_top = button.winfo_rooty()
+    assert 0 <= top < bottom <= root.winfo_screenheight()
+    assert bottom <= button_top or top >= button_top + button.winfo_height()
+    tip.hide()
 
 
 def test_an_empty_tooltip_shows_nothing(root: tk.Tk):
@@ -190,6 +210,138 @@ def test_the_prompt_strips_the_answer_and_cancel_gives_none(root: tk.Tk):
     second.build()
     second.cancel()
     assert second.result is None
+
+
+# The dialog blocks until it closes, so the answer comes from a timer
+def asked(root: tk.Tk, answer: Callable[[TextPrompt], None]) -> str | None:
+    waited = 0
+
+    def reply() -> None:
+        nonlocal waited
+        [prompt] = [child for child in root.winfo_children() if isinstance(child, TextPrompt)]
+
+        # A busy machine shows it late; after 10 s it goes, so a test fails and does not hang
+        if not prompt.winfo_viewable() and waited < 50:
+            waited += 1
+            root.after(200, reply)
+            return
+
+        try:
+            answer(prompt)
+        finally:
+            if prompt.winfo_exists():
+                prompt.destroy()
+
+    root.after(200, reply)
+    return ask_text(root, "Rename", "New name", "Coding")
+
+
+def test_a_dialog_belongs_to_its_window_only_while_that_shows(root: tk.Tk):
+    hidden = TextPrompt(root, "Save", "Name")
+    hidden.build()
+    assert not str(hidden.transient())
+
+    root.deiconify()
+    root.update()
+    shown = TextPrompt(root, "Save", "Name")
+    shown.build()
+    assert str(shown.transient()) == str(root)
+
+
+def test_asking_for_a_text_holds_the_window_until_the_answer(root: tk.Tk):
+    root.geometry("700x500+60+40")
+    root.deiconify()
+    root.update()
+    seen: list[tuple[str, bool, int]] = []
+
+    def answer(prompt: TextPrompt) -> None:
+        middle = prompt.winfo_rootx() + prompt.winfo_width() // 2
+        owner = root.winfo_rootx() + root.winfo_width() // 2
+        seen.append((prompt.title(), root.grab_current() is prompt, abs(middle - owner)))
+        prompt.value.set("Late night")
+        prompt.ok()
+
+    assert asked(root, answer) == "Late night"
+
+    [(title, held, off_centre)] = seen
+    assert title == "Rename"
+    assert held
+    assert off_centre <= 20
+    assert root.grab_current() is None
+
+
+@pytest.mark.parametrize("hidden", [True, False])
+def test_a_question_is_on_the_screen_wherever_its_window_is(root: tk.Tk, *, hidden: bool):
+    if not hidden:
+        root.geometry("120x80+0+0")
+        root.deiconify()
+        root.update()
+
+    places: list[tuple[int, int, int, int]] = []
+
+    def answer(prompt: TextPrompt) -> None:
+        left, top = prompt.winfo_rootx(), prompt.winfo_rooty()
+        places.append((left, top, left + prompt.winfo_width(), top + prompt.winfo_height()))
+        prompt.cancel()
+
+    assert asked(root, answer) is None
+
+    [(left, top, right, bottom)] = places
+    assert left >= 0
+    assert top >= 0
+    assert right <= root.winfo_screenwidth()
+    assert bottom <= root.winfo_screenheight()
+
+
+def wheel_down(root: tk.Tk, widget: tk.Misc) -> None:
+    if root.tk.call("tk", "windowingsystem") == "x11":
+        widget.event_generate("<Button-5>")
+    else:
+        widget.event_generate("<MouseWheel>", delta=-120)
+
+    root.update()
+
+
+def test_the_wheel_scrolls_only_the_frame_under_the_pointer(root: tk.Tk):
+    root.geometry("200x150")
+    root.deiconify()
+    frame = ScrollableFrame(root)
+    frame.build()
+    frame.pack(fill="both", expand=True)
+    rows = [ttk.Label(frame.inner, text=f"row {n}") for n in range(30)]
+
+    for row in rows:
+        row.pack()
+
+    root.update()
+    wheel_down(root, rows[0])
+    assert frame.canvas.yview()[0] == 0
+
+    frame.event_generate("<Enter>")
+    wheel_down(root, rows[0])
+    scrolled = frame.canvas.yview()[0]
+    assert scrolled > 0
+
+    frame.event_generate("<Leave>")
+    wheel_down(root, rows[0])
+    assert frame.canvas.yview()[0] == scrolled
+
+
+def test_the_wheel_moves_nothing_while_everything_fits(root: tk.Tk):
+    root.geometry("200x150")
+    root.deiconify()
+    frame = ScrollableFrame(root)
+    frame.build()
+    frame.pack(fill="both", expand=True)
+    row = ttk.Label(frame.inner, text="one")
+    row.pack()
+    root.update()
+    top = row.winfo_rooty()
+
+    frame.event_generate("<Enter>")
+    wheel_down(root, row)
+
+    assert row.winfo_rooty() == top
 
 
 def test_a_scrollable_frame_hides_its_scrollbar_while_everything_fits(root: tk.Tk):

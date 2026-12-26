@@ -94,8 +94,11 @@ def _serve(listener: Listener, handle: Callable[[Message], Message], stopped: Ev
                 return
 
             try:
-                request = cast("Message", json.loads(connection.recv_bytes()))
-                connection.send_bytes(json.dumps(handle(request)).encode())
+                request = json.loads(connection.recv_bytes())
+
+                if type(request) is dict:
+                    answer = handle(cast("Message", request))
+                    connection.send_bytes(json.dumps(answer).encode())
             except (OSError, EOFError, ValueError):
                 continue
 
@@ -127,13 +130,11 @@ class Server:
         self._stopped.set()
         endpoint = str(self._listener.address)
 
-        if sys.platform != "win32" or self._thread is None:
+        if self._thread is None:
             self._listener.close()
-
-            if self._thread is not None:
-                self._thread.join(2.0)
         else:
-            # Let _serve exit before closing PipeListener so it cannot queue a fresh handle
+            # Let _serve exit first: PipeListener could queue a fresh handle, and closing a socket
+            # does not end a waiting accept
             self._thread.join(0.02)
 
             if self._thread.is_alive():

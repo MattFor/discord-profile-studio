@@ -177,7 +177,7 @@ class PreviewPanel(ttk.Frame):
         self.landed = self.canvas.canvasy(0)
 
     def _recolour(self) -> None:
-        self.canvas.configure(background=theme.palette(theme.current(self))["background"])
+        self.canvas.configure(background=theme.colours(self)["background"])
 
     def retry_names(self) -> None:
         self.images.retry_names()

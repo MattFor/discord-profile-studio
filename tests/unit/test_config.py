@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import errno
 import json
+import os
 import stat
 from typing import TYPE_CHECKING
 
@@ -62,6 +64,28 @@ def test_load_rejects_malformed_settings(settings_path: Path, contents: str):
 
     with pytest.raises(ConfigError):
         load(settings_path)
+
+
+def test_load_rejects_settings_that_are_not_text(settings_path: Path):
+    write_private(settings_path, b"\xff\xfe\x00garbage")
+
+    with pytest.raises(ConfigError, match="Could not read the settings"):
+        load(settings_path)
+
+
+def test_a_failed_save_keeps_the_settings_stored_before(
+    settings_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def full(_: int) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    save(Settings(account="main"), settings_path)
+    monkeypatch.setattr(os, "fsync", full)
+
+    with pytest.raises(ConfigError, match=r"Could not write the settings .*No space left"):
+        save(Settings(account="other"), settings_path)
+
+    assert load(settings_path).account == "main"
 
 
 @pytest.mark.posix

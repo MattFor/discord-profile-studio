@@ -1,14 +1,17 @@
 import os
 import secrets
+import tempfile
 import threading
 import time
 from collections.abc import Iterator
 from io import RawIOBase
+from pathlib import Path
 
 import pytest
 
 from discord_profile_studio.core.exceptions import DiscordUnavailableError
 from discord_profile_studio.rpc import PresenceClient, ipc
+from tests.conftest import DiscordIpc
 
 
 def nothing_waiting(_: int) -> int:
@@ -46,6 +49,22 @@ def test_a_socket_of_another_user_is_not_discord(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(os, "getuid", lambda: stranger)
 
     assert not ipc.is_discord_running()
+
+
+@pytest.mark.posix
+@pytest.mark.parametrize("folder", ["app/com.discordapp.Discord", "snap.discord"])
+def test_a_sandboxed_discord_with_a_later_number_is_found(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch, folder: str
+):
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(sock_dir))
+    monkeypatch.setattr(tempfile, "tempdir", str(sock_dir))
+    assert not ipc.is_discord_running()
+
+    (sock_dir / folder).mkdir(parents=True)
+    discord = DiscordIpc(sock_dir / folder / "discord-ipc-3")
+
+    assert ipc.is_discord_running()
+    discord.close()
 
 
 def test_timed_pipe_gives_up_when_nothing_arrives(

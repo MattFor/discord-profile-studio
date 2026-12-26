@@ -37,34 +37,75 @@ from discord_profile_studio.models import (
 )
 from discord_profile_studio.rpc import ipc
 from discord_profile_studio.system.autostart import AutostartBackend
-from discord_profile_studio.widgets.api import API, IDENTITY_API, token_account
+from discord_profile_studio.widgets.api import API, token_account
 
 WIDGET_APP = "1234567890"
 WIDGET_OWNER = "42"
 WIDGET_TOKEN = Token(kind=TokenKind.BOT, access_token="bot-secret-token")
 
-WIDGET_CONFIG = {
+WIDGET_CONFIG: dict[str, Any] = {
+    "application_id": WIDGET_APP,
     "config_id": "99",
+    "display_name": "Season stats",
     "status": "draft",
-    "surfaces": [
-        {
-            "components": [
-                {
-                    "fields": [
-                        {"value_type": "static", "value": "Season 3", "presentation_type": "text"},
-                        {"value_type": "data", "value": "rank", "presentation_type": "text"},
-                        {"value_type": "data", "value": "level", "presentation_type": "integer"},
-                    ],
+    "surfaces": {
+        "widget_top": {
+            "layout": "widget_top_hero",
+            "components": {
+                "title": {
+                    "fields": {
+                        "text": {
+                            "value_type": "data",
+                            "value": "rank",
+                            "presentation_type": "text",
+                        },
+                    },
                 },
-                {
-                    "fields": [
-                        {"value_type": "data", "value": "cover", "presentation_type": "image"},
-                        {"value_type": "data", "value": "level", "presentation_type": "number"},
-                    ],
+                "subtitle_1": {
+                    "fields": {
+                        "text": {
+                            "value_type": "custom_string",
+                            "value": "Season 3",
+                            "presentation_type": "text",
+                        },
+                    },
                 },
-            ],
+            },
         },
-    ],
+        "widget_bottom": {
+            "layout": "widget_bottom_stats",
+            "components": {
+                "stat_1": {
+                    "fields": {
+                        "value": {
+                            "value_type": "data",
+                            "value": "level",
+                            "presentation_type": "number",
+                        },
+                        "label": {
+                            "value_type": "custom_string",
+                            "value": "Level",
+                            "presentation_type": "text",
+                        },
+                    },
+                },
+            },
+        },
+        "add_widget_preview": {
+            "layout": "add_widget_preview_hero",
+            "components": {
+                "hero_image": {
+                    "fields": {
+                        "image": {
+                            "value_type": "data",
+                            "value": "cover",
+                            "presentation_type": "image",
+                        },
+                    },
+                },
+            },
+        },
+    },
 }
 
 PLATFORM_MARKERS = {
@@ -256,9 +297,8 @@ class MemoryStore:
 class FakeDiscord:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, dict[str, str], object]] = []
-        identity = (
-            f"{IDENTITY_API}/applications/{WIDGET_APP}/users/{WIDGET_OWNER}/identities/0/profile"
-        )
+        profile = f"{API}/applications/{WIDGET_APP}/users/{WIDGET_OWNER}/identities/0/profile"
+        identities = f"{API}/users/{WIDGET_OWNER}/application-identities/{WIDGET_APP}"
         application = {"id": WIDGET_APP, "name": "Stats", "owner": {"id": WIDGET_OWNER}}
         self.routes: dict[tuple[str, str], httpx.Response | httpx.HTTPError] = {
             ("GET", f"{API}/oauth2/applications/@me"): httpx.Response(200, json=application),
@@ -266,7 +306,8 @@ class FakeDiscord:
                 200,
                 json=[WIDGET_CONFIG],
             ),
-            ("PATCH", identity): httpx.Response(204),
+            ("GET", identities): httpx.Response(200, json={"identities": []}),
+            ("PATCH", profile): httpx.Response(204),
         }
 
     def __call__(

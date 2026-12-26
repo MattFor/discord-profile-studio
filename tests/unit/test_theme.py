@@ -321,3 +321,48 @@ def test_a_widget_destroyed_during_a_switch_does_not_stop_it(root: tk.Tk):
 
     assert sent
     assert not second.winfo_exists()
+
+
+ACCENTS = ["#000000", "#ffffff", "#1a1b1f", "#eceef2", "#808080", "#ffcc00", "#ff0000", "#00ff00"]
+
+
+# Whatever colour is picked, a button can be read and a focus ring can be seen
+@pytest.mark.parametrize("name", theme.THEMES)
+@pytest.mark.parametrize("accent", [*ACCENTS, "#0000ff", "#5865f3", "#25272e", "#00ffff"])
+def test_any_accent_stays_readable_and_visible(name: str, accent: str):
+    colours = theme.palette(name, accent)
+
+    for surface in ("background", "panel", "field"):
+        assert contrast(colours["accent"], colours[surface]) >= 3
+
+    for state in ("accent", "accent_hover", "accent_pressed"):
+        assert contrast(colours["accent_text"], colours[state]) >= 4.5
+
+
+@pytest.mark.parametrize("name", theme.THEMES)
+def test_an_accent_that_already_stands_out_is_used_as_chosen(name: str):
+    assert theme.palette(name, "#EA580C")["accent"] == "#ea580c"
+
+
+@pytest.mark.parametrize("accent", ["", "  ", "#5865F2", "purple", "#12"])
+def test_no_accent_the_default_one_or_a_wrong_one_leaves_the_theme_as_it_is(accent: str):
+    assert theme.palette("dark", accent) == theme.palette("dark")
+
+
+@pytest.mark.gui
+def test_an_accent_restyles_the_open_window_and_goes_again(root: tk.Tk):
+    theme.apply(root, "dark", "#ea580c")
+    style = ttk.Style(root)
+
+    assert theme.in_use(root) == ("dark", "#ea580c")
+    assert theme.colours(root)["accent"] == "#ea580c"
+    assert str(style.lookup("TEntry", "selectbackground")) == "#ea580c"
+
+    theme.apply(root, "light", theme.accent(root))
+
+    assert theme.in_use(root) == ("light", "#ea580c")
+
+    theme.apply(root, "light")
+
+    assert theme.in_use(root) == ("light", "")
+    assert str(style.lookup("TEntry", "selectbackground")) == theme.LIGHT["accent"]

@@ -6,9 +6,15 @@
 
 - The studio window: favourites list, editor and live preview side by side, with dark and light themes. A column of
   icons opens the pages of each tab and marks a page that has a field to fix.
-- Widgets tab: add a widget by application ID or from a sample file, edit its values with checks as you type, reorder,
-  refresh from Discord, replace or forget its bot token, and push to your profile.
-- Widget cards in the preview, with images loaded and cached in the background.
+- Widgets tab: add a widget by application ID or from a file, edit its values with checks as you type, reorder, refresh
+  from Discord, replace or forget its bot token, and push to your profile.
+- Widget cards in the preview with the layout from the Developer Portal: header, statistics, progress bar, mini profile
+  and activity. Numbers, durations and fallbacks show as on Discord. Images load and stay cached in the background.
+- Widgets take the config or the sample data that the Developer Portal copies, with Add from file or
+  `dps widget add --config`. This needs no bot token.
+- Load values, or `dps widget pull`, fills in the values that Discord stores for a widget.
+- Duration fields, optional fields and Discord's own statistics such as `total_wins` in widgets.
+- Accent colour: View > Accent colour or `dps config set accent "#EA580C"`.
 - Account tab: choose the token backend, list stored tokens, sign in and sign out. It shows bot tokens added or removed
   in the Widgets tab at once. A slow or locked keyring does not freeze the window.
 - Favourites list: preview on hover, load on click, filter by name or tag, rename, duplicate, delete, import CustomRP
@@ -56,7 +62,9 @@
 - A refused presence with another client ID no longer removes the one shown before.
 - Linux and macOS: a Discord socket that belongs to another user of the computer is ignored.
 - An encrypted token store with an extreme iteration count is refused instead of blocking for hours.
-- A damaged token store or an invalid token reply gives an error message instead of a traceback.
+- A damaged token store, an invalid token reply or a settings file that is not text gives an error message instead of a
+  traceback.
+- Linux and macOS: Ctrl+C ends `dps presence run` at once, not after two seconds.
 - `dps presence run` and `dps presence apply` refuse an incomplete client ID. A presence that starts in the background
   warns when Discord is not running.
 - `dps fav save` checks a second button that has no first one, and warns about a start or end time that the time mode

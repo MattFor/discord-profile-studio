@@ -21,12 +21,21 @@ from discord_profile_studio.gui.editor.sections.widgets import NO_DATA, UNUSABLE
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.gui.tokens import TokenAccess
 from discord_profile_studio.models import Favourite, FieldType, Widget, WidgetField
-from discord_profile_studio.widgets.api import API, token_account
-from tests.conftest import WIDGET_APP, WIDGET_TOKEN, FakeDiscord, MemoryStore
+from discord_profile_studio.widgets.api import API, authorize_url, portal_url, token_account
+from discord_profile_studio.widgets.config import read_config
+from tests.conftest import (
+    WIDGET_APP,
+    WIDGET_CONFIG,
+    WIDGET_OWNER,
+    WIDGET_TOKEN,
+    FakeDiscord,
+    MemoryStore,
+)
 
 pytestmark = pytest.mark.gui
 
 CONFIG_URL = f"{API}/applications/{WIDGET_APP}/widget-configs"
+PROFILE_URL = f"{API}/applications/{WIDGET_APP}/users/{WIDGET_OWNER}/identities/0/profile"
 UNSENDABLE_SECRET = "abcdefgh\u200bijklmnop"
 
 
@@ -302,7 +311,7 @@ def test_tab_goes_from_the_application_id_to_both_add_buttons(
     entry = section.application.entry
 
     assert entry.tk_focusNext() == section.add_button
-    assert section.add_button.tk_focusNext() == section.sample_button
+    assert section.add_button.tk_focusNext() == section.file_button
 
 
 def test_a_narrow_pane_shortens_the_id_and_keeps_every_button_whole(
@@ -322,7 +331,7 @@ def test_a_narrow_pane_shortens_the_id_and_keeps_every_button_whole(
     assert whole == [True] * 6
     assert remove > replace
     assert fits(section.add_button)
-    assert fits(section.sample_button)
+    assert fits(section.file_button)
     entry = section.application.entry
     assert right_edge(entry) <= right_edge(section.scroll.canvas)
 
@@ -570,7 +579,7 @@ def test_controls_are_disabled_while_a_call_runs(root: tk.Tk, section: WidgetsSe
     card = section.cards[0]
 
     section.fetch(WIDGET_APP)
-    controls = (section.add_button, section.sample_button, section.push_button)
+    controls = (section.add_button, section.file_button, section.push_button)
     own = (card.refresh, card.replace, card.forget, card.remove)
     busy = [enabled(control) for control in (*controls, *own)]
     typing = card.entries["level"].entry.instate(["!disabled"])
@@ -1116,7 +1125,7 @@ def test_add_from_sample_needs_no_network(
     mocker.patch.object(filedialog, "askopenfilename", return_value=str(path))
     section.application.variable.set("555")
 
-    section.add_sample()
+    section.add_file()
 
     added = state.current.widgets[1]
     assert added.application_id == "555"
@@ -1146,7 +1155,7 @@ def test_a_sample_fills_an_existing_widget_where_it_fits(
     mocker.patch.object(filedialog, "askopenfilename", return_value=str(path))
     section.application.variable.set(WIDGET_APP)
 
-    section.add_sample()
+    section.add_file()
 
     assert [(field.name, field.value) for field in state.current.widgets[0].fields] == [
         ("rank", "Gold"),
@@ -1160,8 +1169,10 @@ def test_a_sample_fills_an_existing_widget_where_it_fits(
     ("content", "message"),
     [
         (b"{", "sample.json: not valid JSON: "),
-        (b"{}", "sample.json: sample data: "),
-        (b"\xff\xfe\x00", "could not read sample.json: "),
+        (b"{}", "sample.json: expected a copied widget config or sample data"),
+        (b'{"data": {}}', "sample.json: sample data: "),
+        (b'{"surfaces": 5}', "sample.json: widget config: surfaces is not an object"),
+        (b"\xff\xfe\x00", "cannot read sample.json: "),
     ],
 )
 def test_a_broken_sample_changes_nothing(
@@ -1176,7 +1187,7 @@ def test_a_broken_sample_changes_nothing(
     mocker.patch.object(filedialog, "askopenfilename", return_value=str(path))
     section.application.variable.set("555")
 
-    section.add_sample()
+    section.add_file()
 
     assert section.status.get().startswith(message)
     assert len(section.state_store.current.widgets) == 1
@@ -1191,7 +1202,7 @@ def test_a_cancelled_sample_dialog_changes_nothing(
     mocker.patch.object(filedialog, "askopenfilename", return_value="")
     section.application.variable.set("555")
 
-    section.add_sample()
+    section.add_file()
 
     assert len(state.current.widgets) == 1
     assert section.application.variable.get() == "555"
@@ -1213,18 +1224,278 @@ def test_a_sample_picked_for_one_favourite_never_lands_in_another(
     mocker.patch.object(filedialog, "askopenfilename", side_effect=pick)
     section.application.variable.set("555")
 
-    section.add_sample()
+    section.add_file()
 
     assert other.widgets == []
     assert state.dirty is False
-    assert "add the sample again" in section.status.get()
+    assert "add the file again" in section.status.get()
+
+
+def config_file(folder: Path) -> Path:
+    path = folder / "widget.json"
+    path.write_text(json.dumps({"_type": "discord-widget", "version": 2, **WIDGET_CONFIG}))
+    return path
+
+
+def test_a_copied_config_adds_the_widget_with_its_layout(
+    section: WidgetsSection,
+    state: AppState,
+    tmp_path: Path,
+    mocker: MockerFixture,
+):
+    mocker.patch.object(filedialog, "askopenfilename", return_value=str(config_file(tmp_path)))
+    section.application.variable.set("555")
+
+    section.add_file()
+
+    widget = state.current.widgets[-1]
+    assert (widget.application_id, widget.name) == ("555", "Season stats")
+    assert [field.name for field in widget.fields] == ["rank", "level", "cover"]
+    assert list(widget.surfaces) == ["widget_top", "widget_bottom", "add_widget_preview"]
+    assert section.status.get() == (
+        "Added Season stats (555) from widget.json, 3 value(s) to fill in"
+    )
+
+
+def test_a_copied_config_keeps_the_values_that_fit_and_counts_the_rest(
+    section: WidgetsSection,
+    state: AppState,
+    tmp_path: Path,
+    mocker: MockerFixture,
+):
+    filled(state)
+    state.current.widgets[0].fields.append(WidgetField("gone", FieldType.TEXT, "x"))
+    section.read()
+    mocker.patch.object(filedialog, "askopenfilename", return_value=str(config_file(tmp_path)))
+    section.application.variable.set(WIDGET_APP)
+
+    section.add_file()
+
+    widget = state.current.widgets[0]
+    assert widget.name == "Stats"
+    assert [field.value for field in widget.fields] == ["Gold", "7", "https://example.com/a.png"]
+    assert section.status.get() == (
+        f"Updated Stats ({WIDGET_APP}) from widget.json, "
+        "dropped 1 value(s) the widget no longer shows"
+    )
+
+
+def profile(*entries: dict[str, object]) -> httpx.Response:
+    return httpx.Response(200, json={"username": None, "data": {"dynamic": list(entries)}})
+
+
+def test_load_values_fills_in_what_discord_stores(
+    root: tk.Tk, section: WidgetsSection, state: AppState, discord: FakeDiscord
+):
+    filled(state)
+    section.read()
+    discord.routes["GET", PROFILE_URL] = profile(
+        {"name": "level", "type": 2, "value": 99}, {"name": "other", "type": 1, "value": "x"}
+    )
+
+    section.cards[0].pull.invoke()
+    assert not enabled(section.cards[0].pull)
+    settle(root, section)
+
+    assert [field.value for field in state.current.widgets[0].fields] == [
+        "Gold",
+        "99",
+        "https://example.com/a.png",
+    ]
+    assert section.status.get() == f"Filled in 1 value(s) of Stats ({WIDGET_APP})"
+    assert state.dirty is True
+
+
+def test_load_values_changes_nothing_when_discord_stores_none(
+    root: tk.Tk, section: WidgetsSection, state: AppState, discord: FakeDiscord
+):
+    filled(state)
+    section.read()
+    discord.routes["GET", PROFILE_URL] = httpx.Response(404, json={"message": "Unknown"})
+
+    section.pull(0)
+    settle(root, section)
+
+    assert section.status.get() == f"Discord stores no values for Stats ({WIDGET_APP})"
+    assert state.dirty is False
+
+
+def test_load_values_never_lands_in_another_favourite(
+    root: tk.Tk, section: WidgetsSection, state: AppState, discord: FakeDiscord
+):
+    filled(state)
+    section.read()
+    discord.routes["GET", PROFILE_URL] = profile({"name": "level", "type": 2, "value": 99})
+
+    section.pull(0)
+    other = Favourite(name="Gaming")
+    state.set_current(other)
+    section.read()
+    settle(root, section)
+
+    assert other.widgets == []
+    assert "load the values again" in section.status.get()
+
+
+def test_load_values_with_a_revoked_token_asks_for_a_new_one(
+    root: tk.Tk, section: WidgetsSection, state: AppState, discord: FakeDiscord
+):
+    filled(state)
+    section.read()
+    discord.routes["GET", f"{API}/oauth2/applications/@me"] = httpx.Response(
+        401, json={"code": 0, "message": "401: Unauthorized"}
+    )
+
+    section.pull(0)
+    settle(root, section)
+
+    assert "store a new one with Replace bot token" in section.status.get()
+
+
+def press(section: WidgetsSection, text: str) -> None:
+    row = section.cards[0].remove.master
+    buttons = [child for child in row.winfo_children() if isinstance(child, ttk.Button)]
+    next(button for button in buttons if button.cget("text") == text).invoke()
+
+
+def test_the_pages_of_an_app_open_in_the_browser(
+    section: WidgetsSection, state: AppState, mocker: MockerFixture
+):
+    filled(state)
+    section.read()
+    browser = mocker.patch("webbrowser.open", return_value=True)
+
+    press(section, "Edit layout...")
+    press(section, "Authorise app...")
+
+    addresses = [call.args[0] for call in browser.call_args_list]
+    assert addresses == [portal_url(WIDGET_APP), authorize_url(WIDGET_APP)]
+    assert section.status.get() == ""
+
+
+def test_a_page_that_no_browser_opens_is_shown_as_an_address(
+    section: WidgetsSection, state: AppState, mocker: MockerFixture
+):
+    filled(state)
+    section.read()
+    mocker.patch("webbrowser.open", return_value=False)
+
+    press(section, "Edit layout...")
+
+    assert portal_url(WIDGET_APP) in section.status.get()
+
+
+def test_an_optional_field_says_so_and_may_stay_empty(section: WidgetsSection, state: AppState):
+    fields = [WidgetField("played", FieldType.DURATION, "", optional=True)]
+    state.current.widgets = [Widget("1", "Stats", fields)]
+    section.read()
+    entry = section.cards[0].entries["played"]
+
+    assert entry.label == "played (duration, optional)"
+    assert entry.problem.get() == ""
+
+    entry.variable.set("soon")
+
+    assert entry.problem.get() == "Expected a duration like 6h 30m"
+    assert section.to_model()[0].fields == [
+        WidgetField("played", FieldType.DURATION, "soon", optional=True)
+    ]
+
+
+def test_a_file_without_fields_keeps_the_stored_values(
+    section: WidgetsSection, state: AppState, tmp_path: Path, mocker: MockerFixture
+):
+    filled(state)
+    section.read()
+    path = tmp_path / "widget.json"
+    path.write_text('{"surfaces": {}}')
+    mocker.patch.object(filedialog, "askopenfilename", return_value=str(path))
+    section.application.variable.set(WIDGET_APP)
+
+    section.add_file()
+
+    assert "would delete the stored values of: rank, level, cover" in section.status.get()
+    assert [field.value for field in state.current.widgets[0].fields][:2] == ["Gold", "7"]
+    assert state.dirty is False
+
+
+def test_a_refresh_without_fields_keeps_the_stored_values(
+    root: tk.Tk, section: WidgetsSection, state: AppState, discord: FakeDiscord
+):
+    filled(state)
+    section.read()
+    discord.routes["GET", CONFIG_URL] = httpx.Response(200, json=[{"config_id": "9"}])
+
+    section.fetch(WIDGET_APP)
+    settle(root, section)
+
+    assert "would delete the stored values of: rank, level, cover" in section.status.get()
+    assert [field.value for field in state.current.widgets[0].fields][:2] == ["Gold", "7"]
+    assert state.dirty is False
+
+
+def test_a_push_without_widgets_says_what_to_do(section: WidgetsSection, state: AppState):
+    state.current.widgets = []
+    section.read()
+
+    section.push()
+
+    assert section.status.get() == "Add a widget first"
+    assert not section.busy
+
+
+@pytest.mark.parametrize("typed", ["", "abc", "12 34"])
+def test_a_file_needs_an_application_id_first(
+    section: WidgetsSection, mocker: MockerFixture, typed: str
+):
+    dialog = mocker.patch.object(filedialog, "askopenfilename")
+    section.application.variable.set(typed)
+
+    section.add_file()
+
+    assert section.status.get() == "Enter the numeric ID of the widget's application"
+    dialog.assert_not_called()
+
+
+# Buttons are off meanwhile, keys and other callers are not
+def test_nothing_starts_while_a_call_to_discord_runs(
+    root: tk.Tk, section: WidgetsSection, state: AppState, discord: FakeDiscord
+):
+    filled(state)
+    section.read()
+    before = list(state.current.widgets)
+    section.pull(0)
+    assert section.busy
+
+    section.push()
+    section.pull(0)
+    section.replace_token(0)
+    section.forget_token(0)
+    section.add_file()
+    section.fetch()
+    settle(root, section)
+
+    assert state.current.widgets == before
+    assert all(method != "PATCH" for method, *_ in discord.calls)
+
+
+def test_editing_a_value_keeps_the_layout_and_the_icon(section: WidgetsSection, state: AppState):
+    surfaces = read_config(WIDGET_CONFIG).surfaces
+    state.current.widgets[0].surfaces = surfaces
+    state.current.widgets[0].icon = "https://example.com/icon.png"
+    section.read()
+
+    section.cards[0].entries["level"].variable.set("43")
+
+    after = state.current.widgets[0]
+    assert (after.surfaces, after.icon) == (surfaces, "https://example.com/icon.png")
 
 
 @pytest.mark.usefixtures("tokens")
 @pytest.mark.parametrize(
     ("dialog", "action"),
     [
-        ("askopenfilename", lambda section: section.add_sample()),
+        ("askopenfilename", lambda section: section.add_file()),
         ("askyesno", lambda section: section.forget_token(0)),
         ("askstring", lambda section: section.replace_token(0)),
     ],

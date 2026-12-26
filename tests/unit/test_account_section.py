@@ -308,6 +308,77 @@ def test_a_failed_load_says_why_and_opens_the_store_again_next_time(
 
 
 @pytest.mark.usefixtures("keyring_store")
+@pytest.mark.parametrize("settings", ['{"token_backend": "floppy"}', "{broken"])
+def test_broken_settings_still_list_the_tokens(
+    root: tk.Tk, section: AccountSection, tmp_path: Path, settings: str
+):
+    (tmp_path / "settings.json").write_text(settings, encoding="utf-8")
+
+    assert len(loaded(root, section)) == 3
+    assert section.backend_info.get().startswith("In use: keyring")
+
+    if settings == "{broken":
+        assert section.status.get().startswith("Could not read the settings at")
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_a_store_that_does_not_open_can_be_tried_again(
+    root: tk.Tk, section: AccountSection, monkeypatch: pytest.MonkeyPatch
+):
+    def broken() -> TokenStore:
+        msg = f"The keyring is locked: token={ACCESS}"
+        raise AuthError(msg)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(tokens_module, "open_store", broken)
+        assert loaded(root, section) == []
+
+    assert section.home_title.get() == "Token store cannot be read"
+    assert section.status.get().startswith("The keyring is locked")
+    assert ACCESS not in section.status.get()
+
+    section.retry_button.invoke()
+    settle(root, section)
+
+    assert len(rows(section)) == 3
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_a_slow_older_listing_never_replaces_a_newer_one(
+    root: tk.Tk, section: AccountSection, monkeypatch: pytest.MonkeyPatch
+):
+    gate, late = threading.Event(), threading.Event()
+    listed = KeyringStore.accounts
+    calls: list[KeyringStore] = []
+
+    def accounts(store: KeyringStore) -> list[str]:
+        calls.append(store)
+
+        if len(calls) > 1:
+            return listed(store)
+
+        gate.wait(5)
+        late.set()
+        return ["old"]
+
+    monkeypatch.setattr(KeyringStore, "accounts", accounts)
+    section.refresh()
+    wait(root, lambda: len(calls) == 1)
+    section.refresh()
+    wait(root, lambda: len(rows(section)) == 3)
+
+    gate.set()
+    assert late.wait(5)
+    stop = time.monotonic() + 0.3
+
+    while time.monotonic() < stop:
+        root.update()
+        time.sleep(0.01)
+
+    assert len(rows(section)) == 3
+
+
+@pytest.mark.usefixtures("keyring_store")
 def test_marks_an_expired_token(root: tk.Tk, section: AccountSection):
     loaded(root, section)
 
@@ -573,6 +644,49 @@ def test_sign_in_checks_its_fields_before_calling_discord(
 
     assert message in form.status.get()
     assert not form.busy
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_an_unexpected_sign_in_error_names_only_its_kind(
+    root: tk.Tk, section: AccountSection, monkeypatch: pytest.MonkeyPatch
+):
+    def broken(*_: object, **__: object) -> httpx.Response:
+        msg = f"cannot send {CLIENT_SECRET}"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(httpx, "post", broken)
+    form = open_sign_in(section)
+    form.open_browser()
+    form.answer.set(CODE)
+
+    form.submit()
+    finished(root, form)
+
+    assert form.status.get() == "Unexpected error: RuntimeError"
+    assert form.sign_in_button.instate(["!disabled"])
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_the_sign_in_page_can_be_copied_when_no_browser_opens(
+    root: tk.Tk, section: AccountSection, isolated: MagicMock, monkeypatch: pytest.MonkeyPatch
+):
+    copied: list[str] = []
+    monkeypatch.setattr(SignInForm, "clipboard_clear", lambda _: copied.clear())
+    monkeypatch.setattr(SignInForm, "clipboard_append", lambda _, text: copied.append(text))
+    isolated.return_value = False
+    section.open_page(SIGN_IN)
+    wait(root, lambda: section.form is not None)
+    form = form_of(section, SignInForm)
+    form.client_id.set(CLIENT_ID)
+
+    form.copy_link()
+    assert copied == []
+
+    form.open_browser()
+    form.copy_link()
+
+    assert form.status.get().startswith("Could not open a browser")
+    assert copied == [str(isolated.call_args.args[0])]
 
 
 @pytest.mark.usefixtures("vault")

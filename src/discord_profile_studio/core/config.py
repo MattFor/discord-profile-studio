@@ -11,6 +11,8 @@ from discord_profile_studio.core.paths import settings_file, write_private
 class Settings:
     account: str = ""
     theme: str = "dark"
+    # #rrggbb, empty for the one of the theme
+    accent: str = ""
     autoconnect: bool = False
     autostart: bool = False
     start_minimized: bool = False
@@ -50,7 +52,7 @@ def load(path: Path | None = None) -> Settings:
 
     try:
         loaded: Any = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as e:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
         msg = f"Could not read the settings at {target}: {e}"
         raise ConfigError(msg) from e
 

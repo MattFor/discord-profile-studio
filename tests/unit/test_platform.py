@@ -8,6 +8,7 @@ from discord_profile_studio.system.platform import (
     desktop_session,
     has_display,
     is_linux,
+    is_macos,
     is_windows,
 )
 
@@ -59,6 +60,7 @@ def test_predicates_follow_current(
 
     assert is_windows() is (expected is Platform.WINDOWS)
     assert is_linux() is (expected is Platform.LINUX)
+    assert is_macos() is (expected is Platform.MACOS)
 
 
 def test_desktop_session_returns_empty_when_unset():

@@ -1,0 +1,60 @@
+import tkinter as tk
+from collections.abc import Callable
+from tkinter import ttk
+
+from discord_profile_studio.gui.components.color_picker import ColorPicker
+from discord_profile_studio.gui.components.prompt import attach, centre
+
+NOTE = "The main button, the open item and the focused field use this colour."
+
+
+# The window changes at once, so the dialog only has to be closed
+class AccentDialog(tk.Toplevel):
+    picker: ColorPicker
+
+    def __init__(
+        self, parent: tk.Misc, chosen: str, default: str, on_change: Callable[[str], None]
+    ) -> None:
+        super().__init__(parent)
+        self.withdraw()
+        self.owner = parent.winfo_toplevel()
+        self.chosen = chosen
+        self.default = default
+        self.on_change = on_change
+        self.title("Accent colour")
+
+    def build(self) -> None:
+        self.resizable(width=False, height=False)
+        attach(self, self.owner)
+
+        body = ttk.Frame(self, padding=16)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text=NOTE).pack(anchor="w")
+
+        self.picker = ColorPicker(body, (self.chosen or self.default).upper())
+        self.picker.build()
+        self.picker.pack(fill="x", pady=(12, 16))
+        self.picker.value.trace_add("write", lambda *_: self.on_change(self.picker.value.get()))
+
+        buttons = ttk.Frame(body)
+        buttons.pack(fill="x")
+        done = ttk.Button(buttons, text="Done", style="Accent.TButton", command=self.destroy)
+        done.pack(side="right")
+        reset = ttk.Button(buttons, text="Use default", command=self.reset)
+        reset.pack(side="right", padx=(0, 8))
+
+        self.bind("<Return>", lambda _: self.destroy())
+        self.bind("<Escape>", lambda _: self.destroy())
+
+    def reset(self) -> None:
+        self.picker.value.set(self.default.upper())
+
+    # Modal until it is closed
+    def show(self) -> None:
+        self.update_idletasks()
+        self.geometry("+{}+{}".format(*centre(self, self.owner)))
+        self.deiconify()
+        self.wait_visibility()
+        self.grab_set()
+        self.picker.button.focus_set()
+        self.wait_window()

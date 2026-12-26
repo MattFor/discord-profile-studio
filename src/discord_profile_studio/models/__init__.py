@@ -11,7 +11,14 @@ from discord_profile_studio.models.presence import (
     Timestamps,
 )
 from discord_profile_studio.models.profile import Profile
-from discord_profile_studio.models.widget import FieldType, Widget, WidgetField
+from discord_profile_studio.models.widget import (
+    FieldType,
+    Slot,
+    Source,
+    Surface,
+    Widget,
+    WidgetField,
+)
 
 __all__ = [
     "Account",
@@ -23,7 +30,10 @@ __all__ = [
     "Party",
     "Presence",
     "Profile",
+    "Slot",
+    "Source",
     "StatusDisplay",
+    "Surface",
     "TimestampMode",
     "Timestamps",
     "Widget",

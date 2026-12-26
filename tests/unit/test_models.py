@@ -15,6 +15,7 @@ from discord_profile_studio.models import (
     Party,
     Presence,
     Profile,
+    Source,
     StatusDisplay,
     TimestampMode,
     Timestamps,
@@ -65,7 +66,17 @@ def test_widget_defaults_to_no_application_and_no_fields():
 
 
 def test_widget_field_defaults_to_empty_text():
-    assert WidgetField() == WidgetField(name="", kind=FieldType.TEXT, value="")
+    assert WidgetField() == WidgetField(name="", kind=FieldType.TEXT, value="", optional=False)
+
+
+# Discord has three types on the wire, a duration is a number there
+def test_every_field_type_has_a_type_that_discord_takes():
+    assert {kind.wire for kind in FieldType} == {
+        FieldType.TEXT,
+        FieldType.NUMBER,
+        FieldType.IMAGE,
+    }
+    assert FieldType.DURATION.wire is FieldType.NUMBER
 
 
 def test_favourite_defaults_to_unnamed_default_presence_without_widgets_or_tags():
@@ -183,8 +194,13 @@ def test_mutable_default_is_a_fresh_object_per_instance(
         ),
         pytest.param(
             FieldType,
-            {"TEXT": 1, "NUMBER": 2, "IMAGE": 3},
+            {"TEXT": 1, "NUMBER": 2, "IMAGE": 3, "DURATION": 4},
             id="FieldType",
+        ),
+        pytest.param(
+            Source,
+            {"DATA": "data", "TEXT": "custom_string", "ASSET": "application_asset"},
+            id="Source",
         ),
     ],
 )

@@ -1,3 +1,7 @@
+import copy
+import json
+import re
+from typing import Any, cast
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -8,7 +12,6 @@ from discord_profile_studio.core.exceptions import WidgetError
 from discord_profile_studio.models import FieldType, Widget, WidgetField
 from discord_profile_studio.widgets.api import (
     API,
-    IDENTITY_API,
     PORTAL_URL,
     Application,
     WidgetApi,
@@ -16,14 +19,17 @@ from discord_profile_studio.widgets.api import (
     check_ready,
     push_all,
 )
+from discord_profile_studio.widgets.spec import layout
 from tests.conftest import WIDGET_APP, WIDGET_CONFIG, WIDGET_OWNER, FakeDiscord
 
 SECRET = "bot-secret-token"
 ME = ("GET", f"{API}/oauth2/applications/@me")
 CONFIGS = ("GET", f"{API}/applications/{WIDGET_APP}/widget-configs")
+IDENTITIES = ("GET", f"{API}/users/{WIDGET_OWNER}/application-identities/{WIDGET_APP}")
+UNAUTHORIZED = {"code": 50025, "message": "Invalid OAuth2 access token"}
 IDENTITY = (
     "PATCH",
-    f"{IDENTITY_API}/applications/{WIDGET_APP}/users/{WIDGET_OWNER}/identities/0/profile",
+    f"{API}/applications/{WIDGET_APP}/users/{WIDGET_OWNER}/identities/0/profile",
 )
 
 
@@ -68,12 +74,33 @@ def test_config_reads_status_and_user_data_fields(api: WidgetApi, discord: FakeD
     config = api.config(WIDGET_APP)
 
     assert (config.id, config.draft) == ("99", True)
-    assert config.fields == {
+    assert {name: field.kind for name, field in config.fields.items()} == {
         "rank": FieldType.TEXT,
         "level": FieldType.NUMBER,
         "cover": FieldType.IMAGE,
     }
     assert discord.calls[0][:2] == CONFIGS
+
+
+def test_config_takes_the_published_one_of_several(api: WidgetApi, discord: FakeDiscord):
+    published = {**WIDGET_CONFIG, "config_id": "100", "status": "published"}
+    discord.routes[CONFIGS] = httpx.Response(200, json=[WIDGET_CONFIG, published])
+
+    assert api.config(WIDGET_APP).id == "100"
+
+
+@pytest.mark.parametrize(
+    ("icon", "expected"),
+    [("abc", f"https://cdn.discordapp.com/app-icons/{WIDGET_APP}/abc.png"), (None, ""), ("", "")],
+)
+def test_application_has_the_url_of_its_icon(
+    api: WidgetApi, discord: FakeDiscord, icon: str | None, expected: str
+):
+    discord.routes[ME] = httpx.Response(
+        200, json={"id": WIDGET_APP, "name": "Stats", "owner": {"id": "7"}, "icon": icon}
+    )
+
+    assert api.application().icon == expected
 
 
 def test_config_accepts_a_single_object(api: WidgetApi, discord: FakeDiscord):
@@ -87,8 +114,103 @@ def test_config_accepts_a_single_object(api: WidgetApi, discord: FakeDiscord):
 def test_missing_config_points_at_the_developer_portal(api: WidgetApi, discord: FakeDiscord):
     discord.routes[CONFIGS] = httpx.Response(200, json=[])
 
-    with pytest.raises(WidgetError, match=f"{PORTAL_URL}/{WIDGET_APP}"):
+    with pytest.raises(WidgetError, match=f"{PORTAL_URL}/{WIDGET_APP}/widget"):
         api.config(WIDGET_APP)
+
+
+@pytest.mark.parametrize(
+    ("identities", "expected"),
+    [
+        ([], "0"),
+        ([{"provider_type": "NONE", "provider_issued_user_id": "0"}], "0"),
+        ([{"provider_type": "NONE", "provider_issued_user_id": "42"}], "42"),
+        # One made by a profile write comes before a linked account
+        (
+            [
+                {"provider_type": "OIDC", "provider_issued_user_id": "linked"},
+                {"provider_type": "NONE", "provider_issued_user_id": "written"},
+            ],
+            "written",
+        ),
+        ([{"provider_type": "OIDC", "provider_issued_user_id": "linked"}], "linked"),
+        (["junk", {"provider_type": "NONE"}, {"provider_issued_user_id": ""}], "0"),
+        (None, "0"),
+    ],
+)
+def test_identity_is_the_player_id_that_the_profile_already_has(
+    api: WidgetApi, discord: FakeDiscord, identities: object, expected: str
+):
+    discord.routes[IDENTITIES] = httpx.Response(200, json={"identities": identities})
+
+    assert api.identity(WIDGET_APP, WIDGET_OWNER) == expected
+
+
+# The write that follows says what is wrong, or works because it makes the first identity
+@pytest.mark.parametrize(("status", "code"), [(403, 0), (404, 0), (404, []), (404, None)])
+def test_identity_is_a_new_one_when_discord_lists_none(
+    api: WidgetApi, discord: FakeDiscord, status: int, code: object
+):
+    discord.routes[IDENTITIES] = httpx.Response(status, json={"code": code, "message": "Unknown"})
+
+    assert api.identity(WIDGET_APP, WIDGET_OWNER) == "0"
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_identity_of_an_unauthorized_app_says_how_to_authorize(
+    api: WidgetApi, discord: FakeDiscord, status: int
+):
+    discord.routes[IDENTITIES] = httpx.Response(status, json=UNAUTHORIZED)
+
+    with pytest.raises(WidgetError, match=r"then open https://discord\.com/oauth2/authorize"):
+        api.identity(WIDGET_APP, WIDGET_OWNER)
+
+
+def test_push_escapes_a_player_id_from_another_program(api: WidgetApi, discord: FakeDiscord):
+    url = IDENTITY[1].replace("identities/0/", "identities/a%2Fb%3Fc/")
+    discord.routes["PATCH", url] = httpx.Response(204)
+
+    api.push(WIDGET_APP, WIDGET_OWNER, [], "a/b?c")
+
+    assert discord.calls[0][1] == url
+
+
+def test_stored_reads_the_values_of_the_owners_profile(api: WidgetApi, discord: FakeDiscord):
+    discord.routes[IDENTITIES] = httpx.Response(
+        200, json={"identities": [{"provider_type": "NONE", "provider_issued_user_id": "p1"}]}
+    )
+    profile = {
+        "username": None,
+        "metadata": None,
+        "data": {
+            "primary": {"total_wins": 57},
+            "dynamic": [{"name": "rank", "type": 1, "value": "Gold"}],
+        },
+    }
+    discord.routes["GET", IDENTITY[1].replace("identities/0/", "identities/p1/")] = httpx.Response(
+        200, json=profile
+    )
+
+    assert api.stored(WIDGET_APP) == [
+        WidgetField("total_wins", FieldType.NUMBER, "57"),
+        WidgetField("rank", FieldType.TEXT, "Gold"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(404, json={"code": 10000, "message": "Unknown"}),
+        httpx.Response(200, json={"username": "x", "data": None}),
+        httpx.Response(200, json={"data": {}}),
+        httpx.Response(204),
+    ],
+)
+def test_stored_is_empty_before_the_first_push(
+    api: WidgetApi, discord: FakeDiscord, response: httpx.Response
+):
+    discord.routes["GET", IDENTITY[1]] = response
+
+    assert api.stored(WIDGET_APP) == []
 
 
 def test_push_patches_the_identity_profile_with_the_payload(api: WidgetApi, discord: FakeDiscord):
@@ -99,10 +221,7 @@ def test_push_patches_the_identity_profile_with_the_payload(api: WidgetApi, disc
 
 
 def test_push_to_an_unauthorized_app_says_how_to_authorize(api: WidgetApi, discord: FakeDiscord):
-    discord.routes[IDENTITY] = httpx.Response(
-        401,
-        json={"code": 50025, "message": "Invalid OAuth2 access token"},
-    )
+    discord.routes[IDENTITY] = httpx.Response(401, json=UNAUTHORIZED)
 
     with pytest.raises(WidgetError) as caught:
         api.push(WIDGET_APP, WIDGET_OWNER, [])
@@ -126,6 +245,52 @@ def test_rejected_body_shows_discords_field_errors(api: WidgetApi, discord: Fake
         "Discord rejected the request: 400 Invalid Form Body "
         "(data.dynamic.0.value: This field is required)"
     )
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ({"message": "You are being rate limited.", "retry_after": 3.2}, "try again in 4 s"),
+        ({"message": "You are being rate limited."}, "rate limited."),
+        ({"message": "You are being rate limited.", "retry_after": 1e999}, "rate limited."),
+        ({"message": "You are being rate limited.", "code": []}, "rate limited."),
+    ],
+)
+def test_a_rate_limit_says_how_long_to_wait(
+    api: WidgetApi, discord: FakeDiscord, body: dict[str, object], expected: str
+):
+    discord.routes[ME] = httpx.Response(429, content=json.dumps(body))
+
+    with pytest.raises(WidgetError) as caught:
+        api.application()
+
+    assert str(caught.value).startswith("Discord rejected the request: 429 You are being rate")
+    assert str(caught.value).endswith(expected)
+
+
+@pytest.mark.parametrize("body", [b"<html>Bad gateway</html>", b"[]", b""])
+def test_an_error_without_a_json_object_shows_what_came(
+    api: WidgetApi, discord: FakeDiscord, body: bytes
+):
+    discord.routes[ME] = httpx.Response(502, content=body)
+
+    with pytest.raises(WidgetError, match=f"rejected the request: 502 {re.escape(body.decode())}"):
+        api.application()
+
+
+def test_a_success_that_is_not_json_raises(api: WidgetApi, discord: FakeDiscord):
+    discord.routes[ME] = httpx.Response(200, content=b"<html>")
+
+    with pytest.raises(WidgetError, match="not JSON"):
+        api.application()
+
+
+@pytest.mark.parametrize("body", [[], "x", None])
+def test_an_application_of_another_shape_raises(api: WidgetApi, discord: FakeDiscord, body: object):
+    discord.routes[ME] = httpx.Response(200, json=body)
+
+    with pytest.raises(WidgetError, match="not an object"):
+        api.application()
 
 
 def test_network_errors_never_echo_the_token(api: WidgetApi, discord: FakeDiscord):
@@ -155,9 +320,9 @@ def test_check_ready_lists_every_problem_by_widget():
     with pytest.raises(WidgetError) as error:
         check_ready(
             [
-                (stats, {"level": FieldType.NUMBER}),
-                (art, {"cover": FieldType.IMAGE}),
-                (offline, {"note": FieldType.TEXT}),
+                (stats, layout(stats.fields)),
+                (art, layout([WidgetField("cover", FieldType.IMAGE)])),
+                (offline, layout(offline.fields)),
             ]
         )
 
@@ -172,7 +337,69 @@ def test_check_ready_lists_every_problem_by_widget():
 def test_check_ready_passes_widgets_that_fit():
     stats = Widget("1", "Stats", [WidgetField("level", FieldType.NUMBER, "42")])
 
-    check_ready([(stats, {"level": FieldType.NUMBER})])
+    check_ready([(stats, layout(stats.fields))])
+
+
+FILLED = [
+    WidgetField("rank", FieldType.TEXT, "Gold"),
+    WidgetField("level", FieldType.NUMBER, "42"),
+    WidgetField("cover", FieldType.IMAGE, "https://example.com/a.png"),
+]
+
+
+def test_push_all_writes_under_the_identity_that_exists(api: WidgetApi, discord: FakeDiscord):
+    discord.routes[IDENTITIES] = httpx.Response(
+        200, json={"identities": [{"provider_type": "NONE", "provider_issued_user_id": "p1"}]}
+    )
+    url = IDENTITY[1].replace("identities/0/", "identities/p1/")
+    discord.routes["PATCH", url] = httpx.Response(204)
+
+    # A field that the layout no longer has is not sent
+    gone = WidgetField("gone", FieldType.TEXT, "x")
+    push_all([Widget(WIDGET_APP, "Stats", [*FILLED, gone])], lambda _: api)
+
+    method, sent_to, _, body = discord.calls[-1]
+    assert (method, sent_to) == ("PATCH", url)
+    assert [entry["name"] for entry in cast("Any", body)["data"]["dynamic"]] == [
+        "rank",
+        "level",
+        "cover",
+    ]
+
+
+def test_push_all_sends_nothing_while_one_app_is_not_authorized(
+    api: WidgetApi, discord: FakeDiscord
+):
+    second_app = "9876543210"
+    for route in (CONFIGS, IDENTITIES):
+        url = route[1].replace(WIDGET_APP, second_app)
+        discord.routes["GET", url] = discord.routes[route]
+
+    discord.routes["GET", IDENTITIES[1].replace(WIDGET_APP, second_app)] = httpx.Response(
+        401, json=UNAUTHORIZED
+    )
+    widgets = [Widget(WIDGET_APP, "First", FILLED), Widget(second_app, "Second", FILLED)]
+
+    with pytest.raises(WidgetError, match=f"client_id={second_app}"):
+        push_all(widgets, lambda _: api)
+
+    assert all(method != "PATCH" for method, *_ in discord.calls)
+
+
+def test_push_all_leaves_an_empty_field_with_a_fallback_to_discord(
+    api: WidgetApi, discord: FakeDiscord
+):
+    config = copy.deepcopy(WIDGET_CONFIG)
+    title = config["surfaces"]["widget_top"]["components"]["title"]["fields"]["text"]
+    title["fallback"] = {"value_type": "custom_string", "value": "Unranked"}
+    discord.routes[CONFIGS] = httpx.Response(200, json=[config])
+    # Saved before the fallback was added on Discord
+    fields = [WidgetField("rank", FieldType.TEXT, ""), *FILLED[1:]]
+
+    push_all([Widget(WIDGET_APP, "Stats", fields)], lambda _: api)
+
+    body = cast("Any", discord.calls[-1][3])
+    assert [entry["name"] for entry in body["data"]["dynamic"]] == ["level", "cover"]
 
 
 def test_push_all_fetches_every_owner_before_sending_any_widget(
@@ -257,6 +484,7 @@ def test_push_all_names_the_widgets_already_live_when_a_later_one_fails(
     second_app = "9876543210"
     second_config = f"{API}/applications/{second_app}/widget-configs"
     second_identity = IDENTITY[1].replace(WIDGET_APP, second_app)
+    discord.routes["GET", IDENTITIES[1].replace(WIDGET_APP, second_app)] = httpx.Response(404)
     discord.routes["GET", second_config] = httpx.Response(200, json=[WIDGET_CONFIG])
     discord.routes["PATCH", second_identity] = httpx.Response(500, json={"message": "Broken"})
     fields = [

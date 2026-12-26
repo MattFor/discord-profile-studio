@@ -29,6 +29,9 @@ def frame(message: object) -> bytes:
 
 @pytest.fixture
 def scripts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    # The first call reads Python's own folders, so it comes before they are replaced
+    sysconfig.get_config_vars()
+
     def folder(name: str, scheme: str) -> str:
         assert name == "scripts"
         return str(tmp_path / scheme)

@@ -8,12 +8,19 @@ from dataclasses import replace
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+from PIL import ImageTk
+
 from discord_profile_studio.assets import ICON, ICON_MACOS, ICON_SMALL
 from discord_profile_studio.core import config
-from discord_profile_studio.core.exceptions import ConfigError, StudioError
+from discord_profile_studio.core.exceptions import (
+    ConfigError,
+    FavouriteNotFoundError,
+    StudioError,
+)
 from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.paths import favourites_file
 from discord_profile_studio.gui import layout, theme
+from discord_profile_studio.gui.components.accent_dialog import AccentDialog
 from discord_profile_studio.gui.components.background import run_in_background
 from discord_profile_studio.gui.components.prompt import ask_text
 from discord_profile_studio.gui.components.status_bar import StatusBar, sentence
@@ -159,10 +166,11 @@ class Application(tk.Tk):
 
         # The large picture is the icon in the Dock on macOS, the others need a small one too
         files = (ICON_MACOS,) if self.aqua else (ICON, ICON_SMALL)
-        self.icons = [tk.PhotoImage(master=self, file=file) for file in files]
-        self.iconphoto(True, *self.icons)  # noqa: FBT003
+        # Through Pillow like every other image: Tk's own reader failed now and then on Windows
+        self.icons = [ImageTk.PhotoImage(file=file, master=self) for file in files]
+        self.iconphoto(True, *map(str, self.icons))  # noqa: FBT003
 
-        self.theme_name.set(theme.apply(self, self._saved_theme()))
+        self.theme_name.set(theme.apply(self, *self._saved_theme()))
         self._build_menus()
         self.status.build()
         self._build_buttons()
@@ -231,7 +239,7 @@ class Application(tk.Tk):
     # Drawn ahead, so the first switch is as quick as the next ones
     def _prepare_themes(self) -> None:
         for name in theme.THEMES:
-            theme.prepare(self, name)
+            theme.prepare(self, name, theme.accent(self))
 
     def _build_buttons(self) -> None:
         row = self.status.buttons
@@ -311,6 +319,7 @@ class Application(tk.Tk):
             )
 
         view.add_cascade(label="Theme", menu=themes, underline=0)
+        view.add_command(label="Accent colour...", command=self.choose_accent, underline=0)
         self.menubar.add_cascade(label="View", menu=view, underline=0)
 
         self.presence_menu = tk.Menu(self.menubar, tearoff=False)
@@ -565,9 +574,17 @@ class Application(tk.Tk):
         self.list_favourites()
         self.favourites.select(name)
 
+    # Another program removed it meanwhile, so its entry goes too
+    def _gone(self, error: FavouriteNotFoundError) -> None:
+        self.list_favourites()
+        self.fail(error)
+
     def rename(self, name: str, new_name: str) -> bool:
         try:
             renamed = self.controller.rename(name, new_name)
+        except FavouriteNotFoundError as e:
+            self._gone(e)
+            return True
         except StudioError as e:
             self.fail(e)
             return False
@@ -579,6 +596,9 @@ class Application(tk.Tk):
     def duplicate(self, name: str) -> None:
         try:
             copy = self.controller.duplicate(name)
+        except FavouriteNotFoundError as e:
+            self._gone(e)
+            return
         except StudioError as e:
             self.fail(e)
             return
@@ -609,6 +629,9 @@ class Application(tk.Tk):
 
         try:
             cleared = self.controller.delete(name)
+        except FavouriteNotFoundError as e:
+            self._gone(e)
+            return
         except StudioError as e:
             self.fail(e)
             return
@@ -774,12 +797,25 @@ class Application(tk.Tk):
         super().destroy()
 
     def set_theme(self, name: str) -> None:
-        applied = theme.apply(self, name)
-        self.theme_name.set(applied)
+        self._restyle(name, theme.accent(self))
+
+    def set_accent(self, colour: str) -> None:
+        self._restyle(theme.current(self), colour)
+
+    def choose_accent(self) -> None:
+        default = theme.palette(theme.current(self))["accent"]
+
+        with self.dialog():
+            dialog = AccentDialog(self, theme.accent(self), default, self.set_accent)
+            dialog.build()
+            dialog.show()
+
+    def _restyle(self, name: str, accent: str) -> None:
+        self.theme_name.set(theme.apply(self, name, accent))
 
         try:
             settings = config.load()
-            settings.theme = applied
+            settings.theme, settings.accent = theme.in_use(self)
             config.save(settings)
         except ConfigError as e:
             self.fail(e)
@@ -805,12 +841,14 @@ class Application(tk.Tk):
         (favourite,), self.pending = self.pending, None
         self.handle_request(favourite)
 
-    def _saved_theme(self) -> str:
+    def _saved_theme(self) -> tuple[str, str]:
         try:
-            return config.load().theme
+            settings = config.load()
         except ConfigError as e:
             log.warning("%s", e)
-            return theme.DEFAULT
+            return theme.DEFAULT, ""
+
+        return settings.theme, settings.accent
 
     def _names(self) -> set[str]:
         try:

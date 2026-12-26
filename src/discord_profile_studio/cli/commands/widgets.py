@@ -1,4 +1,4 @@
-import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, override
 
@@ -26,10 +26,10 @@ from discord_profile_studio.cli.options import (
     Command,
     complete_field,
 )
-from discord_profile_studio.core.exceptions import StorageError, TokenNotFoundError, WidgetError
+from discord_profile_studio.core.exceptions import TokenNotFoundError
 from discord_profile_studio.core.paths import favourites_file
 from discord_profile_studio.models.favourite import Favourite
-from discord_profile_studio.models.widget import Widget, WidgetField
+from discord_profile_studio.models.widget import Source, Widget
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.storage.serializers import widget_to_dict
 from discord_profile_studio.widgets.api import (
@@ -39,10 +39,10 @@ from discord_profile_studio.widgets.api import (
     push_all,
     token_account,
 )
+from discord_profile_studio.widgets.config import WidgetConfig, read_file
 from discord_profile_studio.widgets.spec import (
-    Spec,
     fit,
-    from_payload,
+    fits,
     layout,
     number,
     problems,
@@ -85,20 +85,17 @@ def _widget(favourite: Favourite, application_id: str) -> Widget:
     return widget
 
 
+# The parts of the widget that show a field, by Discord's names: "widget top", "mini profile"
+def _places(config: WidgetConfig, name: str) -> list[str]:
+    return [
+        key.replace("_", " ")
+        for key, surface in config.surfaces.items()
+        if any(slot.source is Source.DATA and slot.value == name for slot in surface.slots.values())
+    ]
+
+
 def _label(widget: Widget) -> str:
     return widget.name or f"Widget {widget.application_id}"
-
-
-def _sample(path: Path) -> list[WidgetField]:
-    try:
-        data: object = json.loads(path.read_text(encoding="utf-8-sig"))
-    except json.JSONDecodeError as e:
-        fail(f"{path}: not valid JSON: {e}")
-    except UnicodeDecodeError as e:
-        msg = f"cannot read {path}: {e}"
-        raise StorageError(msg) from e
-
-    return from_payload(data)
 
 
 @app.command(
@@ -151,7 +148,7 @@ def show(
     config = _api(unlocked_store(backend), application_id).config(application_id)
 
     if as_json:
-        fields = {name: kind.name.lower() for name, kind in config.fields.items()}
+        fields = {name: field.kind.name.lower() for name, field in config.fields.items()}
         print_json(
             {
                 "application_id": application_id,
@@ -159,6 +156,8 @@ def show(
                 "status": config.status,
                 "draft": config.draft,
                 "fields": fields,
+                "optional": [name for name, field in config.fields.items() if field.optional],
+                "layouts": {name: part.layout for name, part in config.surfaces.items()},
             },
         )
         return
@@ -170,10 +169,11 @@ def show(
         console.print("The widget shows no user data, there is nothing to fill in")
         return
 
-    listing = table(f"User data of {application_id}", ["Name", "Type"])
+    listing = table(f"User data of {application_id}", ["Name", "Type", "Shown in"])
 
-    for name, kind in config.fields.items():
-        listing.add_row(escape(name), kind.name.lower())
+    for name, field in config.fields.items():
+        kind = field.kind.name.lower() + (", optional" if field.optional else "")
+        listing.add_row(escape(name), kind, ", ".join(_places(config, name)))
 
     console.print(listing)
 
@@ -205,8 +205,7 @@ def list_widgets(favourite: str = FAVOURITE, as_json: bool = JSON_OUTPUT) -> Non
 
         console.print(listing)
 
-        for problem in problems(widget.fields, layout(widget.fields)):
-            console.print(f"  {escape(problem)}")
+        _list_problems(widget)
 
 
 @app.command(
@@ -218,6 +217,13 @@ def list_widgets(favourite: str = FAVOURITE, as_json: bool = JSON_OUTPUT) -> Non
 def add(
     favourite: str = FAVOURITE,
     application_id: str = APPLICATION_ID,
+    config: Path | None = typer.Option(
+        None,
+        "--config",
+        metavar="FILE",
+        help="Take the fields from this file instead of Discord: the widget config that the "
+        "Developer Portal copies to the clipboard.",
+    ),
     sample: Path | None = typer.Option(
         None,
         "--sample",
@@ -232,45 +238,47 @@ def add(
     ),
     backend: str | None = BACKEND,
 ) -> None:
-    if offline and sample is None:
-        msg = "takes the fields from --sample FILE"
+    if offline and sample is None and config is None:
+        msg = "takes the fields from --sample FILE or --config FILE"
         raise typer.BadParameter(msg, param_hint="'--offline'")
 
     repository = _repository()
     repository.get(favourite)
-    given = _sample(sample) if sample else []
-    wanted: Spec = {}
-    name = ""
+    mistaken, given = read_file(sample) if sample else (None, [])
+    wanted, name, icon = read_file(config)[0] if config else None, "", ""
 
-    if not offline:
+    if mistaken is not None:
+        fail(f"{sample}: a widget config, use --config for it")
+
+    if config and wanted is None:
+        fail(f"{config}: not a widget config, use --sample for sample data")
+
+    if wanted is not None:
+        name = wanted.name
+    elif not offline:
         api = _api(unlocked_store(backend), application_id)
-        wanted = api.config(application_id).fields
-        name = api.application().name
+        wanted = api.config(application_id)
+        application = api.application()
+        name, icon = application.name, application.icon
 
     # Read again after the prompts and requests, so edits made meanwhile are kept
     stored = repository.get(favourite)
     current = next((w for w in stored.widgets if w.application_id == application_id), None)
-    held = current.fields if current else []
+    held = current or Widget(application_id)
 
-    if offline:
-        wanted = layout(held if current else given)
-        name = current.name if current else ""
+    if wanted is None:
+        # Later entries win in fit, so the sample's values replace the stored ones
+        fields = fit([*held.fields, *given], layout(held.fields if current else given))
+        widget = replace(held, fields=fields)
+    else:
+        named = replace(held, name=name or held.name, icon=icon or held.icon)
+        widget = wanted.applied(named, given)
 
     dropped = ", ".join(
         field.name
-        for field in held
-        if field.value.strip() and wanted.get(field.name) is not field.kind
+        for field in held.fields
+        if field.value.strip() and not fits(field, layout(widget.fields))
     )
-
-    if dropped and not wanted:
-        msg = (
-            f"the widget config of {application_id} has no data fields, updating would delete "
-            f"the stored values of: {dropped}; to drop them, use: dps widget remove"
-        )
-        raise WidgetError(msg)
-
-    # Later entries win in fit, so the sample's values replace the stored ones
-    widget = Widget(application_id, name, fit([*held, *given], wanted))
 
     if current is None:
         stored.widgets.append(widget)
@@ -283,8 +291,42 @@ def add(
     if dropped:
         warning(f"dropped stored values that no longer fit the config: {dropped}")
 
-    for problem in problems(widget.fields, wanted):
+    _list_problems(widget)
+
+
+def _list_problems(widget: Widget) -> None:
+    for problem in problems(widget.fields, layout(widget.fields)):
         console.print(f"  {escape(problem)}")
+
+
+@app.command(
+    cls=Command,
+    help="Fill in the values that Discord stores for an app's widget.\n\n"
+    "They replace the values in the favourite, fields that Discord has no value for stay.",
+)
+def pull(
+    favourite: str = FAVOURITE,
+    application_id: str = APPLICATION_ID,
+    backend: str | None = BACKEND,
+) -> None:
+    repository = _repository()
+    _widget(repository.get(favourite), application_id)
+    found = _api(unlocked_store(backend), application_id).stored(application_id)
+
+    # Read again after the prompt and the requests, so edits made meanwhile are kept
+    stored = repository.get(favourite)
+    widget = _widget(stored, application_id)
+    wanted = layout(widget.fields)
+    count = len({field.name for field in found if fits(field, wanted)})
+
+    if not count:
+        line(f"Discord stores no values for {_label(widget)}")
+        return
+
+    widget.fields = fit([*widget.fields, *found], wanted)
+    repository.update(stored)
+    success(f"Filled in {count} value(s) of {_label(widget)} on {favourite!r}")
+    _list_problems(widget)
 
 
 @app.command(
@@ -305,7 +347,8 @@ def set_(
     value: str = typer.Argument(
         ...,
         metavar="VALUE",
-        help="New value: text, a number, or an http(s) image URL, by the field's type.",
+        help="New value: text, a number, a duration like 6h 30m, or an http(s) image URL, "
+        "by the field's type.",
         show_default=False,
     ),
 ) -> None:
@@ -318,7 +361,7 @@ def set_(
         names = ", ".join(field.name for field in widget.fields) or "none"
         fail(f"{_label(widget)} has no field {name!r}, it has: {names}")
 
-    issues = problems([WidgetField(name, field.kind, value)], {name: field.kind})
+    issues = problems([replace(field, value=value)], layout([field]))
 
     if issues:
         fail(issues[0])

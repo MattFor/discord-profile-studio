@@ -1,10 +1,12 @@
-import json
 import threading
 import tkinter as tk
-from collections.abc import Callable
-from dataclasses import dataclass
+import webbrowser
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
+from typing import override
 
 from discord_profile_studio.auth.store import TokenStore
 from discord_profile_studio.auth.token import Token, TokenKind
@@ -28,15 +30,18 @@ from discord_profile_studio.models.favourite import Favourite
 from discord_profile_studio.models.widget import Widget, WidgetField
 from discord_profile_studio.widgets.api import (
     UNSENDABLE,
+    Application,
     WidgetApi,
-    WidgetConfig,
+    authorize_url,
     check_ready,
+    portal_url,
     push_all,
     token_account,
 )
+from discord_profile_studio.widgets.config import WidgetConfig, read_file
 from discord_profile_studio.widgets.spec import (
     fit,
-    from_payload,
+    fits,
     is_application_id,
     layout,
     problem,
@@ -53,13 +58,14 @@ BUTTON_GAP = 8
 ADD = "add"
 EMPTY = "This favourite has no widgets yet. Add widget puts the first one here."
 ADD_HINT = (
-    "Use the ID of a Developer Portal app that has a widget. Its fields come from Discord, "
-    "or from a sample JSON file when you are offline."
+    "Use the ID of a Developer Portal app that has a widget. Its fields come from Discord, or "
+    "from a file with the widget config or the sample data that the portal copies."
 )
 NO_DATA = "The widget shows no user data, there is nothing to fill in"
 REFUSED = "Discord rejected the request: 401"
 UNUSABLE = "That is not a bot token, it has a space or an invisible or non-English character"
 DRAFT = "Its widget config is a draft, only the app's developers can see it"
+RELOADED = "Another favourite was loaded meanwhile, "
 
 
 @dataclass(slots=True)
@@ -69,6 +75,7 @@ class Card:
     frame: ttk.Frame
     entries: dict[str, LabelledEntry]
     refresh: ttk.Button
+    pull: ttk.Button
     up: ttk.Button
     down: ttk.Button
     replace: ttk.Button
@@ -84,14 +91,12 @@ class Card:
         return RailItem(str(self.frame), self.widget.name or "Widget", summary, problem=wrong > 0)
 
     def model(self) -> Widget:
-        return Widget(
-            self.widget.application_id,
-            self.widget.name,
-            [
-                WidgetField(field.name, field.kind, self.entries[field.name].variable.get())
-                for field in self.widget.fields
-            ],
-        )
+        fields = [
+            replace(field, value=self.entries[field.name].variable.get())
+            for field in self.widget.fields
+        ]
+
+        return replace(self.widget, fields=fields)
 
 
 # Studio errors are worded for users and scrubbed where they quote Discord, others may hold anything
@@ -106,20 +111,56 @@ def _refused(error: Exception) -> bool:
     return isinstance(error, WidgetError) and str(error).startswith((REFUSED, UNSENDABLE))
 
 
-# The config is the first thing a push asks for, so a revoked token is always caught here
+# Every task starts with one of these two calls, so a revoked token is always caught here
 class _StoredApi(WidgetApi):
+    def __init__(self, token: Token, application_id: str) -> None:
+        super().__init__(token)
+        self.application_id: str = application_id
+
+    @override
+    def application(self) -> Application:
+        with self._explained():
+            return super().application()
+
+    @override
     def config(self, application_id: str) -> WidgetConfig:
-        try:
+        with self._explained():
             return super().config(application_id)
+
+    @contextmanager
+    def _explained(self) -> Iterator[None]:
+        try:
+            yield
         except WidgetError as e:
             if not _refused(e):
                 raise
 
             msg = (
-                f"Discord does not accept the bot token of application {application_id}, "
+                f"Discord does not accept the bot token of application {self.application_id}, "
                 "store a new one with Replace bot token"
             )
             raise WidgetError(msg) from e
+
+
+def _api(store: TokenStore, application_id: str) -> WidgetApi:
+    token = _stored(store, application_id)
+
+    if token is None:
+        msg = f"no bot token for application {application_id}, store one with Replace bot token"
+        raise WidgetError(msg)
+
+    return _StoredApi(token, application_id)
+
+
+# What changed besides the fields: values still to type, and values the widget has no place for
+def _changes(known: list[WidgetField], widget: Widget) -> str:
+    wanted = layout(widget.fields)
+    missing = len(problems(widget.fields, wanted))
+    dropped = sum(bool(field.value.strip()) and not fits(field, wanted) for field in known)
+
+    return (f", {missing} value(s) to fill in" if missing else "") + (
+        f", dropped {dropped} value(s) the widget no longer shows" if dropped else ""
+    )
 
 
 def _title(widget: Widget) -> str:
@@ -197,7 +238,7 @@ class WidgetsSection(EditorSection):
     add_page: ttk.Frame
     application: LabelledEntry
     add_button: ttk.Button
-    sample_button: ttk.Button
+    file_button: ttk.Button
     scroll: ScrollableFrame
     empty: ttk.Label
     push_button: ttk.Button
@@ -216,7 +257,7 @@ class WidgetsSection(EditorSection):
         self.rail, self.scroll = body.rail, body.scroll
         self._build_add_page()
         # Off while a call runs, the push button joins them once it is built
-        self.buttons = [self.add_button, self.sample_button]
+        self.buttons = [self.add_button, self.file_button]
 
         self.read()
 
@@ -248,10 +289,10 @@ class WidgetsSection(EditorSection):
         self.add_button = ttk.Button(
             row, text="Add widget", style="Panel.Accent.TButton", command=self.fetch
         )
-        self.sample_button = ttk.Button(
-            row, text="Add from sample...", style="Panel.TButton", command=self.add_sample
+        self.file_button = ttk.Button(
+            row, text="Add from file...", style="Panel.TButton", command=self.add_file
         )
-        _flow(row, [self.add_button, self.sample_button])
+        _flow(row, [self.add_button, self.file_button])
         hint = _wrapping(ttk.Label(page, text=ADD_HINT, style="Panel.Muted.TLabel"))
         hint.pack(fill="x", pady=(STACK_GAP, 0))
 
@@ -374,20 +415,8 @@ class WidgetsSection(EditorSection):
         self._with_store(lambda store: self._push(store, widgets))
 
     def _push(self, store: TokenStore, widgets: list[Widget]) -> None:
-        def api_for(application_id: str) -> WidgetApi:
-            token = _stored(store, application_id)
-
-            if token is None:
-                msg = (
-                    f"no bot token for application {application_id}, "
-                    "store one with Replace bot token"
-                )
-                raise WidgetError(msg)
-
-            return _StoredApi(token)
-
         def work() -> int:
-            push_all(widgets, api_for)
+            push_all(widgets, lambda application_id: _api(store, application_id))
             return len(widgets)
 
         self._run(
@@ -395,6 +424,44 @@ class WidgetsSection(EditorSection):
             work,
             lambda count: self.status.set(f"Pushed {count} widget(s) to your profile"),
         )
+
+    # The values that Discord stores, which another program or machine may have pushed
+    def pull(self, index: int) -> None:
+        if self.busy:
+            return
+
+        application_id = self.cards[index].widget.application_id
+        target = self.state_store.current
+        self._with_store(
+            lambda store: self._run(
+                f"Loading the values of application {application_id}...",
+                lambda: _api(store, application_id).stored(application_id),
+                lambda found: self._pulled(application_id, found, target),
+            )
+        )
+
+    def _pulled(self, application_id: str, found: list[WidgetField], target: Favourite) -> None:
+        index = self._index(application_id)
+
+        if self.state_store.current is not target or index is None:
+            self.status.set(f"{RELOADED}load the values again")
+            return
+
+        current = self.cards[index].model()
+        wanted = layout(current.fields)
+        count = len({field.name for field in found if fits(field, wanted)})
+
+        if not count:
+            self.status.set(f"Discord stores no values for {_title(current)}")
+            return
+
+        widget = replace(current, fields=fit([*current.fields, *found], wanted))
+        self._place(index, widget)
+        self.status.set(f"Filled in {count} value(s) of {_title(widget)}{_changes([], widget)}")
+
+    def _browse(self, url: str) -> None:
+        if not webbrowser.open(url):
+            self.status.set(f"No browser opened, the address is {url}")
 
     def replace_token(self, index: int) -> None:
         if self.busy:
@@ -466,8 +533,8 @@ class WidgetsSection(EditorSection):
         self.status.set(f"Forgot the bot token of {title}")
         self.tokens.changed()
 
-    # Offline: the fields come from the sample, Refresh or Push checks them against Discord
-    def add_sample(self) -> None:
+    # Offline: the fields come from the file, Refresh or Push checks them against Discord
+    def add_file(self) -> None:
         if self.busy:
             return
 
@@ -477,50 +544,41 @@ class WidgetsSection(EditorSection):
             self.status.set("Enter the numeric ID of the widget's application")
             return
 
-        path = self._pick_sample()
+        path = self._pick_file()
 
         if path is None:
             return
 
-        try:
-            sample = from_payload(json.loads(path.read_text(encoding="utf-8-sig")))
-        except json.JSONDecodeError as e:
-            self.status.set(f"{path.name}: not valid JSON: {e}")
-            return
-        except (OSError, UnicodeDecodeError) as e:
-            self.status.set(f"could not read {path.name}: {e}")
-            return
-        except WidgetError as e:
-            self.status.set(f"{path.name}: {e}")
-            return
-
         index = self._index(application_id)
+        current = Widget(application_id) if index is None else self.cards[index].model()
 
-        if index is None:
-            widget = Widget(application_id, "", fit(sample, layout(sample)))
-        else:
-            # Later entries win in fit, so the sample's values replace the stored ones
-            current = self.cards[index].model()
-            fields = fit([*current.fields, *sample], layout(current.fields))
-            widget = Widget(application_id, current.name, fields)
+        try:
+            config, sample = read_file(path)
+
+            if config is not None:
+                widget = config.applied(replace(current, name=current.name or config.name), [])
+            else:
+                # Later entries win in fit, so the sample's values replace the stored ones
+                wanted = layout(sample if index is None else current.fields)
+                widget = replace(current, fields=fit([*current.fields, *sample], wanted))
+        except WidgetError as e:
+            self.status.set(str(e))
+            return
 
         self._place(index, widget)
         self.application.variable.set("")
-        missing = len(problems(widget.fields, layout(widget.fields)))
         verb = "Added" if index is None else "Updated"
-        self.status.set(
-            f"{verb} {_title(widget)} from {path.name}"
-            + (f", {missing} value(s) to fill in" if missing else "")
-        )
+        changes = _changes(current.fields, widget)
+        self.status.set(f"{verb} {_title(widget)} from {path.name}{changes}")
 
-    # None when cancelled, or when the sample was meant for a favourite no longer loaded
-    def _pick_sample(self) -> Path | None:
+    # None when cancelled, or when the file was meant for a favourite no longer loaded
+    def _pick_file(self) -> Path | None:
         target = self.state_store.current
 
         with self.guard():
             chosen = filedialog.askopenfilename(
                 parent=self,
-                title="Sample data of the widget",
+                title="Widget config or sample data",
                 filetypes=[("JSON", "*.json"), ("All files", "*")],
             )
 
@@ -528,7 +586,7 @@ class WidgetsSection(EditorSection):
             return None
 
         if self.state_store.current is not target:
-            self.status.set("Another favourite was loaded meanwhile, add the sample again")
+            self.status.set(f"{RELOADED}add the file again")
             return None
 
         return Path(chosen)
@@ -549,7 +607,7 @@ class WidgetsSection(EditorSection):
 
         kept = threading.Event()
 
-        def work() -> tuple[str, WidgetConfig]:
+        def work() -> tuple[Application, WidgetConfig]:
             api = WidgetApi(token)
             application = api.application()
 
@@ -561,7 +619,7 @@ class WidgetsSection(EditorSection):
                 store.set(token_account(application_id), token)
                 kept.set()
 
-            return application.name, api.config(application_id)
+            return application, api.config(application_id)
 
         # Kept even when Discord then fails to send the config
         def settled() -> None:
@@ -580,47 +638,36 @@ class WidgetsSection(EditorSection):
         self._run(
             f"Fetching application {application_id}...",
             work,
-            lambda result: self._fetched(application_id, *result, target),
+            lambda result: self._fetched(*result, target),
             None if stored is None else ask_again,
             settled,
         )
 
-    def _fetched(
-        self,
-        application_id: str,
-        name: str,
-        config: WidgetConfig,
-        target: Favourite,
-    ) -> None:
+    def _fetched(self, application: Application, config: WidgetConfig, target: Favourite) -> None:
         if self.state_store.current is not target:
-            self.status.set("Another favourite was loaded while fetching, add the widget again")
+            self.status.set(f"{RELOADED}add the widget again")
             return
 
         # The values as they are now, so nothing typed while Discord answered is lost
-        index = self._index(application_id)
+        index = self._index(application.id)
         known = [] if index is None else self.cards[index].model().fields
-        widget = Widget(application_id, name, fit(known, config.fields))
-        dropped = [
-            field
-            for field in known
-            if field.value.strip() and config.fields.get(field.name) is not field.kind
-        ]
+
+        try:
+            widget = config.applied(
+                Widget(application.id, application.name, known, application.icon), []
+            )
+        except WidgetError as e:
+            self.status.set(str(e))
+            return
 
         self._place(index, widget)
 
         # Another ID typed meanwhile stays
-        if self.application.variable.get().strip() == application_id:
+        if self.application.variable.get().strip() == application.id:
             self.application.variable.set("")
 
-        missing = len(problems(widget.fields, config.fields))
-        message = f"{'Added' if index is None else 'Updated'} {widget.name}"
-
-        if missing:
-            message += f", {missing} value(s) to fill in"
-
-        if dropped:
-            message += f", dropped {len(dropped)} value(s) the widget no longer shows"
-
+        verb = "Added" if index is None else "Updated"
+        message = f"{verb} {widget.name}{_changes(known, widget)}"
         self.status.set(f"{message}. {DRAFT}" if config.draft else message)
 
     def _index(self, application_id: str) -> int | None:
@@ -658,18 +705,20 @@ class WidgetsSection(EditorSection):
         up = button(row, "Up", lambda: self.move(self.cards.index(card), -1))
         down = button(row, "Down", lambda: self.move(self.cards.index(card), 1))
         refresh = button(row, "Refresh", lambda: self.fetch(widget.application_id))
+        pull = button(row, "Load values", lambda: self.pull(self.cards.index(card)))
         Tooltip(up, "Move this widget up, the order is the order on the profile")
         Tooltip(down, "Move this widget down, the order is the order on the profile")
         Tooltip(refresh, "Fetch the widget's fields from Discord again, keeping values that fit")
-        _flow(row, [up, down, refresh])
+        Tooltip(pull, "Fill in the values that Discord stores for this widget")
+        _flow(row, [up, down, refresh, pull])
         entries: dict[str, LabelledEntry] = {}
 
         for field in widget.fields:
-            caption = f"{field.name} ({field.kind.name.lower()})"
-            entry = LabelledEntry(frame, caption, limit=None, **PANEL)
+            kind = field.kind.name.lower() + (", optional" if field.optional else "")
+            entry = LabelledEntry(frame, f"{field.name} ({kind})", limit=None, **PANEL)
             entry.build()
             entry.variable.set(field.value)
-            entry.mark(_sentence(problem(field.kind, field.value)))
+            entry.mark(_sentence(problem(field)))
             entry.pack(fill="x", pady=(STACK_GAP, 0))
             self._watch(entry, field)
             entries[field.name] = entry
@@ -680,20 +729,25 @@ class WidgetsSection(EditorSection):
 
         ttk.Separator(frame, orient="horizontal").pack(fill="x", pady=(STACK_GAP, 0))
         row = self._row(frame)
-        replace = button(
+        app = widget.application_id
+        design = button(row, "Edit layout...", lambda: self._browse(portal_url(app)))
+        authorize = button(row, "Authorise app...", lambda: self._browse(authorize_url(app)))
+        Tooltip(design, "Open the widget editor of this app in the Developer Portal")
+        Tooltip(authorize, "Let this app write to your profile, needed once before the first push")
+        new_token = button(
             row, "Replace bot token...", lambda: self.replace_token(self.cards.index(card))
         )
         forget = button(row, "Forget bot token", lambda: self.forget_token(self.cards.index(card)))
         remove = button(row, "Remove widget", lambda: self.remove_widget(self.cards.index(card)))
         remove.configure(style="Panel.Danger.TButton")
-        _flow(row, [replace, forget, remove], last_right=True)
-        card = Card(widget, frame, entries, refresh, up, down, replace, forget, remove)
+        _flow(row, [design, authorize, new_token, forget, remove], last_right=True)
+        card = Card(widget, frame, entries, refresh, pull, up, down, new_token, forget, remove)
 
         return card
 
     def _watch(self, entry: LabelledEntry, field: WidgetField) -> None:
         def edited(*_: object) -> None:
-            entry.mark(_sentence(problem(field.kind, entry.variable.get())))
+            entry.mark(_sentence(problem(replace(field, value=entry.variable.get()))))
             self._list()
             self.write()
 
@@ -722,7 +776,7 @@ class WidgetsSection(EditorSection):
             _enable(button, enabled=idle)
 
         for index, card in enumerate(self.cards):
-            for control in (card.refresh, card.replace, card.forget, card.remove):
+            for control in (card.refresh, card.pull, card.replace, card.forget, card.remove):
                 _enable(control, enabled=idle)
 
             _enable(card.up, enabled=idle and index > 0)

@@ -426,7 +426,8 @@ class AccountSection(EditorSection):
         try:
             name = config.load().token_backend
         except StudioError as e:
-            self._say(describe(e), problem=True)
+            # Kept for later, the store is read next and says so in the same place
+            self._note, self._note_problem = describe(e), True
             return
 
         try:

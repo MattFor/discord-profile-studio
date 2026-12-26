@@ -35,7 +35,7 @@ class TextPrompt(tk.Toplevel):
 
     def build(self) -> None:
         self.resizable(width=False, height=False)
-        self.transient(self.owner)
+        attach(self, self.owner)
 
         body = ttk.Frame(self, padding=16)
         body.pack(fill="both", expand=True)
@@ -63,7 +63,7 @@ class TextPrompt(tk.Toplevel):
     # Modal until OK or Cancel, None when cancelled
     def show(self) -> str | None:
         self.update_idletasks()
-        self.geometry("+{}+{}".format(*self._centre()))
+        self.geometry("+{}+{}".format(*centre(self, self.owner)))
         self.deiconify()
         self.wait_visibility()
         self.grab_set()
@@ -92,18 +92,23 @@ class TextPrompt(tk.Toplevel):
         self.problem.configure(text="")
         self.entry.state(["!invalid"])
 
-    def _centre(self) -> tuple[int, int]:
-        owner = self.owner
-        width, height = self.winfo_reqwidth(), self.winfo_reqheight()
 
-        if not owner.winfo_viewable():
-            return (owner.winfo_screenwidth() - width) // 2, (
-                owner.winfo_screenheight() - height
-            ) // 3
+# Windows keeps a dialog hidden with its window, and show() would wait for it for ever
+def attach(dialog: tk.Toplevel, owner: tk.Tk | tk.Toplevel) -> None:
+    if owner.winfo_viewable():
+        dialog.transient(owner)
 
-        x = owner.winfo_rootx() + (owner.winfo_width() - width) // 2
-        y = owner.winfo_rooty() + (owner.winfo_height() - height) // 3
-        return max(0, x), max(0, y)
+
+# Over the window that opens the dialog, or on the screen while that is hidden
+def centre(dialog: tk.Toplevel, owner: tk.Misc) -> tuple[int, int]:
+    width, height = dialog.winfo_reqwidth(), dialog.winfo_reqheight()
+
+    if not owner.winfo_viewable():
+        return (owner.winfo_screenwidth() - width) // 2, (owner.winfo_screenheight() - height) // 3
+
+    x = owner.winfo_rootx() + (owner.winfo_width() - width) // 2
+    y = owner.winfo_rooty() + (owner.winfo_height() - height) // 3
+    return max(0, x), max(0, y)
 
 
 def ask_text(

@@ -260,18 +260,19 @@ def test_command_installs_and_removes(monkeypatch: pytest.MonkeyPatch):
     assert "was not in" in runner.invoke(app, ["menu", "remove"]).output
 
 
-def test_command_reports_a_failure(monkeypatch: pytest.MonkeyPatch):
+@pytest.mark.parametrize("command", ["install", "remove"])
+def test_command_reports_a_failure(monkeypatch: pytest.MonkeyPatch, command: str):
     def full(_: MenuEntry) -> Path:
         msg = "No space left on device"
         raise OSError(msg)
 
-    monkeypatch.setattr(FakeEntry, "install", full)
+    monkeypatch.setattr(FakeEntry, command, full)
     monkeypatch.setattr(menu, "backend", FakeEntry)
 
-    result = CliRunner().invoke(app, ["menu", "install"])
+    result = CliRunner().invoke(app, ["menu", command])
 
     assert result.exit_code == 1
-    assert "No space left" in result.output
+    assert "application menu: No space left" in result.stderr
 
 
 def test_window_command_without_a_script_runs_the_package(monkeypatch: pytest.MonkeyPatch):
@@ -281,3 +282,10 @@ def test_window_command_without_a_script_runs_the_package(monkeypatch: pytest.Mo
 
     assert shlex.join(command[1:]) == "-m discord_profile_studio gui"
     assert Path(command[0]).parent == Path(sys.executable).parent
+
+
+def test_window_command_takes_the_python_without_a_console(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(launcher, "installed_script", lambda _: None)
+    monkeypatch.setattr(sys, "executable", "/venv/Scripts/Python.exe")
+
+    assert Path(launcher.window_command()[0]) == Path("/venv/Scripts/pythonw.exe")

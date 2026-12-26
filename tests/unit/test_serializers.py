@@ -11,7 +11,10 @@ from discord_profile_studio.models import (
     Favourite,
     FieldType,
     Presence,
+    Slot,
+    Source,
     StatusDisplay,
+    Surface,
     TimestampMode,
     Timestamps,
     Widget,
@@ -28,6 +31,15 @@ from discord_profile_studio.storage.serializers import (
 
 MOMENT = "2026-01-02T03:04:05+00:00"
 PLAIN_JSON_TYPES = {dict, list, str, int, bool, type(None)}
+
+
+@pytest.fixture
+def favourite(favourite: Favourite) -> Favourite:
+    level = Slot(Source.DATA, FieldType.NUMBER, "level", fallback=Slot(value="None"))
+    favourite.widgets[0].surfaces = {
+        "widget_bottom": Surface("widget_bottom_stats", {"stat_1.value": level})
+    }
+    return favourite
 
 
 def version_1_document() -> dict[str, Any]:
@@ -52,7 +64,26 @@ def version_1_document() -> dict[str, Any]:
             {
                 "application_id": "1234567890",
                 "name": "Stats",
-                "fields": [{"name": "level", "kind": 2, "value": "42"}],
+                "fields": [{"name": "level", "kind": 2, "value": "42", "optional": False}],
+                "icon": "",
+                "surfaces": {
+                    "widget_bottom": {
+                        "layout": "widget_bottom_stats",
+                        "slots": {
+                            "stat_1.value": {
+                                "source": "data",
+                                "kind": 2,
+                                "value": "level",
+                                "fallback": {
+                                    "source": "custom_string",
+                                    "kind": 1,
+                                    "value": "None",
+                                    "fallback": None,
+                                },
+                            },
+                        },
+                    },
+                },
             },
         ],
         "tags": ["dev"],
@@ -105,6 +136,34 @@ def test_round_trip_rebuilds_enum_members_not_raw_values(favourite: Favourite):
     assert type(loaded.presence.status_display) is StatusDisplay
     assert type(loaded.presence.timestamps.mode) is TimestampMode
     assert type(loaded.widgets[0].fields[0].kind) is FieldType
+    slot = loaded.widgets[0].surfaces["widget_bottom"].slots["stat_1.value"]
+    assert (type(slot.source), type(slot.kind), type(slot.fallback)) == (Source, FieldType, Slot)
+
+
+# Written before widgets kept their layout
+def test_a_widget_without_a_layout_is_read_with_an_empty_one():
+    old = {
+        "application_id": "1",
+        "name": "Art",
+        "fields": [{"name": "a", "kind": 1, "value": "x"}],
+    }
+
+    assert widget_from_dict(old) == Widget("1", "Art", [WidgetField("a", FieldType.TEXT, "x")])
+
+
+@pytest.mark.parametrize(
+    ("surfaces", "where"),
+    [
+        ([], r"widget\.surfaces: expected dict"),
+        ({"widget_top": []}, r"widget\.surfaces\.widget_top: expected an object"),
+        ({"widget_top": {"slots": {"a.b": 5}}}, r"slots\.a\.b: expected an object"),
+        ({"widget_top": {"slots": {"a.b": {"source": "x"}}}}, "unknown Source value"),
+        ({"widget_top": {"slots": {"a.b": {"fallback": "x"}}}}, r"a\.b\.fallback: expected"),
+    ],
+)
+def test_a_broken_layout_says_where(surfaces: object, where: str):
+    with pytest.raises(StorageError, match=where):
+        widget_from_dict({"application_id": "1", "surfaces": surfaces})
 
 
 @pytest.mark.parametrize("mode", list(TimestampMode), ids=lambda mode: mode.name)
@@ -219,7 +278,7 @@ def test_favourite_that_is_not_an_object_raises():
         ("presence.activity_type", 1),
         ("presence.status_display", 3),
         ("presence.timestamps.mode", "later"),
-        ("widgets[0].fields[0].kind", 4),
+        ("widgets[0].fields[0].kind", 5),
     ],
 )
 def test_unknown_enum_value_raises_and_chains_the_lookup_error(path: str, value: object):
