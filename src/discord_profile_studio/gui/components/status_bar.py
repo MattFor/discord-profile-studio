@@ -62,4 +62,4 @@ class StatusBar(ttk.Frame):
             self.dot.pack_forget()
 
     def _recolour(self) -> None:
-        self.dot.configure(foreground=theme.palette(theme.current(self))["online"])
+        self.dot.configure(foreground=theme.colours(self)["online"])

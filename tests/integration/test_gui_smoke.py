@@ -17,6 +17,7 @@ from discord_profile_studio.core import config
 from discord_profile_studio.core.config import Settings
 from discord_profile_studio.gui import app as app_module, layout, theme
 from discord_profile_studio.gui.app import TITLE, Application, file_name
+from discord_profile_studio.gui.components.accent_dialog import AccentDialog
 from discord_profile_studio.gui.controller import StudioController
 from discord_profile_studio.gui.editor import asset_picker
 from discord_profile_studio.gui.editor.sections.account import AccountSection
@@ -1219,7 +1220,7 @@ def test_a_sample_picker_holds_back_a_second_launch_and_quitting(
     assert isinstance(section, WidgetsSection)
     section.application.variable.set("555")
 
-    section.add_sample()
+    section.add_file()
 
     quit_app.assert_not_called()
     assert application.state_store.current is target
@@ -1598,6 +1599,57 @@ def test_switching_the_theme_applies_and_saves_it(
     assert theme.current(application) == "light"
     assert application.theme_name.get() == "light"
     assert [settings.theme for settings in saved_settings] == ["light"]
+
+
+def test_an_accent_colour_is_used_saved_and_kept_when_the_theme_changes(
+    application: Application, saved_settings: list[Settings]
+):
+    application.set_accent("#ea580c")
+    application.set_theme("light")
+
+    assert theme.in_use(application) == ("light", "#ea580c")
+    assert [(settings.theme, settings.accent) for settings in saved_settings] == [
+        ("dark", "#ea580c"),
+        ("light", "#ea580c"),
+    ]
+
+    application.set_accent(theme.LIGHT["accent"])
+
+    assert theme.in_use(application) == ("light", "")
+    assert saved_settings[-1].accent == ""
+
+
+def test_the_saved_accent_comes_back(
+    make: Callable[..., Application], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(config, "load", lambda: Settings(theme="light", accent="#ea580c"))
+
+    assert theme.in_use(make()) == ("light", "#ea580c")
+
+
+# The file can be edited by hand
+def test_a_wrong_saved_accent_leaves_the_theme_as_it_is(
+    make: Callable[..., Application], monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(config, "load", lambda: Settings(theme="dark", accent="purple"))
+
+    assert theme.in_use(make()) == ("dark", "")
+
+
+def test_the_view_menu_opens_the_accent_dialog(
+    application: Application, saved_settings: list[Settings], monkeypatch: pytest.MonkeyPatch
+):
+    def pick(dialog: AccentDialog) -> None:
+        dialog.picker.value.set("#EA580C")
+        dialog.destroy()
+
+    monkeypatch.setattr(AccentDialog, "show", pick)
+    view = application.nametowidget(application.menubar.entrycget("View", "menu"))
+
+    view.invoke("Accent colour...")
+
+    assert theme.accent(application) == "#ea580c"
+    assert [settings.accent for settings in saved_settings] == ["#ea580c"]
 
 
 def test_the_saved_layout_comes_back(

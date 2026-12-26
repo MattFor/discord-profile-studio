@@ -580,6 +580,9 @@ def test_config_show_prints_the_defaults(settings: Path):
         ("close_to_tray", "OFF", False),
         ("hover_preview_delay_ms", "250", 250),
         ("theme", "light", "light"),
+        ("accent", "#EA580C", "#ea580c"),
+        ("accent", "ea580c", "#ea580c"),
+        ("accent", " ", ""),
     ],
 )
 def test_config_set_stores_typed_values(settings: Path, key: str, value: str, stored: object):
@@ -596,6 +599,8 @@ def test_config_set_stores_typed_values(settings: Path, key: str, value: str, st
         ("autostart", "maybe", "takes true or false"),
         ("hover_preview_delay_ms", "soon", "takes a whole number"),
         ("token_backend", "floppy", "floppy"),
+        ("accent", "purple", "purple"),
+        ("accent", "#1234567", "1234567"),
     ],
 )
 def test_config_set_rejects_bad_input(settings: Path, key: str, value: str, message: str):

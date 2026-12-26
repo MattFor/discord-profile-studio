@@ -10,14 +10,14 @@ class ColorPicker(ttk.Frame):
         self.value = tk.StringVar(value=initial)
 
     def build(self) -> None:
-        self.swatch = tk.Label(self, bg=self.value.get(), width=3, relief="solid", borderwidth=1)
+        self.swatch = tk.Label(self, bg=self.value.get(), width=4, relief="flat")
         self.swatch.pack(side="left")
 
         self.label = ttk.Label(self, textvariable=self.value)
         self.label.pack(side="left", padx=8)
 
-        self.button = ttk.Button(self, text="Choose color", command=self.choose)
-        self.button.pack(side="left")
+        self.button = ttk.Button(self, text="Choose...", command=self.choose)
+        self.button.pack(side="right")
 
         self.value.trace_add("write", self._on_value_changed)
 
@@ -31,7 +31,7 @@ class ColorPicker(ttk.Frame):
         _, chosen = colorchooser.askcolor(
             color=self.value.get(),
             parent=self,
-            title="Pick accent color",
+            title="Accent colour",
         )
         if chosen is None:
             return

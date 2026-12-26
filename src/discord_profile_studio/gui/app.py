@@ -14,6 +14,7 @@ from discord_profile_studio.core.exceptions import ConfigError, StudioError
 from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.paths import favourites_file
 from discord_profile_studio.gui import layout, theme
+from discord_profile_studio.gui.components.accent_dialog import AccentDialog
 from discord_profile_studio.gui.components.background import run_in_background
 from discord_profile_studio.gui.components.prompt import ask_text
 from discord_profile_studio.gui.components.status_bar import StatusBar, sentence
@@ -162,7 +163,7 @@ class Application(tk.Tk):
         self.icons = [tk.PhotoImage(master=self, file=file) for file in files]
         self.iconphoto(True, *self.icons)  # noqa: FBT003
 
-        self.theme_name.set(theme.apply(self, self._saved_theme()))
+        self.theme_name.set(theme.apply(self, *self._saved_theme()))
         self._build_menus()
         self.status.build()
         self._build_buttons()
@@ -231,7 +232,7 @@ class Application(tk.Tk):
     # Drawn ahead, so the first switch is as quick as the next ones
     def _prepare_themes(self) -> None:
         for name in theme.THEMES:
-            theme.prepare(self, name)
+            theme.prepare(self, name, theme.accent(self))
 
     def _build_buttons(self) -> None:
         row = self.status.buttons
@@ -311,6 +312,7 @@ class Application(tk.Tk):
             )
 
         view.add_cascade(label="Theme", menu=themes, underline=0)
+        view.add_command(label="Accent colour...", command=self.choose_accent, underline=0)
         self.menubar.add_cascade(label="View", menu=view, underline=0)
 
         self.presence_menu = tk.Menu(self.menubar, tearoff=False)
@@ -774,12 +776,25 @@ class Application(tk.Tk):
         super().destroy()
 
     def set_theme(self, name: str) -> None:
-        applied = theme.apply(self, name)
-        self.theme_name.set(applied)
+        self._restyle(name, theme.accent(self))
+
+    def set_accent(self, colour: str) -> None:
+        self._restyle(theme.current(self), colour)
+
+    def choose_accent(self) -> None:
+        default = theme.palette(theme.current(self))["accent"]
+
+        with self.dialog():
+            dialog = AccentDialog(self, theme.accent(self), default, self.set_accent)
+            dialog.build()
+            dialog.show()
+
+    def _restyle(self, name: str, accent: str) -> None:
+        self.theme_name.set(theme.apply(self, name, accent))
 
         try:
             settings = config.load()
-            settings.theme = applied
+            settings.theme, settings.accent = theme.in_use(self)
             config.save(settings)
         except ConfigError as e:
             self.fail(e)
@@ -805,12 +820,14 @@ class Application(tk.Tk):
         (favourite,), self.pending = self.pending, None
         self.handle_request(favourite)
 
-    def _saved_theme(self) -> str:
+    def _saved_theme(self) -> tuple[str, str]:
         try:
-            return config.load().theme
+            settings = config.load()
         except ConfigError as e:
             log.warning("%s", e)
-            return theme.DEFAULT
+            return theme.DEFAULT, ""
+
+        return settings.theme, settings.accent
 
     def _names(self) -> set[str]:
         try:

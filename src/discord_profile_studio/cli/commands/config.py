@@ -5,6 +5,7 @@ from discord_profile_studio.cli import autostart as login
 from discord_profile_studio.cli.console import fail, line, print_json, success
 from discord_profile_studio.cli.options import Command
 from discord_profile_studio.core import config
+from discord_profile_studio.core.color import to_int
 from discord_profile_studio.core.exceptions import StudioError
 from discord_profile_studio.core.paths import settings_file
 
@@ -29,6 +30,10 @@ def _parse(key: str, value: str, like: object) -> object:
             return int(value)
         except ValueError:
             fail(f"{key} takes a whole number, got {value!r}")
+
+    # Empty goes back to the accent of the theme
+    if key == "accent":
+        return f"#{to_int(value):06x}" if value.strip() else ""
 
     return canonical(value) if key == "token_backend" else value
 

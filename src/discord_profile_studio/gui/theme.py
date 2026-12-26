@@ -5,6 +5,8 @@ from typing import Any, Final
 
 from PIL import Image, ImageDraw
 
+from discord_profile_studio.core.color import to_int
+from discord_profile_studio.core.exceptions import ValidationError
 from discord_profile_studio.core.logging import get
 from discord_profile_studio.gui import shapes
 from discord_profile_studio.gui.components.scrollable import ScrollableFrame
@@ -33,7 +35,7 @@ SURFACES: Final[tuple[str, ...]] = ("Background", "Panel", "Sidebar")
 type Look = tuple[str, str, int]
 type States[T] = list[tuple[tuple[str, ...], T]]
 
-# Surfaces go from the darkest list to the lightest form, blurple is the one accent
+# Surfaces go from the darkest list to the lightest form, blurple is the accent until one is chosen
 DARK: Final[dict[str, str]] = {
     "background": "#1a1b1f",
     "sidebar": "#141519",
@@ -114,6 +116,10 @@ LIGHT: Final[dict[str, str]] = {
     "tooltip_text": "#eef0f3",
 }
 
+# What an accent sits on, and the contrast that makes a shape visible there (WCAG 1.4.11)
+ACCENT_ON: Final[tuple[str, ...]] = ("background", "panel", "field")
+VISIBLE: Final[float] = 3
+
 PALETTES: Final[dict[str, dict[str, str]]] = {"dark": DARK, "light": LIGHT}
 THEMES: Final[tuple[str, ...]] = tuple(PALETTES)
 
@@ -150,27 +156,108 @@ def resolve(name: str) -> str:
     return key if key in PALETTES else DEFAULT
 
 
-def palette(name: str) -> dict[str, str]:
-    return dict(PALETTES[resolve(name)])
+# The colour as #rrggbb, nothing for the theme's own accent
+def resolve_accent(text: str) -> str:
+    try:
+        chosen = f"#{to_int(text):06x}" if text.strip() else ""
+    except ValidationError:
+        log.warning("unknown accent colour %r, using the default", text)
+        return ""
+
+    return "" if chosen == DARK["accent"] else chosen
+
+
+def palette(name: str, accent: str = "") -> dict[str, str]:
+    colours = dict(PALETTES[resolve(name)])
+    chosen = resolve_accent(accent)
+
+    return colours | _accents(chosen, colours) if chosen else colours
+
+
+# Name and accent; the theme is called dps-NAME, or dps-NAME-ACCENT once an accent is chosen
+def in_use(root: tk.Misc) -> tuple[str, str]:
+    used = ttk.Style(root).theme_use()
+
+    if not used.startswith("dps-"):
+        return DEFAULT, ""
+
+    name, _, accent = used.removeprefix("dps-").partition("-")
+
+    return name, accent
 
 
 def current(root: tk.Misc) -> str:
-    used = ttk.Style(root).theme_use()
-    return used.removeprefix("dps-") if used.startswith("dps-") else DEFAULT
+    return in_use(root)[0]
+
+
+def accent(root: tk.Misc) -> str:
+    return in_use(root)[1]
+
+
+def colours(root: tk.Misc) -> dict[str, str]:
+    return palette(*in_use(root))
+
+
+# A chosen accent can be any colour: it moves towards white or black until it stands out from the
+# surfaces, and its text is the one of the two that reads better. The states of a pressed button
+# move away from the text, so that only gets easier to read.
+def _accents(chosen: str, base: dict[str, str]) -> dict[str, str]:
+    away = "#ffffff" if luminance(base["background"]) < luminance(base["text"]) else "#000000"
+    seen = chosen
+
+    for step in range(1, 101):
+        if all(contrast(seen, base[surface]) >= VISIBLE for surface in ACCENT_ON):
+            break
+
+        seen = mix(chosen, away, step / 100)
+
+    text = max("#ffffff", "#000000", key=lambda ink: contrast(ink, seen))
+    pressed = "#000000" if text == "#ffffff" else "#ffffff"
+
+    return {
+        "accent": seen,
+        "accent_hover": mix(seen, pressed, 0.19),
+        "accent_pressed": mix(seen, pressed, 0.32),
+        "accent_text": text,
+    }
+
+
+def _channels(colour: str) -> tuple[int, int, int]:
+    value = to_int(colour)
+    return value >> 16, value >> 8 & 255, value & 255
+
+
+def mix(first: str, second: str, share: float) -> str:
+    pairs = zip(_channels(first), _channels(second), strict=True)
+    return "#" + "".join(f"{round(a + (b - a) * share):02x}" for a, b in pairs)
+
+
+# Relative luminance and contrast as WCAG 2 defines them
+def luminance(colour: str) -> float:
+    red, green, blue = (
+        c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4  # noqa: PLR2004
+        for c in (channel / 255 for channel in _channels(colour))
+    )
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def contrast(first: str, second: str) -> float:
+    dark, light = sorted((luminance(first), luminance(second)))
+    return (light + 0.05) / (dark + 0.05)
 
 
 # Restyles an open window too: theme_use sends <<ThemeChanged>> to every widget
-def apply(root: tk.Misc, name: str) -> str:
+def apply(root: tk.Misc, name: str, accent: str = "") -> str:
     resolved = resolve(name)
 
     if resolved != name.strip().lower():
         log.warning("unknown theme %r, using %s", name, resolved)
 
-    colours = PALETTES[resolved]
+    colours = palette(resolved, accent)
     style = ttk.Style(root)
-    prepare(root, resolved)
+    theme = prepare(root, resolved, accent)
     root.tk.eval(NOTIFY)
-    style.theme_use(f"dps-{resolved}")
+    style.theme_use(theme)
     _layouts(style)
     _fonts(root)
     _styles(style, colours)
@@ -183,14 +270,17 @@ def apply(root: tk.Misc, name: str) -> str:
 
 
 # Draws the theme's images, the slow part of its first use, and leaves the window as it is
-def prepare(root: tk.Misc, name: str) -> None:
-    resolved = resolve(name)
-    theme = f"dps-{resolved}"
+def prepare(root: tk.Misc, name: str, accent: str = "") -> str:
+    theme = "-".join(filter(None, ("dps", resolve(name), resolve_accent(accent))))
     style = ttk.Style(root)
 
-    # Elements belong to the theme and cannot be made twice
+    # Elements belong to the theme and cannot be made twice.
+    # shortcut: Tk cannot delete a theme, each accent tried keeps its images until the window closes
     if theme not in style.theme_names():
-        style.theme_create(theme, parent=BASE, settings=_elements(root, theme, PALETTES[resolved]))
+        settings = _elements(root, theme, palette(name, accent))
+        style.theme_create(theme, parent=BASE, settings=settings)
+
+    return theme
 
 
 # Derived from the platform's default font, so they follow its family and size

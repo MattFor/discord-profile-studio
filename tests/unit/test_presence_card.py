@@ -17,7 +17,7 @@ from discord_profile_studio.gui.preview.presence_card import (
     PresenceCard,
     duration,
 )
-from discord_profile_studio.gui.preview.renderer import CARD, ELLIPSIS, LIGHT
+from discord_profile_studio.gui.preview.renderer import ACCENT, CARD, ELLIPSIS, LIGHT
 from discord_profile_studio.gui.preview.widget_card import (
     FAILED,
     LOADING,
@@ -404,4 +404,5 @@ def test_a_card_drawn_in_the_light_theme_uses_only_light_colours(
     card.draw(FULL, 0, 0, NOW)
 
     used = {fill for kind in ("text", "polygon", "oval") for fill in fills(card, kind)}
-    assert used == set(LIGHT.values())
+    # The accent is for the progress bar of a widget
+    assert used == set(LIGHT.values()) - {ACCENT}

@@ -11,6 +11,8 @@ from discord_profile_studio.core.paths import settings_file, write_private
 class Settings:
     account: str = ""
     theme: str = "dark"
+    # #rrggbb, empty for the one of the theme
+    accent: str = ""
     autoconnect: bool = False
     autostart: bool = False
     start_minimized: bool = False

@@ -13,6 +13,8 @@ TILE = "#383A40"
 TEXT = "#F2F3F5"
 MUTED = "#949BA4"
 ERROR = "#FA777C"
+# Discord's own, a progress bar keeps it whatever accent the window has
+ACCENT = "#5865F2"
 
 # What each one becomes in the light theme
 LIGHT = {
@@ -21,6 +23,7 @@ LIGHT = {
     TEXT: "#2E3338",
     MUTED: "#5C5E66",
     ERROR: "#B4232A",
+    ACCENT: ACCENT,
 }
 # Only light cards have an edge, white alone is too close to the light window
 LIGHT_EDGE = "#CDD1D8"
@@ -87,6 +90,9 @@ class Renderer:
 
         return self.memo[key]
 
+    def measure(self, text: str, font: str) -> int:
+        return self._font(font).measure(text)
+
     def linespace(self, font: str) -> int:
         return int(self._font(font).metrics("linespace"))
 
@@ -145,7 +151,7 @@ class Renderer:
 
     def _edge(self) -> str:
         if self.outlined:
-            return theme.palette(theme.current(self.canvas))["accent"]
+            return theme.colours(self.canvas)["accent"]
 
         return LIGHT_EDGE if self._light() else ""
 

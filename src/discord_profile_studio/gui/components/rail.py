@@ -85,7 +85,7 @@ class Rail(ttk.Frame):
         self.focused = False
         # A click needs no outline, the row it opened is marked anyway
         self.by_mouse = False
-        self.theme = ""
+        self.theme = ("", "")
         self.seen = (0, 0)
         self.images: dict[tuple[object, ...], ImageTk.PhotoImage] = {}
 
@@ -168,14 +168,14 @@ class Rail(ttk.Frame):
         self.bind("<Map>", lambda _: self._recolour())
 
     def _recolour(self) -> None:
-        name = theme.current(self)
+        used = theme.in_use(self)
 
         # Any change to any style sends the event
-        if name == self.theme:
+        if used == self.theme:
             return
 
-        self.theme = name
-        self.colours = theme.palette(name)
+        self.theme = used
+        self.colours = theme.palette(*used)
         self.title_font = tkfont.Font(self, font=theme.HEADING_FONT)
         self.small_font = tkfont.Font(self, font=theme.SMALL_FONT)
         self.canvas.configure(background=self.colours["rail"])
