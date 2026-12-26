@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from discord_profile_studio.cli import autostart as login
+from discord_profile_studio.core import paths
 from discord_profile_studio.core.exceptions import AutostartError, ConfigError
 from discord_profile_studio.system.autostart import linux
 from discord_profile_studio.system.autostart.base import START_MINIMIZED
@@ -108,13 +109,12 @@ def test_linux_enable_creates_missing_directory(tmp_path: Path):
 def test_linux_enable_keeps_the_old_entry_when_the_write_fails(
     linux_backend: LinuxAutostart, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    def full_disk(path: Path, *_: object, **_options: object) -> None:
-        path.write_bytes(b"[Desk")
+    def full_disk(_descriptor: int) -> None:
         msg = "No space left on device"
         raise OSError(msg)
 
     (tmp_path / DESKTOP_FILE).write_bytes(USER_ENTRY)
-    monkeypatch.setattr(type(tmp_path), "write_text", full_disk)
+    monkeypatch.setattr(paths.os, "fsync", full_disk)
 
     with pytest.raises(AutostartError, match="No space left"):
         linux_backend.enable(minimized=True)

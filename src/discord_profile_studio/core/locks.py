@@ -2,7 +2,7 @@ import contextlib
 import os
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from pathlib import Path
 
 from discord_profile_studio.core.paths import FILE_MODE, ensure_private
@@ -42,7 +42,7 @@ def release(fd: int) -> None:
 
 # Raises TimeoutError, an OSError like the others that opening the lock file can raise
 @contextlib.contextmanager
-def locked(path: Path, timeout: float) -> Iterator[None]:
+def locked(path: Path, timeout: float) -> Generator[None]:
     deadline = time.monotonic() + timeout
 
     while (fd := acquire(path)) is None:

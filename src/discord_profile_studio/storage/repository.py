@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -55,7 +55,7 @@ class FavouriteRepository:
 
     # Read and write under one lock, or the window and the CLI could undo each other's change
     @contextmanager
-    def _changing(self) -> Iterator[list[Favourite]]:
+    def _changing(self) -> Generator[list[Favourite]]:
         try:
             with locked(self.path.with_suffix(".lock"), LOCK_SECONDS):
                 favourites = self._load()
