@@ -10,9 +10,10 @@ import pytest
 from discord_profile_studio.gui import theme
 from discord_profile_studio.gui.components.background import run_in_background
 from discord_profile_studio.gui.components.prompt import TextPrompt, ask_text
-from discord_profile_studio.gui.components.scrollable import ScrollableFrame
+from discord_profile_studio.gui.components.scrollable import RISE, ScrollableFrame
 from discord_profile_studio.gui.components.status_bar import StatusBar, sentence
 from discord_profile_studio.gui.components.tooltip import Tooltip
+from tests.conftest import Clock, frames
 
 pytestmark = pytest.mark.gui
 
@@ -408,3 +409,49 @@ def test_a_secret_is_hidden_and_keeps_its_spaces(root: tk.Tk):
     assert prompt.entry.cget("show") not in {"", " "}
     prompt.ok()
     assert prompt.result == " pass phrase "
+
+
+@pytest.fixture
+def long_frame(root: tk.Tk) -> ScrollableFrame:
+    root.geometry("200x150")
+    root.deiconify()
+    frame = ScrollableFrame(root)
+    frame.build()
+    frame.pack(fill="both", expand=True)
+
+    for n in range(30):
+        ttk.Label(frame.inner, text=f"row {n}").pack()
+
+    root.update()
+    return frame
+
+
+def test_a_view_glides_to_a_widget_and_the_scrollbar_stops_it(
+    long_frame: ScrollableFrame, clock: Clock
+):
+    last = long_frame.inner.winfo_children()[-1]
+    long_frame.reveal(last)
+    frames(long_frame)
+    clock.now = 0.05
+    frames(long_frame)
+    halfway = long_frame.canvas.yview()[1]
+    assert long_frame.canvas.yview()[0] > 0
+    assert halfway < 1
+
+    long_frame.glide.jump("moveto", 0)
+    clock.now = 9
+    frames(long_frame)
+    assert long_frame.canvas.yview()[0] == 0
+
+
+def test_a_new_page_rises_into_its_place(long_frame: ScrollableFrame, clock: Clock):
+    long_frame.canvas.yview_moveto(1)
+
+    long_frame.turn()
+    frames(long_frame)
+    assert long_frame.canvas.yview()[0] == 0
+    assert long_frame.inner.winfo_y() == RISE
+
+    clock.now = 9
+    frames(long_frame)
+    assert long_frame.inner.winfo_y() == 0

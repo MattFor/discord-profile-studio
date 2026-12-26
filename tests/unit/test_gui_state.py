@@ -155,15 +155,19 @@ def test_the_layout_round_trips(tmp_path: Path):
     assert layout.load(path) == saved
 
 
-@pytest.mark.parametrize(
-    "text",
-    ["not json", "[1, 2]", '{"width": "wide", "height": -5, "maximised": 1, "x": 1.5}'],
-)
+@pytest.mark.parametrize("text", ["not json", "[1, 2]"])
 def test_a_broken_layout_file_falls_back_to_the_defaults(tmp_path: Path, text: str):
     path = tmp_path / "window.json"
     path.write_text(text, encoding="utf-8")
 
     assert layout.load(path) == layout.WindowLayout()
+
+
+def test_a_layout_from_before_the_quick_guide_is_no_first_launch(tmp_path: Path):
+    path = tmp_path / "window.json"
+    path.write_text('{"width": "wide", "height": -5, "maximised": 1, "x": 1.5}', encoding="utf-8")
+
+    assert layout.load(path) == layout.WindowLayout(guided=True)
 
 
 def test_a_missing_layout_file_gives_the_defaults(tmp_path: Path):

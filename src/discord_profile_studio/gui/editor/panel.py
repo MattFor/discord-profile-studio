@@ -2,6 +2,7 @@ import tkinter as tk
 from contextlib import nullcontext
 from tkinter import ttk
 
+from discord_profile_studio.gui.components.tabs import Tabs
 from discord_profile_studio.gui.editor.sections.account import AccountSection
 from discord_profile_studio.gui.editor.sections.base import EditorSection
 from discord_profile_studio.gui.editor.sections.rpc import RpcSection
@@ -18,7 +19,7 @@ TAB_PADDING = (-2, 8, -2, -2)
 
 
 class EditorPanel(ttk.Frame):
-    notebook: ttk.Notebook
+    notebook: Tabs
 
     def __init__(self, master: tk.Misc, state: AppState, guard: Guard = nullcontext) -> None:
         super().__init__(master)
@@ -28,7 +29,7 @@ class EditorPanel(ttk.Frame):
         self.sections: dict[Section, EditorSection] = {}
 
     def build(self) -> None:
-        self.notebook = ttk.Notebook(self)
+        self.notebook = Tabs(self)
         self.notebook.pack(fill="both", expand=True)
 
         for kind in SECTIONS:

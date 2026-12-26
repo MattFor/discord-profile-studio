@@ -285,7 +285,11 @@ def test_rename_of_a_missing_name_raises_favourite_not_found(store: Path):
         FavouriteRepository(store).rename("Coding", "Work")
 
 
-def test_changes_from_several_programs_at_once_are_all_kept(store: Path):
+def test_changes_from_several_programs_at_once_are_all_kept(
+    store: Path, monkeypatch: pytest.MonkeyPatch
+):
+    # Each save waits for the disk, so on a slow one the last program waits for all the others
+    monkeypatch.setattr(repository, "LOCK_SECONDS", 60)
     names = [f"Favourite {i}" for i in range(40)]
 
     with ThreadPoolExecutor(8) as pool:

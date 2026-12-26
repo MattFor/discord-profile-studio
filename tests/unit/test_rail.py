@@ -6,6 +6,8 @@ import pytest
 from discord_profile_studio.gui import theme
 from discord_profile_studio.gui.components import icons
 from discord_profile_studio.gui.components.rail import CORNERS, CUT, Rail, RailItem, initials
+from discord_profile_studio.gui.components.scrollable import STEP
+from tests.conftest import Clock, frames
 
 OFF_SCREEN = "+-10000+-10000"
 PAGES = [
@@ -311,3 +313,48 @@ def test_the_left_corners_cover_only_what_lies_outside_the_curve(root: tk.Tk, ra
             assert root.tk.call(image, "get", 0, outer) == expected
             assert not root.tk.call(image, "transparency", "get", 0, outer)
             assert root.tk.call(image, "transparency", "get", last, last - outer)
+
+
+def test_a_badge_turns_into_the_gear_when_its_page_opens(rail: Rail, clock: Clock):
+    colours = theme.palette("dark")
+    rail.select("app")
+    rail.motion.finish()
+
+    rail.select("time")
+    frames(rail)
+    assert rail.badges["app"].fill == colours["accent"]
+
+    clock.now += 0.05
+    frames(rail)
+    closing, opening = rail.badges["app"], rail.badges["time"]
+    assert 0 < closing.teeth < 1
+    assert 0 < opening.teeth < 1
+    assert opening.fill not in {colours["icon"], colours["accent"]}
+
+    # The rows can change while it turns
+    rail.set_items([replace(PAGES[0], summary="Other"), PAGES[2]])
+    frames(rail)
+    clock.now += 9
+    frames(rail)
+    assert (rail.badges["app"].teeth, rail.badges["time"].teeth) == (0, 1)
+    assert rail.badges["time"].fill == colours["accent"]
+
+
+def test_wheel_steps_add_up_while_the_rail_glides(rail: Rail, clock: Clock):
+    rail.set_items(MANY)
+    rail.update()
+    step = rail.canvas.winfo_height() * STEP
+
+    rail.canvas.event_generate("<MouseWheel>", delta=-120, x=40, y=40)
+    frames(rail)
+    clock.now = 0.05
+    frames(rail)
+    assert 0 < rail.canvas.canvasy(0) < step
+
+    rail.canvas.event_generate("<MouseWheel>", delta=-120, x=40, y=40)
+    frames(rail)
+    clock.now = 9
+    frames(rail)
+    assert rail.canvas.canvasy(0) == pytest.approx(2 * step, abs=1)
+    # The corners stay with the window
+    assert rail.canvas.coords(CORNERS[False]) == [0, rail.canvas.canvasy(0)]

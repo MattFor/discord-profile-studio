@@ -7,6 +7,7 @@ from PIL import Image, ImageTk
 
 from discord_profile_studio.core.paths import cache_dir
 from discord_profile_studio.gui import shapes, theme
+from discord_profile_studio.gui.components.scrollable import Glide
 from discord_profile_studio.gui.preview.images import ImageStore
 from discord_profile_studio.gui.preview.presence_card import PresenceCard
 from discord_profile_studio.gui.preview.renderer import MUTED, Ink, Renderer
@@ -28,6 +29,7 @@ EMPTY_INK = Ink(MUTED, BODY)
 
 class PreviewPanel(ttk.Frame):
     canvas: tk.Canvas
+    glide: Glide
     scrollbar: ttk.Scrollbar
     grid_image: ImageTk.PhotoImage
     images: ImageStore
@@ -49,9 +51,6 @@ class PreviewPanel(ttk.Frame):
         self.height: int = 0
         self.width: int = 0
         self.grid_drawn: tuple[str, int, int] | None = None
-        # Tk rounds the view to whole scroll steps: where a redraw aimed it, and where it landed
-        self.aimed: float = 0
-        self.landed: float | None = None
 
     def build(self) -> None:
         self.scrollbar = ttk.Scrollbar(self, orient="vertical")
@@ -60,9 +59,9 @@ class PreviewPanel(ttk.Frame):
             width=WIDTH + 2 * MARGIN,
             highlightthickness=0,
             yscrollcommand=self._scrolled,
-            yscrollincrement=SCROLL_STEP,
         )
-        self.scrollbar.configure(command=self.canvas.yview)
+        self.glide = Glide(self.canvas)
+        self.scrollbar.configure(command=self.glide.jump)
         self.scrollbar.pack(side="right", fill="y")
         self.canvas.pack(side="left", fill="both", expand=True)
         self.grid_image = ImageTk.PhotoImage("RGB", (1, 1), master=self)
@@ -91,9 +90,7 @@ class PreviewPanel(ttk.Frame):
 
     def show(self, section: Section) -> None:
         self.section = section
-        self.landed = None
-        top = self.widgets_top - MARGIN if section is Section.WIDGETS else 0
-        self.canvas.yview_moveto(top / self.height if self.height else 0)
+        self.glide.to(self.widgets_top - MARGIN if section is Section.WIDGETS else 0)
         self.unseen = True
         self._outline()
         self._reveal()
@@ -106,6 +103,7 @@ class PreviewPanel(ttk.Frame):
         self._reveal()
 
     def refresh(self, favourite: Favourite) -> None:
+        self.glide.motion.finish()
         top = self.canvas.canvasy(0)
         self.images.wanted.clear()
         self.presence.clear()
@@ -136,9 +134,10 @@ class PreviewPanel(ttk.Frame):
         self.canvas.configure(scrollregion=(0, 0, x + WIDTH + MARGIN, y))
         self._draw_grid()
 
-        # Any other redraw keeps the place the user scrolled to
+        # The widgets in view stay put when the presence card above them changes height, any other
+        # redraw keeps the place scrolled to
         if moved and self.section is Section.WIDGETS:
-            self._follow(top, moved)
+            self.canvas.yview_moveto((top + moved) / self.height)
 
         self._outline()
         self._reveal()
@@ -177,15 +176,7 @@ class PreviewPanel(ttk.Frame):
         if first >= top:
             start = min(start, last + MARGIN - view)
 
-        self.landed = None
-        self.canvas.yview_moveto(start / self.height)
-
-    # The widgets in view stay put when the presence card above them changes height
-    def _follow(self, top: float, moved: int) -> None:
-        # Carrying the rounding over, hovering a favourite and back lands where it started
-        self.aimed = (self.aimed if top == self.landed else top) + moved
-        self.canvas.yview_moveto(self.aimed / self.height)
-        self.landed = self.canvas.canvasy(0)
+        self.glide.to(start)
 
     def _recolour(self) -> None:
         self.canvas.configure(background=theme.colours(self)["background"])
@@ -193,8 +184,7 @@ class PreviewPanel(ttk.Frame):
 
     # The cards lie on a drawing board, whose dots scroll with them
     def _draw_grid(self) -> None:
-        # Past the last card, the view can be rounded up to a whole scroll step
-        height = max(self.height, self.canvas.winfo_height()) + SCROLL_STEP
+        height = max(self.height, self.canvas.winfo_height())
         wanted = (theme.current(self), self.canvas.winfo_width(), height)
 
         if wanted == self.grid_drawn:
@@ -230,7 +220,7 @@ class PreviewPanel(ttk.Frame):
             self._draw_grid()
 
     def _scroll(self, step: int) -> str:
-        self.canvas.yview_scroll(step, "units")
+        self.glide.by(step * SCROLL_STEP)
         return "break"
 
     def _wheel(self, event: "tk.Event[tk.Canvas]") -> str:

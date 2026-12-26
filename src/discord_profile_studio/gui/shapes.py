@@ -47,15 +47,16 @@ def _plate(width: int, height: int, edge: int, cut: float) -> list[Point]:
     ]
 
 
-# The gear of the app's icon
-def gear(side: int, fill: str) -> Image.Image:
+# The gear of the app's icon. Without its teeth it is a disc as large, one turn is one tooth
+def gear(side: int, fill: str, teeth: float = 1, turn: float = 0) -> Image.Image:
     image, draw = _sheet(side, side)
     middle = (side * SCALE - 1) / 2
+    base = 1 - (1 - ROOT) * teeth
     points: list[Point] = []
 
     for tooth in range(TEETH):
-        for turn, reach in ((-0.31, ROOT), (-0.2, 1), (0.2, 1), (0.31, ROOT)):
-            angle = 2 * math.pi * (tooth + turn) / TEETH
+        for place, reach in ((-0.31, base), (-0.2, 1), (0.2, 1), (0.31, base)):
+            angle = 2 * math.pi * (tooth + place + turn) / TEETH
             points.append(
                 (
                     middle + middle * reach * math.cos(angle),
@@ -64,14 +65,8 @@ def gear(side: int, fill: str) -> Image.Image:
             )
 
     draw.polygon(points, fill=fill)
-    root = middle * ROOT
+    root = middle * base
     draw.ellipse((middle - root, middle - root, middle + root, middle + root), fill=fill)
-    return _shrink(image)
-
-
-def disc(side: int, fill: str) -> Image.Image:
-    image, draw = _sheet(side, side)
-    draw.ellipse((0, 0, side * SCALE - 1, side * SCALE - 1), fill=fill)
     return _shrink(image)
 
 

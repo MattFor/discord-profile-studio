@@ -20,7 +20,7 @@ from discord_profile_studio.core.exceptions import (
 )
 from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.paths import favourites_file
-from discord_profile_studio.gui import files, fonts, layout, theme
+from discord_profile_studio.gui import files, fonts, layout, motion, theme
 from discord_profile_studio.gui.components import icons
 from discord_profile_studio.gui.components.accent_dialog import AccentDialog
 from discord_profile_studio.gui.components.background import run_in_background
@@ -40,11 +40,14 @@ from discord_profile_studio.gui.editor.sections.rpc import RpcSection
 from discord_profile_studio.gui.editor.sections.widgets import WidgetsSection
 from discord_profile_studio.gui.errors import unexpected
 from discord_profile_studio.gui.favourites.panel import FavouritesPanel
+from discord_profile_studio.gui.favourites.strip import FavouritesStrip
 from discord_profile_studio.gui.guide import Guide
 from discord_profile_studio.gui.layout import WindowLayout
+from discord_profile_studio.gui.motion import QUICK_MS, SLIDE_MS, Motion, between
 from discord_profile_studio.gui.preview.panel import PreviewPanel
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
+from discord_profile_studio.gui.tour import Stop, Tour
 from discord_profile_studio.models.favourite import Favourite
 from discord_profile_studio.rpc.background import Shown, Status
 from discord_profile_studio.storage.document import free_name
@@ -57,12 +60,15 @@ NEW_NAME = "New favourite"
 PRESENCE_POLL_MS = 3000
 # After the window has opened, while nobody is likely to be clicking yet
 PREPARE_MS = 300
+# After the window is first seen, so the quick guide comes to a window that stands still
+GREET_MS = 700
 # How often a request from a second launch checks whether the dialog in its way has closed
 PENDING_MS = 200
 SASH_TAG = "DpsSash"
+# A binding on the window itself also runs for everything in it
+WINDOW_TAG = "DpsWindow"
 UNSAFE = re.compile(r'[\x00-\x1f<>:"/\\|?*]+')
 
-STRIP_PADDING = (4, 12, 4, 8)
 # More favourites than this do not fit in a menu
 LISTED = 25
 JSON = ("*.json",)
@@ -96,8 +102,7 @@ class Application(tk.Tk):
     paned: ttk.PanedWindow
     # The left pane holds the favourites, or the strip while they are folded
     side: ttk.Frame
-    strip: ttk.Frame
-    unfold_button: IconButton
+    strip: FavouritesStrip
     favourites: FavouritesPanel
     header: Header
     editor: EditorPanel
@@ -134,6 +139,10 @@ class Application(tk.Tk):
         self.aqua = self.tk.call("tk", "windowingsystem") == "aqua"
         self.modal_depth = 0
         self.guide: Guide | None = None
+        self.tour: Tour | None = None
+        self.sliding = Motion(self)
+        # How far the favourites are open, 1 when they are
+        self.unfolded = 0.0
         # A one-item tuple, since a request without a favourite is still a request
         self.pending: tuple[str | None] | None = None
         self.on_quit: Callable[[], None] = self.destroy
@@ -155,6 +164,7 @@ class Application(tk.Tk):
         self.normal = WindowLayout()
         self.folded = tk.BooleanVar(value=self.normal.folded)
         # Of the check marks in the menus
+        self.animated = tk.BooleanVar(value=motion.enabled())
         self.close_to_tray = tk.BooleanVar(value=True)
         self.autostart = tk.BooleanVar(value=False)
         self.opened = tk.StringVar()
@@ -253,7 +263,7 @@ class Application(tk.Tk):
         self.show_section()
 
         self.state_store.watch(self.refresh_title)
-        self._restore_layout()
+        self.restore_layout()
         self.refresh_title()
         self.list_favourites()
         self._presence_controls()
@@ -264,7 +274,7 @@ class Application(tk.Tk):
 
     def _appear(self) -> None:
         self.update_idletasks()
-        self.wm_attributes("-alpha", 1)
+        Motion(self).run(lambda part: self.wm_attributes("-alpha", part), QUICK_MS)
         self.after(PREPARE_MS, self._prepare_themes)
 
     # Drawn ahead, so the first switch is as quick as the next ones
@@ -297,12 +307,8 @@ class Application(tk.Tk):
 
     def _build_side(self) -> None:
         self.side = ttk.Frame(self.paned, style="Sidebar.TFrame")
-        self.strip = ttk.Frame(self.side, style="Sidebar.TFrame", padding=STRIP_PADDING)
-        self.unfold_button = IconButton(
-            self.strip, icons.UNFOLD, "Show the favourites", lambda: self.fold(folded=False)
-        )
-        self.unfold_button.pack(fill="x")
-        self.strip.bind("<Button-1>", lambda _: self.fold(folded=False))
+        self.strip = FavouritesStrip(self.side, lambda: self.fold(folded=False))
+        self.strip.build()
 
         self.favourites = FavouritesPanel(self.side, self.state_store, self)
         self.favourites.build()
@@ -325,15 +331,27 @@ class Application(tk.Tk):
         focus: ttk.Widget = self.favourites.search
 
         if folded:
-            shown, hidden, focus = hidden, shown, self.unfold_button
+            shown, hidden, focus = hidden, shown, self.strip.button
 
         # Keys must not go on to a widget that is out of sight
         if str(self.focus_lastfor()).startswith(f"{hidden}."):
             focus.focus_set()
 
-        hidden.pack_forget()
-        shown.pack(fill="both", expand=True)
-        self.fit_panes()
+        start, end = self.unfolded, 0 if folded else 1
+        # The list keeps its width and follows the edge, like a drawer
+        self.strip.pack_forget()
+        width = self._widths(self.paned.winfo_width(), folded=False)[0]
+        self.favourites.place(relx=1, anchor="ne", width=width, relheight=1)
+
+        def step(part: float) -> None:
+            self.unfolded = between(start, end, part)
+            self.fit_panes()
+
+        def rest() -> None:
+            self.favourites.place_forget()
+            shown.pack(fill="both", expand=True)
+
+        self.sliding.run(step, SLIDE_MS, rest)
 
     def _build_preview(self) -> ttk.Frame:
         pane = ttk.Frame(self.paned)
@@ -489,6 +507,12 @@ class Application(tk.Tk):
 
         view.add_cascade(label="Theme", menu=themes, underline=0)
         view.add_command(label="Accent colour...", command=self.choose_accent, underline=0)
+        view.add_checkbutton(
+            label="Animations",
+            variable=self.animated,
+            command=lambda: self.set_animations(on=self.animated.get()),
+            underline=1,
+        )
 
     def _presence_menu(self) -> None:
         self.presence_menu = presence = self.header.menu("Presence")
@@ -506,6 +530,7 @@ class Application(tk.Tk):
         else:
             support.add_command(label="User guide", accelerator="F1", command=self.show_guide)
 
+        support.add_command(label="Quick guide", command=self.show_tour)
         support.add_command(label="Report a problem", command=lambda: self.browse(ISSUES_URL))
         self.header.rule(support)
         support.add_command(
@@ -561,6 +586,10 @@ class Application(tk.Tk):
             if str(tab) == selected:
                 self._show_column(section)
                 self.preview.show(section)
+                tab.scroll.settle()
+
+        if self.tour is not None:
+            self.tour.follow()
 
     def _show_column(self, section: Section) -> None:
         main, actions = self.columns[section]
@@ -584,6 +613,86 @@ class Application(tk.Tk):
             self.guide.build()
 
         self.guide.reveal()
+
+    # The quick guide comes by itself once, when the window is first seen
+    def greet(self) -> None:
+        def seen() -> None:
+            if not self.normal.guided:
+                self.after(GREET_MS, self.show_tour)
+
+        self.bind_class(WINDOW_TAG, "<Map>", lambda _: seen())
+
+        if self.winfo_viewable():
+            seen()
+
+    def show_tour(self) -> None:
+        presence = self.editor.sections[Section.RPC]
+
+        if self.tour is not None or not isinstance(presence, RpcSection):
+            return
+
+        self.normal.guided = True
+        self.editor.show(Section.RPC)
+        presence.open_page("application")
+        self.tour = Tour(self, self._stops(presence), self._tour_ended)
+        self.tour.start()
+
+    def _tour_ended(self) -> None:
+        self.tour = None
+        self.save_layout()
+
+    def _stops(self, presence: RpcSection) -> list[Stop]:
+        tabs = self.editor.notebook
+
+        def names() -> tuple[int, int, int, int]:
+            left, top = (
+                tabs.winfo_rootx() - self.winfo_rootx(),
+                tabs.winfo_rooty() - self.winfo_rooty(),
+            )
+            return left, top, left + tabs.span(len(tabs.tabs()) - 1)[1], top + tabs.bottom()
+
+        return [
+            Stop(
+                TITLE,
+                "The studio designs what a Discord profile shows: Rich Presence and widgets. "
+                "These steps go through its window.",
+            ),
+            Stop(
+                "Application",
+                "A presence belongs to an application from the Discord Developer Portal. The "
+                "Application ID on its page there is the client ID here.",
+                lambda: presence.fields["client_id"],
+            ),
+            Stop(
+                "Pages",
+                "The icons open the name, the texts, the images, the party, the time and the "
+                "buttons. A red ring marks a page that has something to fix.",
+                lambda: presence.rail,
+            ),
+            Stop(
+                "Tabs",
+                "Presence is the activity under the name. Widgets are the cards on the profile. "
+                "Account keeps the bot tokens and the sign-ins.",
+                names,
+            ),
+            Stop(
+                "Preview",
+                "The cards follow every change. Nothing goes to Discord until it is sent.",
+                lambda: self.preview,
+            ),
+            Stop(
+                "Show and save",
+                "Show presence sends the design to the Discord app on this computer. Save keeps it "
+                "as a favourite.",
+                lambda: self.status.buttons,
+            ),
+            Stop(
+                "Favourites",
+                "The saved designs are behind this edge. A click on it unfolds the list, and a "
+                "click on a favourite opens it. Help > Quick guide shows these steps again.",
+                lambda: self.side,
+            ),
+        ]
 
     def report(self, text: str, *, error: bool = False) -> None:
         self.status.set_message(text, error=error)
@@ -618,6 +727,7 @@ class Application(tk.Tk):
             return
 
         self.favourites.populate(favourites)
+        self.strip.set_count(len(favourites))
 
     def confirm_discard(self) -> bool:
         if not self.state_store.dirty:
@@ -1048,6 +1158,19 @@ class Application(tk.Tk):
 
         self.report(f"The studio {'starts in the tray' if on else 'does not start'} at login")
 
+    def set_animations(self, *, on: bool) -> None:
+        motion.enable(on=on)
+
+        try:
+            settings = config.load()
+            settings.animations = on
+            config.save(settings)
+        except ConfigError as e:
+            self.fail(e)
+            return
+
+        self.report(f"Animations are {'on' if on else 'off'}")
+
     def _restyle(self, name: str, accent: str) -> None:
         self.theme_name.set(theme.apply(self, name, accent))
 
@@ -1219,7 +1342,7 @@ class Application(tk.Tk):
         self.presence_menu.entryconfigure(0, state="normal" if idle else "disabled")
         self.presence_menu.entryconfigure(1, state="normal" if idle and running else "disabled")
 
-    def _restore_layout(self) -> None:
+    def restore_layout(self) -> None:
         self.update_idletasks()
         preview_min = max(layout.PREVIEW_MIN_WIDTH, self.preview_pane.winfo_reqwidth())
         self.minimums = (layout.FAVOURITES_MIN_WIDTH, layout.EDITOR_MIN_WIDTH, preview_min)
@@ -1231,6 +1354,7 @@ class Application(tk.Tk):
         self.wanted = (saved.favourites, saved.preview or preview_min)
         self.normal = saved
         self.fold(folded=saved.folded)
+        self.sliding.finish()
         self.geometry(saved.geometry(screen, minimum, self._monitors()))
 
         if saved.maximised:
@@ -1243,7 +1367,8 @@ class Application(tk.Tk):
         self.bind_class(SASH_TAG, "<B1-Motion>", lambda _: self._clamp())
         self.bind_class(SASH_TAG, "<ButtonRelease-1>", lambda _: self._dropped())
         self.paned.bind("<Configure>", lambda _: self._schedule_fit(), add="+")
-        self.bind("<Configure>", self._moved, add="+")
+        self.bindtags((WINDOW_TAG, *self.bindtags()))
+        self.bind_class(WINDOW_TAG, "<Configure>", self._moved)
 
     def sash_width(self) -> int:
         return int(ttk.Style(self).lookup("Sash", "sashthickness") or layout.SASH)
@@ -1259,17 +1384,27 @@ class Application(tk.Tk):
         if total <= 1:
             return
 
-        sash = self.sash_width()
+        shut, opened = (self._widths(total, folded=folded) for folded in (True, False))
+        favourites, preview = (
+            round(between(a, b, self.unfolded)) for a, b in zip(shut, opened, strict=True)
+        )
+        self._place(favourites, total - preview - self.sash_width())
+
+        if self.tour is not None:
+            self.tour.follow()
+
+    # Of the favourites and the preview
+    def _widths(self, total: int, *, folded: bool) -> tuple[int, int]:
         wanted, minimums = self.wanted, self.minimums
 
-        if self.folded.get():
+        if folded:
             wanted = (layout.FOLDED_WIDTH, wanted[1])
             minimums = (layout.FOLDED_WIDTH, *minimums[1:])
 
-        favourites, preview = layout.fit(total, *wanted, minimums, sash)
-        self._place(favourites, total - preview - sash)
+        return layout.fit(total, *wanted, minimums, self.sash_width())
 
     def _clamp(self) -> None:
+        self.sliding.finish()
         total = self.paned.winfo_width()
         positions = first, second = (self.paned.sashpos(0), self.paned.sashpos(1))
         minimums = self.minimums
@@ -1278,6 +1413,7 @@ class Application(tk.Tk):
             # Pulled out by its border
             if first >= layout.FAVOURITES_MIN_WIDTH:
                 self.fold(folded=False)
+                self.sliding.finish()
                 return
 
             first = layout.FOLDED_WIDTH
@@ -1308,8 +1444,8 @@ class Application(tk.Tk):
 
         return [(0, 0, self.winfo_screenwidth(), self.winfo_screenheight())]
 
-    def _moved(self, event: "tk.Event[tk.Misc]") -> None:
-        if event.widget is not self or self.state() == "withdrawn":
+    def _moved(self, _: "tk.Event[tk.Misc]") -> None:
+        if self.state() == "withdrawn":
             return
 
         maximised = self._maximised()

@@ -347,7 +347,7 @@ class WidgetsSection(EditorSection):
                 other.pack_forget()
 
             page.pack(fill="x")
-            self.scroll.canvas.yview_moveto(0)
+            self.scroll.turn()
 
         self.on_selected(self.cards.index(card) if card else None)
 
@@ -600,7 +600,7 @@ class WidgetsSection(EditorSection):
             other.pack_forget()
 
         page.pack(fill="x")
-        self.scroll.canvas.yview_moveto(0)
+        self.scroll.turn()
         form.name.entry.focus_set()
 
     # The Tab key can reach a part that is out of sight

@@ -7,6 +7,7 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import tkinter as tk
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
@@ -20,7 +21,7 @@ import pytest
 
 from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.core.exceptions import TokenNotFoundError
-from discord_profile_studio.gui import files
+from discord_profile_studio.gui import files, motion
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.models import (
     ActivityType,
@@ -208,6 +209,40 @@ class FakeAutostart(AutostartBackend):
 @pytest.fixture(autouse=True)
 def no_desktop_dialogs(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(files, "DESKTOP", False)
+
+
+# The launcher turns the motion on for the whole process, a test moves nothing unless it asks
+@pytest.fixture(autouse=True)
+def still() -> Iterator[None]:
+    motion.enable(on=False)
+    yield
+    motion.enable(on=False)
+
+
+class Clock:
+    now: float = 0
+
+    def perf_counter(self) -> float:
+        return self.now
+
+
+# Motion is on, and only as far as the test puts the clock
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch, still: None) -> Clock:
+    assert still is None
+    clock = Clock()
+    monkeypatch.setattr(motion, "time", clock)
+    motion.enable(on=True)
+    return clock
+
+
+# Until the next frame at the time the clock shows has been drawn
+def frames(root: tk.Misc) -> None:
+    deadline = time.monotonic() + 0.08
+
+    while time.monotonic() < deadline:
+        root.update()
+        time.sleep(0.005)
 
 
 @pytest.fixture(autouse=True)

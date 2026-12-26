@@ -13,6 +13,7 @@ class Settings:
     theme: str = "dark"
     # #rrggbb, empty for the one of the theme
     accent: str = ""
+    animations: bool = True
     autoconnect: bool = False
     autostart: bool = False
     start_minimized: bool = False

@@ -41,8 +41,13 @@ If no display is available, the command stops with the error `could not open the
 | Middle | The editor, with the tabs Presence, Widgets and Account.                              |
 | Right  | The preview, with Push widgets below on the Widgets tab. On Account, the token store. |
 
-Click the arrow at the left edge to unfold the favourites, or pull the edge to the right. The arrow beside New folds them
-again. View > Favourites does both. The window remembers the choice.
+Click the strip with the name Favourites at the left edge to unfold them, or pull the edge to the right. The arrow beside
+New folds them again. View > Favourites does both. The window remembers the choice.
+
+On the first launch, a quick guide goes through the parts of the window. Skip or Escape ends it. Help > Quick guide shows
+it again.
+
+The panes, the pages and the lists move when they change. To turn this off, clear View > Animations.
 
 Each tab has a rail of pages on its left side. Click a page to open it, or move with the Up and Down keys and press
 Enter or Space. A gear marks the open page, and a red ring marks a page with a problem.
