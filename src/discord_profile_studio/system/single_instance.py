@@ -1,4 +1,5 @@
 import contextlib
+import ctypes
 import getpass
 import hashlib
 import json
@@ -6,7 +7,9 @@ import os
 import secrets
 import socket
 import sys
+import time
 from collections.abc import Callable
+from ctypes import wintypes
 from multiprocessing import AuthenticationError
 from multiprocessing.connection import (
     Client,
@@ -34,10 +37,13 @@ BACKLOG = 16
 # is either taken and answered or dropped before the sender retries
 ACK_TIMEOUT = TIMEOUT / 2
 ACK = b"taken"
-# Seconds between accepts while the listener fails, so a broken one never spins
+# Seconds between accepts while the listener fails, so a broken one never spins, and between
+# looks at a silent client, so a release ends its session soon
 RETRY = 0.05
-# Seconds a connecting client gets for each step of the key check and for its message
+# Seconds a connecting client gets for the whole key check and its message
 READ_TIMEOUT = TIMEOUT
+# Sessions at once; one more is closed right away and its launch tries again
+MAX_SESSIONS = 8
 
 
 # A message from a second launch, answered once the window's thread takes it
@@ -68,20 +74,69 @@ class Request:
             return self._taken
 
 
-# The key check reads through this, so a client that stays silent is dropped
+# The key check reads through this, so a client that is too slow is dropped, and any at a release
 class _TimedReads:
-    def __init__(self, connection: "Connection[bytes, bytes]") -> None:
+    def __init__(self, connection: "Connection[bytes, bytes]", stopped: Event) -> None:
         self._connection: Connection[bytes, bytes] = connection
+        self._stopped: Event = stopped
+        self._deadline: float = time.monotonic() + READ_TIMEOUT
+
+        # Readable can mean a part of a message: the rest is then missing at once, not waited for.
+        # A Windows pipe hands over whole messages only
+        if sys.platform != "win32":
+            os.set_blocking(connection.fileno(), False)
 
     def send_bytes(self, data: bytes) -> None:
         self._connection.send_bytes(data)
 
     def recv_bytes(self, maxlength: int | None = None) -> bytes:
-        if not self._connection.poll(READ_TIMEOUT):
-            msg = "the client sent nothing in time"
-            raise TimeoutError(msg)
+        while time.monotonic() < self._deadline and not self._stopped.is_set():
+            if self._connection.poll(RETRY):
+                return self._connection.recv_bytes(maxlength)
 
-        return self._connection.recv_bytes(maxlength)
+        msg = "the client sent nothing in time"
+        raise TimeoutError(msg)
+
+
+# True once the window took the message of this client and the client was told so
+def _answered(
+    connection: "Connection[bytes, bytes]",
+    key: bytes,
+    handle: Callable[[Request], None],
+    stopped: Event,
+) -> bool:
+    try:
+        timed = cast("Connection[bytes, bytes]", cast("object", _TimedReads(connection, stopped)))
+        # The same check, in the same order, as a Listener given the key
+        deliver_challenge(timed, key)
+        answer_challenge(timed, key)
+        message: object = json.loads(timed.recv_bytes())
+
+        if not isinstance(message, dict) or stopped.is_set():
+            return False
+
+        request = Request(cast("Message", message))
+        handle(request)
+
+        # Answered only once the window took it: a window that is quitting or stuck
+        # stays silent, and the second launch retries until it can open its own
+        if not request.wait(ACK_TIMEOUT):
+            return False
+
+        connection.send_bytes(ACK)
+    except (AuthenticationError, OSError, EOFError, ValueError):
+        return False  # A wrong key, a stall or a hang-up ends only this connection
+
+    return True
+
+
+# Closing alone leaves a Windows pipe in place until the client closes its end too, and the next
+# launch could not make its own. Never after an answer: a client that has not read it would lose it
+def _drop(connection: "Connection[bytes, bytes]") -> None:
+    if sys.platform == "win32":
+        ctypes.windll.kernel32.DisconnectNamedPipe(wintypes.HANDLE(connection.fileno()))
+
+    connection.close()
 
 
 def _session(
@@ -90,36 +145,22 @@ def _session(
     handle: Callable[[Request], None],
     stopped: Event,
 ) -> None:
-    timed = cast("Connection[bytes, bytes]", cast("object", _TimedReads(connection)))
-
     with connection:
-        try:
-            # The same check, in the same order, as a Listener given the key
-            deliver_challenge(timed, key)
-            answer_challenge(timed, key)
-            message: object = json.loads(timed.recv_bytes())
-
-            if not isinstance(message, dict) or stopped.is_set():
-                return
-
-            request = Request(cast("Message", message))
-            handle(request)
-
-            # Answered only once the window took it: a window that is quitting or stuck
-            # stays silent, and the second launch retries until it can open its own
-            if request.wait(ACK_TIMEOUT):
-                connection.send_bytes(ACK)
-        except (AuthenticationError, OSError, EOFError, ValueError):
-            return  # A wrong key, a stall or a hang-up ends only this connection
+        if not _answered(connection, key, handle, stopped):
+            _drop(connection)
 
 
 # Each connection gets its own thread, so a client that stalls holds up no other
 def _serve(
-    listener: Listener, key: bytes, handle: Callable[[Request], None], stopped: Event
+    listener: Listener,
+    key: bytes,
+    handle: Callable[[Request], None],
+    stopped: Event,
+    sessions: list[Thread],
 ) -> None:
     while not stopped.is_set():
         try:
-            connection = listener.accept()
+            connection = cast("Connection[bytes, bytes]", listener.accept())
         except OSError:
             stopped.wait(RETRY)
             continue
@@ -128,12 +169,20 @@ def _serve(
             connection.close()
             return
 
-        Thread(
+        sessions[:] = [session for session in sessions if session.is_alive()]
+
+        if len(sessions) >= MAX_SESSIONS:
+            _drop(connection)
+            continue
+
+        session = Thread(
             target=_session,
             args=(connection, key, handle, stopped),
             daemon=True,
             name="dps-hand-off",
-        ).start()
+        )
+        session.start()
+        sessions.append(session)
 
 
 class SingleInstance:
@@ -141,6 +190,7 @@ class SingleInstance:
     _listener: Listener
     _stopped: Event
     _thread: Thread
+    _sessions: list[Thread]
 
     def __init__(self, lock_path: Path) -> None:
         self.lock_path: Path = lock_path
@@ -184,9 +234,10 @@ class SingleInstance:
         self._fd = fd
         self._listener = listener
         self._stopped = Event()
+        self._sessions = []
         self._thread = Thread(
             target=_serve,
-            args=(listener, key, self.requests.put, self._stopped),
+            args=(listener, key, self.requests.put, self._stopped, self._sessions),
             daemon=True,
             name="dps-single-instance",
         )
@@ -239,6 +290,10 @@ class SingleInstance:
                 waker.join(1.0)
             else:
                 self._listener.close()
+
+        # Each one ends soon after the stop; the lock goes last, when nothing here is open any more
+        for session in list(self._sessions):
+            session.join(TIMEOUT)
 
         self.key_path.unlink(missing_ok=True)
         self._unlock(self._fd)

@@ -73,20 +73,17 @@ def ensure_private(path: Path) -> Path:
     return path
 
 
-def write_private(path: Path, data: str | bytes) -> Path:
-    ensure_private(path)  # Make sure it has correct perms + exists
-
-    # Unique temp file (owner only on POSIX), so the target is never half written or shared
+# Unique temp file (owner only on POSIX), so the target is never half written or shared
+def write_atomic(path: Path, data: str | bytes) -> None:
     descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
-    os.close(descriptor)
     temporary = Path(name)
 
     try:
-        # Text / Bin
-        if isinstance(data, str):
-            temporary.write_text(data, encoding="utf-8", newline="\n")
-        else:
-            temporary.write_bytes(data)
+        with os.fdopen(descriptor, "wb") as file:
+            file.write(data.encode() if isinstance(data, str) else data)
+            file.flush()
+            # On the disk before the rename, or a power cut could leave an empty file
+            os.fsync(file.fileno())
 
         # Replace og file with the temporary one
         temporary.replace(path)
@@ -94,6 +91,10 @@ def write_private(path: Path, data: str | bytes) -> Path:
         temporary.unlink(missing_ok=True)
         raise
 
+
+def write_private(path: Path, data: str | bytes) -> Path:
+    ensure_private(path)  # Make sure it has correct perms + exists
+    write_atomic(path, data)
     restrict(path, FILE_MODE)
 
     return path

@@ -12,6 +12,7 @@ from discord_profile_studio.rpc.control import Message
 # Seconds a new runner must stay up to count as started
 STARTUP = 2.0
 RETRY = 0.05
+WAITING = "Discord is not running; the presence shows once Discord is running"
 
 type Ask = Callable[[Message], Message | None]
 type Spawn = Callable[[str], subprocess.Popen[Any]]
@@ -86,7 +87,9 @@ class BackgroundPresence:
             child.wait(timeout=self.startup)
         except subprocess.TimeoutExpired:
             self.children.append(child)
-            return Shown(name, started=True)
+            status = self.ask({"cmd": "status"})
+            waiting = status is not None and status.get("connected") is False
+            return Shown(name, WAITING if waiting else "", started=True)
 
         # Another caller may have won the startup race while our child exited on the lock
         reply = self._handoff(name)

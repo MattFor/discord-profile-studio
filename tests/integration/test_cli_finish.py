@@ -272,6 +272,60 @@ def test_save_refuses_a_bad_value_and_stores_nothing(
     assert repository.all() == []
 
 
+@pytest.mark.parametrize(
+    ("options", "messages"),
+    [
+        (["--button2-url", "ftp://nope"], ["--button2-url: expected a link", "--button2-label"]),
+        (["--button2-label", "Go"], ["--button2-url: enter a link"]),
+    ],
+)
+def test_save_checks_a_second_button_without_a_first(
+    repository: FavouriteRepository, options: list[str], messages: list[str]
+):
+    result = dps("fav", "save", "Coding", *options)
+
+    assert result.exit_code == 1
+    assert all(message in result.stderr for message in messages)
+    assert repository.all() == []
+
+
+def test_a_second_button_without_a_first_becomes_the_first(repository: FavouriteRepository):
+    result = dps("fav", "save", "Coding", "--button2-label", "Go", "--button2-url", "https://x.io")
+
+    assert result.exit_code == 0, result.output
+    assert repository.get("Coding").presence.buttons == [Button("Go", "https://x.io")]
+
+
+def test_save_strips_the_name_and_the_client_id(repository: FavouriteRepository):
+    dps("fav", "save", "Coding")
+    result = dps("fav", "save", " Coding ", "--client-id", " 123456789012345678 ")
+
+    assert result.exit_code == 0, result.output
+    assert [favourite.name for favourite in repository.all()] == ["Coding"]
+    assert repository.get("Coding").presence.client_id == "123456789012345678"
+
+
+def test_save_still_finds_a_favourite_stored_with_spaces(repository: FavouriteRepository):
+    repository.add(Favourite(name=" Imported"))
+
+    dps("fav", "save", " Imported", "--name", "Studio")
+
+    assert [favourite.name for favourite in repository.all()] == [" Imported"]
+    assert repository.get(" Imported").presence.name == "Studio"
+
+
+def test_save_warns_about_a_time_that_the_mode_does_not_use():
+    start = ("--start", "2030-01-01 10:00:00")
+    unused = dps("fav", "save", "Coding", *start)
+    custom = dps("fav", "save", "Coding", *start, "--timestamps", "custom")
+    kept = dps("fav", "save", "Coding", *start)
+    cleared = dps("fav", "save", "Coding", "--start", "", "--timestamps", "none")
+
+    assert [result.exit_code for result in (unused, custom, kept, cleared)] == [0, 0, 0, 0]
+    assert "--timestamps custom" in unused.stderr
+    assert (custom.stderr, kept.stderr, cleared.stderr) == ("", "", "")
+
+
 def test_a_bad_value_leaves_the_stored_favourite_as_it_was(repository: FavouriteRepository):
     dps("fav", "save", "Coding", "--name", "Studio")
     result = dps("fav", "save", "Coding", "--name", "Better", "--party-size", "x")

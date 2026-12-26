@@ -14,7 +14,8 @@ from types import TracebackType
 from typing import Any, cast
 
 from discord_profile_studio.core.exceptions import AlreadyRunningError
-from discord_profile_studio.core.paths import FILE_MODE, ensure_private, runtime_dir, write_private
+from discord_profile_studio.core.locks import acquire, release
+from discord_profile_studio.core.paths import ensure_private, runtime_dir, write_private
 
 type Message = dict[str, Any]
 
@@ -38,35 +39,6 @@ def key_file() -> Path:
 
 def lock_file() -> Path:
     return runtime_dir() / "presence.lock"
-
-
-def _lock(path: Path) -> int | None:
-    fd = os.open(ensure_private(path), os.O_RDWR | os.O_CREAT, FILE_MODE)
-
-    try:
-        if sys.platform == "win32":
-            import msvcrt  # noqa: PLC0415
-
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl  # noqa: PLC0415
-
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        os.close(fd)
-        return None
-
-    return fd
-
-
-def _unlock(fd: int) -> None:
-    if sys.platform == "win32":
-        import msvcrt  # noqa: PLC0415
-
-        os.lseek(fd, 0, os.SEEK_SET)
-        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-
-    os.close(fd)
 
 
 def running() -> bool:
@@ -93,7 +65,7 @@ def running() -> bool:
         os.close(fd)
         return True
 
-    _unlock(fd)
+    release(fd)
     return False
 
 
@@ -182,7 +154,7 @@ class Server:
                 self._listener.close()
 
         self._key_path.unlink(missing_ok=True)
-        _unlock(self._fd)
+        release(self._fd)
 
     def __enter__(self) -> "Server":
         return self
@@ -197,7 +169,7 @@ class Server:
 
 
 def listen(handle: Callable[[Message], Message]) -> Server:
-    fd = _lock(lock_file())
+    fd = acquire(lock_file())
 
     if fd is None:
         msg = "a presence runner is already running"
@@ -205,7 +177,7 @@ def listen(handle: Callable[[Message], Message]) -> Server:
 
     # Also detect an older runner started before presence.lock existed
     if ask({"cmd": "status"}) is not None:
-        _unlock(fd)
+        release(fd)
         msg = "a presence runner is already running"
         raise AlreadyRunningError(msg)
 
@@ -227,7 +199,7 @@ def listen(handle: Callable[[Message], Message]) -> Server:
         if listener is not None:
             listener.close()
 
-        _unlock(fd)
+        release(fd)
         raise
 
     server = Server(listener, fd, key_path, key)

@@ -19,6 +19,7 @@ from discord_profile_studio.core.exceptions import (
 )
 from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.paths import favourites_file
+from discord_profile_studio.core.validation import validate_client_id
 from discord_profile_studio.models.favourite import Favourite
 from discord_profile_studio.rpc import PresenceClient, PresenceSession, background, control
 from discord_profile_studio.rpc.background import BackgroundPresence
@@ -42,9 +43,13 @@ type Inbox = Queue[tuple[Message, Queue[Message]]]
 
 def _load(name: str) -> Favourite:
     favourite = FavouriteRepository(favourites_file()).get(name)
+    problem = validate_client_id(favourite.presence.client_id)
 
-    if not favourite.presence.client_id:
-        msg = f"{name!r} has no client ID, set one with: dps fav save {name!r} --client-id ID"
+    if problem is not None:
+        msg = (
+            f"cannot show {name!r}, check its client ID: {problem}; "
+            f"set one with: dps fav save {name!r} --client-id ID"
+        )
         raise ValidationError(msg)
 
     return favourite
@@ -114,8 +119,10 @@ def _hold(session: PresenceSession, inbox: Inbox, name: str) -> None:
 
 @app.command(
     cls=Command,
-    help="Show a favourite as your presence in this terminal.\n\n"
-    "It stays until Ctrl+C or dps presence clear.",
+    help=(
+        "Show a favourite as your presence in this terminal.\n\n"
+        "It stays until Ctrl+C or dps presence clear."
+    ),
 )
 def run(name: str = NAME) -> None:
     inbox: Inbox = Queue()
@@ -141,8 +148,10 @@ def run(name: str = NAME) -> None:
 
 @app.command(
     cls=Command,
-    help="Show a favourite as your presence in the background. "
-    "A presence that already runs switches to it.",
+    help=(
+        "Show a favourite as your presence in the background. "
+        "A presence that already runs switches to it."
+    ),
 )
 def apply(name: str = NAME) -> None:
     def start(favourite: str) -> subprocess.Popen[Any]:
@@ -156,6 +165,9 @@ def apply(name: str = NAME) -> None:
 
     if shown.started:
         success(f"Showing {name!r} in the background, stop it with: dps presence clear")
+
+        if shown.warning:
+            warning(shown.warning)
     else:
         _report(
             {"name": shown.name, "warning": shown.warning}

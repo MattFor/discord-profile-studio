@@ -659,7 +659,9 @@ def test_saving_names_the_fields_it_left_out_and_keeps_their_text(
 
     saved = "Saved as Copy" if save_as else "Saved Coding"
     start = section.fields["timestamps.start"]
-    assert application.message.get() == f"{saved}, but Custom start is not valid and was not saved"
+    assert application.message.get() == (
+        f"{saved}, but Time shown and Custom start are not valid and were not saved"
+    )
     assert application.status.error
     assert repository.get("Copy" if save_as else "Coding").presence.details == "Edited"
     assert start.variable.get() == "2026-12-11 18:30"
@@ -669,7 +671,7 @@ def test_saving_names_the_fields_it_left_out_and_keeps_their_text(
     section.fields["party.size"].variable.set("12a")
     application.save()
     assert application.message.get().endswith(
-        "but Size and Custom start are not valid and were not saved"
+        "but Size and Time shown and Custom start are not valid and were not saved"
     )
 
     start.variable.set("2026-12-11 18:30:00")
@@ -842,6 +844,29 @@ def test_saving_asks_before_overwriting_a_presence_changed_on_both_sides(
     assert repository.get("Coding").presence.details == kept
     assert section.fields["details"].variable.get() == "From the window"
     assert application.state_store.dirty is not answer
+
+
+def test_an_accepted_overwrite_keeps_the_stored_value_of_a_field_left_out(
+    application: Application,
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    mocker: MockerFixture,
+):
+    favourite.presence.party = Party(12, 20)
+    repository.add(favourite)
+    application.load("Coding")
+    outside = repository.get("Coding")
+    outside.presence.party.size = 15
+    repository.update(outside)
+    section = type_details(application, "From the window")
+    type_each(section, "party.size", "1", "1x")
+    mocker.patch.object(messagebox, "askyesno", return_value=True)
+
+    application.save()
+
+    saved = repository.get("Coding").presence
+    assert (saved.details, saved.party) == ("From the window", Party(15, 20))
+    assert application.message.get().endswith("but Size is not valid and was not saved")
 
 
 def test_loading_the_image_names_retries_a_failed_name_in_the_preview(

@@ -44,12 +44,12 @@ def create_tray_icon(menu: TrayMenu, *, favourite: str | None) -> TrayIcon:
     return icon
 
 
-def _close_to_tray() -> bool:
+def _settings() -> config.Settings:
     try:
-        return config.load().close_to_tray
+        return config.load()
     except ConfigError as e:
-        log.warning("closing to the tray, the settings could not be read: %s", e)
-        return True
+        log.warning("using the default settings, the file could not be read: %s", e)
+        return config.defaults()
 
 
 def _acquire(guard: SingleInstance) -> bool:
@@ -145,12 +145,12 @@ def _run(
     tray: bool,
 ) -> None:
     root = _window(state)
-    bridge = TrayBridge(root, guard.take_all, close_to_tray=_close_to_tray)
+    bridge = TrayBridge(root, guard.take_all, close_to_tray=lambda: _settings().close_to_tray)
 
     if tray:
         bridge.tray = _start_tray(bridge, favourite)
 
-    bridge.install(minimized=minimized)
+    bridge.install(minimized=minimized or _settings().start_minimized)
     root.mainloop()
 
 

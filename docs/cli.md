@@ -29,8 +29,11 @@ These commands print JSON with `--json`:
 
 `dps config show` and `dps fav show` always print JSON.
 
-An error goes to stderr as one line that starts with `error`, and the exit code is 1. A warning starts with `warning`.
-A wrong option or argument exits with code 2.
+An error goes to stderr as one line that starts with `error`, and the exit code is 1. A warning starts with `warning`
+and does not change the exit code.
+
+These mistakes print the usage and exit with code 2: an unknown command or option, a missing argument, and a wrong
+`APP_ID`, `POSITION` or token store. Any other wrong value is an error with exit code 1.
 
 ```console
 $ dps fav show missing
@@ -64,7 +67,7 @@ to your account where the system allows it.
 | `hover_preview_delay_ms` | number | `120`     | Wait before the preview shows a favourite under the pointer. Read at start.      |
 | `account`                | text   | empty     | Stored, not used yet.                                                            |
 | `autoconnect`            | switch | `false`   | Stored, not used yet.                                                            |
-| `start_minimized`        | switch | `false`   | Stored, not used yet. Use `dps gui --minimized` instead.                         |
+| `start_minimized`        | switch | `false`   | Every start of the window works like `dps gui --minimized`.                      |
 
 A value of the wrong type in the file is ignored and the default stays.
 
@@ -224,9 +227,16 @@ Every option sets its field. An empty value (`--name ''`) clears any text, link,
 `--status-display` and `--timestamps` take no empty value; reset them with `--type playing`, `--status-display name`
 and `--timestamps none`. A button needs a label and a link; give both empty to remove it.
 
-The values face the same checks as the window. A bad value prints one line per problem on stderr, exits with 1 and
-saves nothing. Each check covers only the field you pass, so a stored value that is off does not block another
-change. Two checks cover a group: a party size needs its maximum, and a custom time mode needs a start or an end.
+The limits are the same as in the window. The window marks a value over a limit and still saves it. This command
+prints one line for each problem on stderr, exits with 1 and saves nothing.
+
+A check runs only when you pass one of its options, so a stored value that is off does not block another change. Some
+checks cover a group, with the stored values of the options you leave out:
+
+- **Party:** a size needs a maximum, and may not exceed it.
+- **Time:** the `custom` mode needs a start or an end, and the end must be later than the start. In another mode,
+  `--start` and `--end` are saved, but a warning says that they show nothing.
+- **Button:** a label needs a link, and a link needs a label.
 
 ```console
 $ dps fav save Coding -c 123456789012345678 -d "Writing docs" -s "In the editor" -t work
@@ -299,8 +309,8 @@ extra.
 
 ## dps presence
 
-Show a favourite as your Rich Presence. The Discord desktop app must run on the same computer. The favourite needs a
-client ID.
+Show a favourite as your Rich Presence. The Discord desktop app must run on the same computer. If it does not run yet, a
+warning says so, and the presence shows once Discord runs. The favourite needs a client ID of 17 to 20 digits.
 
 ### dps presence run
 

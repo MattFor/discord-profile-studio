@@ -28,7 +28,7 @@ from discord_profile_studio.auth.store import TokenStore
 from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.core import config
 from discord_profile_studio.core.config import Settings
-from discord_profile_studio.core.exceptions import AuthError
+from discord_profile_studio.core.exceptions import AuthError, ConfigError
 from discord_profile_studio.gui import tokens as tokens_module
 from discord_profile_studio.gui.editor.account_dialogs import (
     BUSY_EVENT,
@@ -925,17 +925,19 @@ def test_a_second_sign_in_keeps_the_open_form(section: AccountSection):
 def test_sign_out_removes_the_token(
     root: tk.Tk, section: AccountSection, keyring_store: KeyringStore
 ):
-    loaded(root, section)
+    shown_low(root, section)
     section.open_page("main")
 
     section.sign_out()
     form = form_of(section, SignOutForm)
+    root.update()
     form.submit()
     finished(root, form)
     settle(root, section)
 
     assert "main" not in keyring_store.accounts()
     assert section.status.get() == "Removed the token for 'main' from the keyring backend"
+    assert section.focus_lastfor() is section.rail.canvas
 
 
 def test_sign_out_can_revoke_first(
@@ -1138,6 +1140,40 @@ def test_a_closed_account_tab_stops_listening(root: tk.Tk, state: AppState):
 
     account.destroy()
     tokens.changed()
+
+
+def test_the_backend_setting_is_saved_on_the_tk_thread(
+    root: tk.Tk, section: AccountSection, monkeypatch: pytest.MonkeyPatch
+):
+    threads: list[threading.Thread] = []
+    real = config.save
+
+    def save(settings: Settings) -> None:
+        threads.append(threading.current_thread())
+        real(settings)
+
+    monkeypatch.setattr(config, "save", save)
+    section.backend.set("encrypted-file")
+    section.use_backend()
+    settle(root, section)
+
+    assert threads == [threading.main_thread()]
+    assert config.load().token_backend == "encrypted-file"
+
+
+def test_a_backend_setting_that_cannot_be_saved_is_reported(
+    root: tk.Tk, section: AccountSection, monkeypatch: pytest.MonkeyPatch
+):
+    def full(_: Settings) -> None:
+        msg = "Could not write the settings"
+        raise ConfigError(msg)
+
+    monkeypatch.setattr(config, "save", full)
+    section.backend.set("encrypted-file")
+    section.use_backend()
+    settle(root, section)
+
+    assert section.status.get() == "Could not write the settings"
 
 
 def test_a_setting_saved_while_the_backend_opens_is_kept(

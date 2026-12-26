@@ -76,7 +76,10 @@ class TrayBridge:
             self.root.request_quit()
 
     def toggle_presence(self) -> None:
-        if self.root.presence_running:
+        if self.root.presence_busy:
+            # Tried again at the next poll, what it does depends on how the running task ends
+            self.enqueue(self.toggle_presence)
+        elif self.root.presence_running:
             self.root.stop_presence()
         else:
             self.root.show_presence()
@@ -105,10 +108,10 @@ class TrayBridge:
         for request in self.requests():
             self.root.handle_request(request.get("favourite"))
 
-        while not self.closed:
-            try:
-                action = self.actions.get_nowait()
-            except queue.Empty:
+        # Only what waits now, an action may put itself back for the next poll
+        for _ in range(self.actions.qsize()):
+            if self.closed:
                 return
 
+            action = self.actions.get_nowait()
             action()
