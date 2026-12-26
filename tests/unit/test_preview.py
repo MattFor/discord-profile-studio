@@ -18,6 +18,7 @@ from discord_profile_studio.gui.preview.panel import EMPTY, MARGIN, SCROLL_STEP,
 from discord_profile_studio.gui.preview.presence_card import LARGE
 from discord_profile_studio.gui.preview.renderer import CARD, ELLIPSIS, LIGHT, LIGHT_EDGE
 from discord_profile_studio.gui.preview.widget_card import (
+    ACCENT,
     BODY,
     ERROR,
     FAILED,
@@ -31,7 +32,6 @@ from discord_profile_studio.gui.preview.widget_card import (
     TILE_HEIGHT,
     WIDTH,
     WidgetCard,
-    shown_number,
 )
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
@@ -41,6 +41,9 @@ from discord_profile_studio.models import (
     Favourite,
     FieldType,
     Presence,
+    Slot,
+    Source,
+    Surface,
     TimestampMode,
     Timestamps,
     Widget,
@@ -262,15 +265,13 @@ def test_card_draws_an_image_as_a_tile_naming_its_host(canvas: tk.Canvas, images
         ("-12", "-12"),
         ("-0", "0"),
         ("7.50", "7.5"),
-        ("1e3", "1000"),
-        ("1_000", "1000"),
-        ("0.000001", "0.000001"),
-        ("0.0000001", "1e-7"),
-        ("1.5e21", "1.5e+21"),
-        ("12345678901234567890", "12345678901234567000"),
+        ("1e3", "1K"),
+        ("1_050", "1.1K"),
+        ("0.0000001", "0.0000001"),
+        ("12345678901234567890", "12,345,679T"),
     ],
 )
-def test_card_shows_a_number_the_way_discord_parses_it(
+def test_card_shows_a_number_the_way_discord_writes_it(
     canvas: tk.Canvas,
     images: ImageStore,
     typed: str,
@@ -281,13 +282,231 @@ def test_card_shows_a_number_the_way_discord_parses_it(
     assert texts(canvas) == ["Stats", "value", shown]
 
 
-def test_shown_number_writes_javascript_doubles():
-    assert [shown_number(value) for value in (0.1 + 0.2, 1e20, 1e21, 2**53 + 1)] == [
-        "0.30000000000000004",
-        "100000000000000000000",
-        "1e+21",
-        "9007199254740992",
+def field(name: str, kind: FieldType = FieldType.TEXT, fallback: Slot | None = None) -> Slot:
+    return Slot(Source.DATA, kind, name, fallback)
+
+
+HERO = Surface(
+    "widget_top_hero",
+    {
+        "hero_image.image": field("hero", FieldType.IMAGE),
+        "title.text": field("player"),
+        "subtitle_1.label": Slot(value="Main"),
+        "subtitle_1.text": field("main"),
+        "subtitle_1.icon": Slot(Source.ASSET, FieldType.IMAGE, "badge"),
+        "subtitle_2.text": Slot(value="Season 3"),
+    },
+)
+STATS_GRID = Surface(
+    "widget_bottom_stats",
+    {
+        # Discord sends the components in no fixed order
+        "stat_4.value": field("total_kills", FieldType.NUMBER),
+        "stat_4.label": Slot(value="KOs"),
+        "stat_1.value": field("rank_name", fallback=Slot(value="Unranked")),
+        "stat_1.label": Slot(value="Season high"),
+        "stat_2.value": field("played", FieldType.DURATION),
+        "stat_2.label": Slot(value="Time played"),
+        "stat_3.value": field("total_wins", FieldType.NUMBER),
+    },
+)
+GOAL = Surface(
+    "widget_bottom_progress",
+    {
+        "objective.image": field("cover", FieldType.IMAGE),
+        "objective.name": field("goal"),
+        "objective.description": Slot(value="Chapter 9"),
+        "progress.current": field("done", FieldType.NUMBER),
+        "progress.max": field("all", FieldType.NUMBER),
+    },
+)
+
+
+def designed(values: dict[str, tuple[FieldType, str]], **surfaces: Surface) -> Widget:
+    fields = [WidgetField(name, kind, value) for name, (kind, value) in values.items()]
+    return Widget("118023148556686540", "Colossus", fields, surfaces=surfaces)
+
+
+PLAYER = {
+    "hero": (FieldType.IMAGE, URL),
+    "player": (FieldType.TEXT, "player01"),
+    "main": (FieldType.TEXT, "Fire Mage"),
+    "rank_name": (FieldType.TEXT, ""),
+    "played": (FieldType.DURATION, "390m"),
+    "total_wins": (FieldType.NUMBER, "40"),
+    "total_kills": (FieldType.NUMBER, "1050"),
+}
+
+
+def place(canvas: tk.Canvas, text: str) -> tuple[float, float]:
+    item = next(i for i in items_of(canvas, "text") if option(canvas, i, "text") == text)
+    left, top = canvas.coords(item)
+    return left, top
+
+
+# Labels and formats as Discord shows them, and never the names of the fields
+def test_a_card_with_a_layout_looks_like_the_widget(canvas: tk.Canvas, images: ImageStore):
+    widget = designed(PLAYER, widget_top=HERO, widget_bottom=STATS_GRID)
+
+    WidgetCard(canvas, images).draw(widget, 0, 0)
+
+    assert texts(canvas) == [
+        "Colossus",
+        "player01",
+        "Main: Fire Mage",
+        "Season 3",
+        *("Unranked", "Season high"),
+        *("6h 30m", "Time played"),
+        "40",
+        *("1.1K", "KOs"),
     ]
+
+
+def test_the_stats_stand_in_three_columns_by_their_number(canvas: tk.Canvas, images: ImageStore):
+    WidgetCard(canvas, images).draw(designed(PLAYER, widget_bottom=STATS_GRID), 0, 0)
+
+    first, second, third, fourth = (
+        place(canvas, text) for text in ("Unranked", "6h 30m", "40", "1.1K")
+    )
+    assert first[1] == second[1] == third[1] < fourth[1]
+    assert first[0] < second[0] < third[0]
+    assert fourth[0] == first[0]
+    # The label is under its value
+    assert place(canvas, "KOs")[0] == fourth[0]
+    assert place(canvas, "KOs")[1] > fourth[1]
+
+
+def test_a_card_asks_for_the_pictures_at_their_sizes(canvas: tk.Canvas, images: ImageStore):
+    widget = designed(PLAYER, widget_top=HERO)
+    widget.icon = "https://example.com/icon.png"
+
+    WidgetCard(canvas, images).draw(widget, 0, 0)
+
+    assert {source for source, *_ in images.wanted} == {
+        URL,
+        "https://example.com/icon.png",
+        # An asset of the application, by its key
+        ("118023148556686540", "badge"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("done", "whole", "share"),
+    [("7", "14", 0.5), ("20", "14", 1.0), ("0", "14", 0.0), ("-3", "14", 0.0), ("7", "0", 0.0)],
+)
+def test_the_bar_of_a_goal_is_as_long_as_its_share(
+    canvas: tk.Canvas, images: ImageStore, done: str, whole: str, share: float
+):
+    values = {
+        "goal": (FieldType.TEXT, "Dune Messiah"),
+        "cover": (FieldType.IMAGE, URL),
+        "done": (FieldType.NUMBER, done),
+        "all": (FieldType.NUMBER, whole),
+    }
+
+    WidgetCard(canvas, images).draw(designed(values, widget_bottom=GOAL), 0, 0)
+
+    bars = [i for i in items_of(canvas, "polygon") if option(canvas, i, "fill") == ACCENT]
+    widths = [canvas.bbox(bar)[2] - canvas.bbox(bar)[0] for bar in bars]
+    assert widths == pytest.approx([share * (WIDTH - 2 * PADDING)] if share else [], abs=3)
+    assert texts(canvas)[-3:] == ["Dune Messiah", "Chapter 9", f"{done} / {whole}"]
+
+
+def test_a_goal_without_its_numbers_says_what_is_missing(canvas: tk.Canvas, images: ImageStore):
+    WidgetCard(canvas, images).draw(designed({}, widget_bottom=GOAL), 0, 0)
+
+    assert texts(canvas) == ["Colossus", "No value yet", "Chapter 9", "No value yet"]
+
+
+@pytest.mark.parametrize(
+    ("key", "caption"),
+    [
+        ("mini_profile", "Mini profile"),
+        ("activity_accessory", "While playing"),
+        ("add_widget_preview", "In the list of widgets to add"),
+    ],
+)
+def test_the_small_places_are_drawn_below_with_their_names(
+    canvas: tk.Canvas, images: ImageStore, key: str, caption: str
+):
+    small = Surface(
+        "x",
+        {
+            "contained_image.image": field("hero", FieldType.IMAGE),
+            "stat.text": field("player"),
+            "stat.label": Slot(value="Player"),
+        },
+    )
+
+    WidgetCard(canvas, images).draw(designed(PLAYER, **{"widget_top": HERO, key: small}), 0, 0)
+
+    assert texts(canvas)[-3:] == [caption, "player01", "Player"]
+    assert place(canvas, caption)[1] > place(canvas, "Season 3")[1]
+
+
+def test_a_wrong_value_is_marked_where_the_widget_shows_it(canvas: tk.Canvas, images: ImageStore):
+    values = PLAYER | {
+        "hero": (FieldType.IMAGE, "nope"),
+        "main": (FieldType.TEXT, ""),
+        "total_wins": (FieldType.NUMBER, "1.5"),
+    }
+    widget = designed(values, widget_top=HERO, widget_bottom=STATS_GRID)
+
+    WidgetCard(canvas, images).draw(widget, 0, 0)
+
+    joined = [text.replace("\n", " ") for text in texts(canvas)]
+    assert "Expected an image URL" in joined
+    assert "No value yet" in joined
+    assert "Expected a whole number" in joined
+    assert "Main: Fire Mage" not in joined
+
+
+def test_a_long_title_ends_before_the_picture(canvas: tk.Canvas, images: ImageStore):
+    widget = designed(PLAYER | {"player": (FieldType.TEXT, "player " * 14)}, widget_top=HERO)
+
+    WidgetCard(canvas, images).draw(widget, 0, 0)
+
+    title = next(i for i in items_of(canvas, "text") if option(canvas, i, "text").endswith("…"))
+    tile = next(i for i in items_of(canvas, "polygon") if option(canvas, i, "fill") == TILE)
+    assert canvas.bbox(title)[2] <= canvas.bbox(tile)[0]
+
+
+def test_a_picture_that_cannot_load_says_so(
+    root: tk.Tk, canvas: tk.Canvas, images: ImageStore, monkeypatch: pytest.MonkeyPatch
+):
+    card = WidgetCard(canvas, images)
+    cached(images, b"not an image")
+    monkeypatch.setattr(images_module, "_open", lambda *_: 1 / 0)
+    card.draw(designed(PLAYER, widget_top=HERO), 0, 0)
+    settle(root, images)
+    card.clear()
+
+    card.draw(designed(PLAYER, widget_top=HERO), 0, 0)
+
+    assert FAILED in [text.replace("\n", " ") for text in texts(canvas)]
+
+
+def test_a_loaded_picture_takes_the_place_of_its_tile(
+    root: tk.Tk, canvas: tk.Canvas, images: ImageStore
+):
+    cached(images, png())
+    card = WidgetCard(canvas, images)
+    before = card.draw(designed(PLAYER, widget_top=HERO), 0, 0)
+    settle(root, images)
+    card.clear()
+
+    after = card.draw(designed(PLAYER, widget_top=HERO), 0, 0)
+
+    assert len(image_items(canvas)) == 1
+    assert after == before
+
+
+def test_a_layout_without_content_falls_back_to_the_list(canvas: tk.Canvas, images: ImageStore):
+    widget = designed({"rank": (FieldType.TEXT, "Gold")}, widget_top=Surface("widget_top_hero"))
+
+    WidgetCard(canvas, images).draw(widget, 0, 0)
+
+    assert texts(canvas) == ["Colossus", "rank", "Gold"]
 
 
 def test_a_long_text_wraps_and_ends_in_an_ellipsis(

@@ -16,7 +16,14 @@ from discord_profile_studio.models.presence import (
     TimestampMode,
     Timestamps,
 )
-from discord_profile_studio.models.widget import FieldType, Widget, WidgetField
+from discord_profile_studio.models.widget import (
+    FieldType,
+    Slot,
+    Source,
+    Surface,
+    Widget,
+    WidgetField,
+)
 
 _NOTHING_REQUIRED: frozenset[str] = frozenset()
 _FAVOURITE_REQUIRED = frozenset({"name", "created_at", "updated_at"})
@@ -55,10 +62,12 @@ def presence_from_dict(data: object, *, where: str = "presence") -> Presence:
 
 
 def widget_to_dict(widget: Widget) -> dict[str, Any]:
-    data = asdict(widget)
-    for entry, source in zip(data["fields"], widget.fields, strict=True):
-        entry["kind"] = source.kind.value
-    return data
+    return asdict(widget, dict_factory=_plain)
+
+
+# Enum members as their values
+def _plain(entries: list[tuple[str, Any]]) -> dict[str, Any]:
+    return {key: value.value if isinstance(value, Enum) else value for key, value in entries}
 
 
 def widget_from_dict(data: object, *, where: str = "widget") -> Widget:
@@ -68,6 +77,8 @@ def widget_from_dict(data: object, *, where: str = "widget") -> Widget:
         application_id=_value(obj, "application_id", str, default.application_id, where),
         name=_value(obj, "name", str, default.name, where),
         fields=_list(obj, "fields", _widget_field, where),
+        icon=_value(obj, "icon", str, default.icon, where),
+        surfaces=_mapping(obj, "surfaces", _surface, where),
     )
 
 
@@ -152,6 +163,11 @@ def _list[T](obj: dict[str, Any], key: str, read: _Reader[T], where: str) -> lis
     return [read(item, where=f"{where}.{key}[{i}]") for i, item in enumerate(items)]
 
 
+def _mapping[T](obj: dict[str, Any], key: str, read: _Reader[T], where: str) -> dict[str, T]:
+    items = cast("dict[str, object]", _value(obj, key, dict, {}, where))
+    return {name: read(item, where=f"{where}.{key}.{name}") for name, item in items.items()}
+
+
 def _asset(data: object, *, where: str) -> Asset:
     obj = _object(data, Asset, where)
     return Asset(
@@ -175,6 +191,26 @@ def _widget_field(data: object, *, where: str) -> WidgetField:
         name=_value(obj, "name", str, "", where),
         kind=_enum(obj, "kind", FieldType, FieldType.TEXT, where),
         value=_value(obj, "value", str, "", where),
+        optional=_value(obj, "optional", bool, WidgetField().optional, where),
+    )
+
+
+def _surface(data: object, *, where: str) -> Surface:
+    obj = _object(data, Surface, where)
+    return Surface(
+        layout=_value(obj, "layout", str, "", where),
+        slots=_mapping(obj, "slots", _slot, where),
+    )
+
+
+def _slot(data: object, *, where: str) -> Slot:
+    obj = _object(data, Slot, where)
+    fallback = obj.get("fallback")
+    return Slot(
+        source=_enum(obj, "source", Source, Source.TEXT, where),
+        kind=_enum(obj, "kind", FieldType, FieldType.TEXT, where),
+        value=_value(obj, "value", str, "", where),
+        fallback=None if fallback is None else _slot(fallback, where=f"{where}.fallback"),
     )
 
 

@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -11,9 +12,10 @@ from discord_profile_studio.cli.commands import widgets as widgets_cli
 from discord_profile_studio.models import Favourite, FieldType, Widget, WidgetField
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.widgets.api import API, token_account
-from tests.conftest import WIDGET_APP, FakeDiscord, MemoryStore
+from tests.conftest import WIDGET_APP, WIDGET_CONFIG, WIDGET_OWNER, FakeDiscord, MemoryStore
 
 ACCOUNT = token_account(WIDGET_APP)
+PROFILE = f"{API}/applications/{WIDGET_APP}/users/{WIDGET_OWNER}/identities/0/profile"
 
 runner = CliRunner()
 
@@ -237,10 +239,12 @@ def test_add_keeps_edits_made_while_it_waits_for_discord(
     assert values(repository)["rank"] == "Platinum"
 
 
-def config_fields(discord: FakeDiscord, *fields: dict[str, str]) -> None:
+def config_fields(discord: FakeDiscord, *fields: dict[str, Any]) -> None:
+    components = {f"stat_{i}": {"fields": {"value": field}} for i, field in enumerate(fields)}
+    bottom = {"layout": "widget_bottom_stats", "components": components}
     discord.routes["GET", f"{API}/applications/{WIDGET_APP}/widget-configs"] = httpx.Response(
         200,
-        json=[{"config_id": "99", "status": "draft", "fields": list(fields)}],
+        json=[{"config_id": "99", "status": "draft", "surfaces": {"widget_bottom": bottom}}],
     )
 
 
@@ -275,6 +279,149 @@ def test_add_names_the_stored_values_it_drops(
     assert result.exit_code == 0, result.output
     assert "dropped stored values that no longer fit the config: level\n" in result.output
     assert values(repository) == {"rank": "Gold", "level": ""}
+
+
+def test_show_says_where_each_field_shows_and_which_may_stay_empty(discord: FakeDiscord):
+    config_fields(
+        discord,
+        {
+            "value_type": "data",
+            "value": "rank_name",
+            "presentation_type": "text",
+            "fallback": {"value_type": "custom_string", "value": "Unranked"},
+        },
+        {"value_type": "data", "value": "played", "presentation_type": "duration"},
+    )
+
+    shown = dps("show", WIDGET_APP)
+    as_json = dps("show", WIDGET_APP, "--json")
+
+    assert "text, optional" in shown.output
+    assert "duration" in shown.output
+    assert "widget bottom" in shown.output
+    assert json.loads(as_json.output) == {
+        "application_id": WIDGET_APP,
+        "config_id": "99",
+        "status": "draft",
+        "draft": True,
+        "fields": {"rank_name": "text", "played": "duration"},
+        "optional": ["rank_name"],
+        "layouts": {"widget_bottom": "widget_bottom_stats"},
+    }
+
+
+def test_show_of_a_widget_without_user_data_says_so(discord: FakeDiscord):
+    config_fields(discord)
+
+    result = dps("show", WIDGET_APP)
+
+    assert result.exit_code == 0, result.output
+    assert "nothing to fill in" in result.output
+
+
+@pytest.mark.parametrize("offline", [True, False])
+def test_add_from_a_copied_config_needs_no_token(
+    repository: FavouriteRepository,
+    tokens: MemoryStore,
+    discord: FakeDiscord,
+    tmp_path: Path,
+    *,
+    offline: bool,
+):
+    tokens.tokens.clear()
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps(WIDGET_CONFIG))
+    sample = tmp_path / "sample.json"
+    entry = {"name": "rank", "type": 1, "value": "Gold"}
+    sample.write_text(json.dumps({"data": {"dynamic": [entry]}}))
+    options = ["--config", str(config), "--sample", str(sample)]
+
+    result = dps("add", "Coding", WIDGET_APP, *options, *(["--offline"] if offline else []))
+
+    assert result.exit_code == 0, result.output
+    assert values(repository) == {"rank": "Gold", "level": "", "cover": ""}
+    widget = repository.get("Coding").widgets[0]
+    assert widget.name == "Season stats"
+    assert list(widget.surfaces) == ["widget_top", "widget_bottom", "add_widget_preview"]
+    assert discord.calls == []
+
+
+def test_add_refuses_sample_data_as_a_config(repository: FavouriteRepository, tmp_path: Path):
+    path = tmp_path / "sample.json"
+    path.write_text('{"data": {"dynamic": []}}')
+
+    result = dps("add", "Coding", WIDGET_APP, "--config", str(path))
+
+    assert result.exit_code == 1
+    assert "not a widget config, use --sample" in result.output
+    assert repository.get("Coding").widgets == []
+
+
+@pytest.mark.usefixtures("discord")
+def test_add_stores_the_layout_and_icon_for_the_preview(
+    repository: FavouriteRepository, discord: FakeDiscord
+):
+    discord.routes["GET", f"{API}/oauth2/applications/@me"] = httpx.Response(
+        200, json={"id": WIDGET_APP, "name": "Stats", "owner": {"id": "7"}, "icon": "abc"}
+    )
+
+    dps("add", "Coding", WIDGET_APP)
+
+    widget = repository.get("Coding").widgets[0]
+    assert widget.icon.endswith(f"/{WIDGET_APP}/abc.png")
+    assert widget.surfaces["widget_bottom"].slots["stat_1.label"].value == "Level"
+
+
+def test_pull_fills_in_what_discord_stores(repository: FavouriteRepository, discord: FakeDiscord):
+    with_widget(repository, rank="Gold", level="7")
+    entries = [
+        {"name": "level", "type": 2, "value": 99},
+        {"name": "other", "type": 1, "value": "x"},
+    ]
+    discord.routes["GET", PROFILE] = httpx.Response(200, json={"data": {"dynamic": entries}})
+
+    result = dps("pull", "Coding", WIDGET_APP)
+
+    assert result.exit_code == 0, result.output
+    assert "Filled in 1 value(s) of Stats" in result.output
+    assert "cover: no value yet" in result.output
+    assert values(repository) == {"rank": "Gold", "level": "99", "cover": ""}
+
+
+def test_pull_before_the_first_push_changes_nothing(
+    repository: FavouriteRepository, discord: FakeDiscord
+):
+    with_widget(repository, rank="Gold")
+    discord.routes["GET", PROFILE] = httpx.Response(404, json={"message": "Unknown"})
+
+    result = dps("pull", "Coding", WIDGET_APP)
+
+    assert result.exit_code == 0, result.output
+    assert "Discord stores no values for Stats" in result.output
+    assert values(repository)["rank"] == "Gold"
+
+
+def test_pull_needs_the_widget_in_the_favourite(discord: FakeDiscord):
+    result = dps("pull", "Coding", WIDGET_APP)
+
+    assert result.exit_code == 1
+    assert f"has no widget for application {WIDGET_APP}" in result.output
+    assert discord.calls == []
+
+
+def test_set_takes_a_duration(repository: FavouriteRepository):
+    favourite = repository.get("Coding")
+    fields = [WidgetField("played", FieldType.DURATION)]
+    favourite.widgets = [Widget(WIDGET_APP, "Stats", fields)]
+    repository.update(favourite)
+
+    refused = dps("set", "Coding", WIDGET_APP, "played", "a while")
+    accepted = dps("set", "Coding", WIDGET_APP, "played", "6h 30m")
+
+    assert refused.exit_code == 1
+    assert "expected a duration like 6h 30m" in refused.output
+    assert accepted.exit_code == 0, accepted.output
+    assert values(repository) == {"played": "6h 30m"}
 
 
 @pytest.mark.parametrize("value", ["-5", "-1.5", "-.5", "-1e3"])

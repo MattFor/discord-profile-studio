@@ -1,12 +1,12 @@
 from discord_profile_studio.widgets.api import (
     Application,
     WidgetApi,
-    WidgetConfig,
     authorize_url,
     check_ready,
     push_all,
     token_account,
 )
+from discord_profile_studio.widgets.config import WidgetConfig, read_file
 from discord_profile_studio.widgets.spec import (
     Spec,
     fit,
@@ -31,6 +31,7 @@ __all__ = [
     "problem",
     "problems",
     "push_all",
+    "read_file",
     "spec",
     "to_payload",
     "token_account",
