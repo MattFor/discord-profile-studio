@@ -3,8 +3,10 @@ import tkinter as tk
 from collections.abc import Callable
 from tkinter import ttk
 
+from PIL import Image, ImageTk
+
 from discord_profile_studio.core.paths import cache_dir
-from discord_profile_studio.gui import theme
+from discord_profile_studio.gui import shapes, theme
 from discord_profile_studio.gui.preview.images import ImageStore
 from discord_profile_studio.gui.preview.presence_card import PresenceCard
 from discord_profile_studio.gui.preview.renderer import MUTED, Ink, Renderer
@@ -16,6 +18,10 @@ from discord_profile_studio.models.favourite import Favourite
 MARGIN = 16
 # Pixels per wheel notch
 SCROLL_STEP = 24
+# Between the dots of the drawing board, and where a dot is in its square
+GRID_STEP = 16
+GRID_DOT = (7, 7)
+GRID = "drawing-board"
 EMPTY = "This favourite has no widgets"
 EMPTY_INK = Ink(MUTED, BODY)
 
@@ -23,6 +29,7 @@ EMPTY_INK = Ink(MUTED, BODY)
 class PreviewPanel(ttk.Frame):
     canvas: tk.Canvas
     scrollbar: ttk.Scrollbar
+    grid_image: ImageTk.PhotoImage
     images: ImageStore
     presence: PresenceCard
     empty: Renderer
@@ -41,6 +48,7 @@ class PreviewPanel(ttk.Frame):
         # Of what was drawn, and of the canvas when it was drawn
         self.height: int = 0
         self.width: int = 0
+        self.grid_drawn: tuple[str, int, int] | None = None
         # Tk rounds the view to whole scroll steps: where a redraw aimed it, and where it landed
         self.aimed: float = 0
         self.landed: float | None = None
@@ -57,6 +65,8 @@ class PreviewPanel(ttk.Frame):
         self.scrollbar.configure(command=self.canvas.yview)
         self.scrollbar.pack(side="right", fill="y")
         self.canvas.pack(side="left", fill="both", expand=True)
+        self.grid_image = ImageTk.PhotoImage("RGB", (1, 1), master=self)
+        self.canvas.create_image(0, 0, image=self.grid_image, anchor="nw", tags=GRID)
         self.empty = Renderer(self.canvas, "widgets-empty")
         self.images = ImageStore(
             cache_dir(), self, lambda: self.refresh(self.state_store.previewed)
@@ -124,6 +134,7 @@ class PreviewPanel(ttk.Frame):
         self.images.prune()
         self.height = y
         self.canvas.configure(scrollregion=(0, 0, x + WIDTH + MARGIN, y))
+        self._draw_grid()
 
         # Any other redraw keeps the place the user scrolled to
         if moved and self.section is Section.WIDGETS:
@@ -178,6 +189,25 @@ class PreviewPanel(ttk.Frame):
 
     def _recolour(self) -> None:
         self.canvas.configure(background=theme.colours(self)["background"])
+        self._draw_grid()
+
+    # The cards lie on a drawing board, whose dots scroll with them
+    def _draw_grid(self) -> None:
+        # Past the last card, the view can be rounded up to a whole scroll step
+        height = max(self.height, self.canvas.winfo_height()) + SCROLL_STEP
+        wanted = (theme.current(self), self.canvas.winfo_width(), height)
+
+        if wanted == self.grid_drawn:
+            return
+
+        self.grid_drawn = wanted
+        colours = theme.colours(self)
+        size = wanted[1:]
+        dot = Image.new("RGB", (GRID_STEP, GRID_STEP), colours["background"])
+        dot.paste(colours["grid"], (*GRID_DOT, GRID_DOT[0] + 2, GRID_DOT[1] + 2))
+        sheet = shapes.tiled(dot, *size)
+        self.grid_image = ImageTk.PhotoImage(sheet, master=self)
+        self.canvas.itemconfigure(GRID, image=self.grid_image)
 
     def retry_names(self) -> None:
         self.images.retry_names()
@@ -196,6 +226,8 @@ class PreviewPanel(ttk.Frame):
         if event.width != self.width:
             self.width = event.width
             self.refresh(self.state_store.previewed)
+        else:
+            self._draw_grid()
 
     def _scroll(self, step: int) -> str:
         self.canvas.yview_scroll(step, "units")

@@ -2,8 +2,8 @@ import sys
 
 import typer
 
-from discord_profile_studio.cli import autostart as login
 from discord_profile_studio.cli.console import console, fail, line, success
+from discord_profile_studio.system import login
 from discord_profile_studio.system.launcher import TITLE
 from discord_profile_studio.system.menu_entry import backend
 

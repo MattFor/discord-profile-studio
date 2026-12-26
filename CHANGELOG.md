@@ -6,15 +6,20 @@
 
 - The studio window: favourites list, editor and live preview side by side, with dark and light themes. A column of
   icons opens the pages of each tab and marks a page that has a field to fix.
-- Widgets tab: add a widget by application ID or from a file, edit its values with checks as you type, reorder, refresh
-  from Discord, replace or forget its bot token, and push to your profile.
+- Widgets tab: add a widget by application ID or from a file, edit its values with checks on each change, reorder,
+  refresh from Discord, replace or forget its bot token, and push to the profile.
 - Widget cards in the preview with the layout from the Developer Portal: header, statistics, progress bar, mini profile
   and activity. Numbers, durations and fallbacks show as on Discord. Images load and stay cached in the background.
 - Widgets take the config or the sample data that the Developer Portal copies, with Add from file or
   `dps widget add --config`. This needs no bot token.
 - Find on the Account tab, or `dps auth find`, takes the bot tokens and client secrets of applications from the clipboard
   or from the folder of a bot.
-- Help menu with the user guide, the issue tracker and Ko-fi.
+- A look of its own for the window: cut metal plates, a gear for the open page, a brush stroke for the open tab, and its
+  own typefaces.
+- Help > User guide, or F1, opens the guide in the window. The Help menu also has the issue tracker and Ko-fi.
+- The header shows the open favourite and its unsaved changes, and opens another one from a list.
+- A console line in the bottom row shows each request to Discord with its result and duration, without tokens.
+- File menu: open, revert, rename, duplicate, delete, import and export favourites, and set the tray and login options.
 - The favourites start folded. The arrow at the left edge, or View > Favourites, unfolds them.
 - Widgets can be designed without the Developer Portal: Design new, or `dps widget design`, makes one with statistics or a
   progress bar. Send layout and Publish layout, or `dps widget layout --publish`, put it on Discord.
@@ -23,11 +28,11 @@
 - Accent colour: View > Accent colour or `dps config set accent "#EA580C"`.
 - Account tab: choose the token backend, list stored tokens, sign in and sign out. It shows bot tokens added or removed
   in the Widgets tab at once. A slow or locked keyring does not freeze the window.
-- Favourites list: preview on hover, load on click, filter by name or tag, rename, duplicate, delete, import CustomRP
-  presets and export.
+- Favourites list: preview on hover, load on click, filter by name or tag, rename, duplicate, delete, export, and import
+  of exported files and CustomRP presets.
 - Presence tab: edit the client ID, name, type, text, images, party, time and buttons. Each field is checked against
-  Discord's limits as you type.
-- Asset picker: load the image names of your application and choose one for the large or small image.
+  Discord's limits while it changes.
+- Asset picker: load the image names of an application and choose one for the large or small image.
 - Presence card in the preview, with the large and small images.
 - Custom start times: a start in the future counts down.
 - Tray icon with Show, Start/stop presence and Quit. Closing the window hides it in the tray; set `close_to_tray` to

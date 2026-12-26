@@ -5,11 +5,11 @@ from tkinter import ttk
 from PIL import Image, ImageTk
 
 from discord_profile_studio.gui import shapes, theme
-from discord_profile_studio.gui.components.rail import RADIUS, Rail
+from discord_profile_studio.gui.components.rail import CUT, Rail
 from discord_profile_studio.gui.components.scrollable import ScrollableFrame
 
 
-# One rounded block: the rail rounds its left corners, the form its right ones
+# One plate: the rail cuts off its left corners, the form its right ones
 class RailForm(ttk.Frame):
     rail: Rail
     scroll: ScrollableFrame
@@ -27,16 +27,16 @@ class RailForm(ttk.Frame):
         self.scroll = ScrollableFrame(self, surface="Panel")
         self.scroll.build()
         # Ends above and below the corners, which would cover its thumb
-        self.scroll.scrollbar.pack_configure(pady=RADIUS)
+        self.scroll.scrollbar.pack_configure(pady=CUT)
         self.scroll.pack(side="left", fill="both", expand=True)
         self.corners = []
 
         # Placed by its edges, so resizing moves the corners without drawing them again
         for rely in (0, 1):
-            image = ImageTk.PhotoImage("RGB", (RADIUS, RADIUS), master=self)
+            image = ImageTk.PhotoImage("RGB", (CUT, CUT), master=self)
             corner = tk.Label(self.scroll, image=image, borderwidth=0, highlightthickness=0)
             anchor = "se" if rely else "ne"
-            corner.place(relx=1, rely=rely, anchor=anchor, width=RADIUS, height=RADIUS)
+            corner.place(relx=1, rely=rely, anchor=anchor, width=CUT, height=CUT)
             self.corners.append(image)
 
         self.bind("<<ThemeChanged>>", lambda _: self._recolour())
@@ -53,9 +53,9 @@ class RailForm(ttk.Frame):
 
         self.theme = name
         colours = theme.palette(name)
-        side = 2 * RADIUS
+        side = 2 * CUT
         sheet = Image.new("RGBA", (side, side), colours["background"])
-        sheet.alpha_composite(shapes.rounded(side, side, RADIUS, colours["panel"]))
+        sheet.alpha_composite(shapes.plate(side, side, CUT, colours["panel"]))
 
-        for image, top in zip(self.corners, (0, RADIUS), strict=True):
-            image.paste(sheet.crop((RADIUS, top, side, top + RADIUS)).convert("RGB"))
+        for image, top in zip(self.corners, (0, CUT), strict=True):
+            image.paste(sheet.crop((CUT, top, side, top + CUT)).convert("RGB"))

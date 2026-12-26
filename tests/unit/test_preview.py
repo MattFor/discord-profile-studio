@@ -136,7 +136,8 @@ def fill_of(canvas: tk.Canvas, text: str) -> str:
 
 
 def image_items(canvas: tk.Canvas) -> list[int]:
-    return items_of(canvas, "image")
+    board = canvas.find_withtag("drawing-board")
+    return [item for item in items_of(canvas, "image") if item not in board]
 
 
 def png(width: int = 64, height: int = 64) -> bytes:
@@ -755,6 +756,7 @@ def test_the_scroll_region_covers_every_card(
 
     region = [int(float(value)) for value in str(panel.canvas.cget("scrollregion")).split()]
     assert region[3] == panel.height
+    panel.canvas.delete("drawing-board")
     assert region[3] >= panel.canvas.bbox("all")[3] + MARGIN - 2
 
 

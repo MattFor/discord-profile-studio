@@ -1,8 +1,9 @@
 # The studio window
 
-The window designs a favourite: a named presence with its widgets. It shows a live preview beside the editor.
+The window designs a favourite: a named presence with its widgets. It shows a live preview beside the editor. This guide
+is also in the window: choose Help > User guide, or press F1.
 
-## Before you start
+## Requirements
 
 - Python 3.12 or newer with Tk. See the README for the install.
 - To show a presence, run the Discord desktop app on the same computer.
@@ -44,12 +45,26 @@ Click the arrow at the left edge to unfold the favourites, or pull the edge to t
 again. View > Favourites does both. The window remembers the choice.
 
 Each tab has a rail of pages on its left side. Click a page to open it, or move with the Up and Down keys and press
-Enter or Space. A red ring marks a page with a problem.
+Enter or Space. A gear marks the open page, and a red ring marks a page with a problem.
 
-The bottom row shows the last message and the state of the presence, then the buttons Show presence, Stop, Save as
-and Save. Drag the borders to resize the panes. The window remembers its size and pane widths. The View menu switches
-the theme between dark and light. The preview cards follow it. View > Accent colour... changes the colour of the main
-button, the open item and the focused field. The colour gets lighter or darker where it is too close to the background.
+Drag the borders to resize the panes. The window remembers its size and pane widths. View > Theme switches between dark
+and light, and the preview cards follow it. View > Accent colour... changes the colour of the main button, the open item
+and the focused field. The colour gets lighter or darker where it is too close to the background.
+
+### The header
+
+The header holds the menus. On the right it shows the name of the open favourite, and Unsaved changes while there are
+some. Click the name to open another favourite from a list. On macOS the menus are in the menu bar at the top of the
+screen.
+
+### The bottom row
+
+The bottom row shows the last message and the state of the presence, then the buttons Show presence, Stop, Save as...
+and Save.
+
+The small line on the left is the console. It shows the last request of the studio: the time, the method, the result,
+the duration and the address. `IPC` marks a request to the Discord app on the computer. Rest the pointer on the line to
+see the last eight. The console never shows a token, the text of a request or the part of an address after the `?`.
 
 ### Menus and keys
 
@@ -58,13 +73,29 @@ button, the open item and the focused field. The colour gets lighter or darker w
 | New favourite         | Ctrl+N       |
 | Save                  | Ctrl+S       |
 | Save as               | Ctrl+Shift+S |
-| Import CustomRP       | Ctrl+O       |
+| Import                | Ctrl+O       |
 | Show presence         | F5           |
 | Stop presence         | Shift+F5     |
+| User guide            | F1           |
+| Open the first menu   | F10          |
 | Quit (not on Windows) | Ctrl+Q       |
 
-On macOS, use Command instead of Ctrl, and Command+W to close the window. On Windows, use Alt+F4 to exit. File > Export
-writes the current favourite to a file. The Help menu opens this guide, the issue tracker and Ko-fi in the browser.
+On macOS, use Command instead of Ctrl, and Command+W to close the window. On Windows, use Alt+F4 to exit. On Windows and
+Linux, Alt with the underlined letter opens a menu.
+
+The File menu works on the open favourite:
+
+| Entry                           | Effect                                                                           |
+|---------------------------------|----------------------------------------------------------------------------------|
+| Open                            | Load another favourite.                                                          |
+| Revert to saved...              | Drop the unsaved changes. It asks first.                                         |
+| Rename..., Duplicate            | Give the favourite another name, or make a copy of it.                           |
+| Delete...                       | Delete the favourite. It asks first.                                             |
+| Import..., Export...            | Read favourites from files, or write the open one to a file.                     |
+| Settings > Keep running...      | Hide the window in the tray when it closes. See [Close to tray](#close-to-tray). |
+| Settings > Start in the tray... | Start the studio at login. See [Autostart](#autostart).                          |
+
+The Help menu opens this guide. Its other entries open the issue tracker and Ko-fi in the browser.
 
 ## The favourites list
 
@@ -74,15 +105,15 @@ The list shows each favourite with its tags. The number of favourites shows in t
   is the `hover_preview_delay_ms` setting.
 - **Load.** Click a favourite, or select it and press Enter or Space. If the current favourite has unsaved changes,
   the window asks to save them first.
-- **Filter.** Type in the box. The list keeps the favourites whose name or tags hold every word you typed.
+- **Filter.** Type in the box. The list keeps the favourites whose name or tags hold every word in it.
 - **Rename.** Choose Rename in the right-click menu, or press F2. Enter confirms. A name in use is refused and the
   edit stays open.
 - **Duplicate.** Choose Duplicate, or press Ctrl+D. The copy gets a number, like `Coding (1)`.
 - **Delete.** Choose Delete, or press Delete. The window asks first, and the answer defaults to No.
-- **Import CustomRP.** File > Import CustomRP reads `.crp` presets and CustomRP `user.config` files. You can select
-  several files. A name in use gets a number.
-- **Export.** Choose Export in the right-click menu, or File > Export. The window writes a JSON file that
-  `dps fav import --source dps` reads.
+- **Import.** File > Import... reads the JSON files that Export writes, CustomRP `.crp` presets and CustomRP
+  `user.config` files. It takes several files at a time. A name in use gets a number.
+- **Export.** Choose Export in the right-click menu, or File > Export.... The window writes a JSON file that File >
+  Import... and `dps fav import --source dps` read.
 
 Right-click opens the menu with Load, Rename, Duplicate, Export and Delete. On the keyboard, Shift+F10 or the Menu key
 opens it. Arrow keys, Page Up, Page Down, Home and End move the cursor.
@@ -93,30 +124,30 @@ changes shows a `*` before its name in the title (a dot in the close button on m
 ## The Presence tab
 
 The tab edits the presence of the favourite. The preview shows it as a presence card with the large and small images.
-The rail has six pages and shows a summary of each one. Each field is checked as you type. A problem shows under the
-field, and the rail counts the fields to fix on each page. A field that does not parse keeps its saved value when you
-save. If the rest of its party or time does not fit that saved value, the rest keeps its saved values too. The message
+The rail has six pages and shows a summary of each one. Each field is checked while the text changes. A problem shows
+under the field, and the rail counts the fields to fix on each page. Save keeps the saved value of a field that does not
+parse. If the rest of its party or time does not fit that saved value, the rest keeps its saved values too. The message
 names every field that was not saved.
 
-| Page        | Field                        | Check                                                                                                        |
-|-------------|------------------------------|--------------------------------------------------------------------------------------------------------------|
-| Application | Client ID                    | 17 to 20 digits. Required to show the presence.                                                              |
-|             | Name                         | 2 to 128 characters, or empty.                                                                               |
-|             | Type                         | Playing, Listening to, Watching or Competing in.                                                             |
-|             | Member list shows            | Which line the member list shows: Name, State or Details.                                                    |
-| Text        | Details, State               | 2 to 128 characters each, or empty.                                                                          |
-|             | Details link, State link     | A link that starts with `http://` or `https://`, up to 256 characters.                                       |
-| Images      | Large image, Small image     | A key of at most 256 characters, or an image link.                                                           |
-|             | Large/small image text, link | Hover text, and a link for the image.                                                                        |
-| Party       | Size, Maximum                | Whole numbers that are not negative. Set a maximum when you set a size. The size may not exceed the maximum. |
-| Time        | Time shown                   | See below.                                                                                                   |
-| Buttons     | Label, link                  | At most 2 buttons. A label has at most 32 characters. A link has at most 512 characters.                     |
+| Page        | Field                        | Check                                                                                             |
+|-------------|------------------------------|---------------------------------------------------------------------------------------------------|
+| Application | Client ID                    | 17 to 20 digits. Required to show the presence.                                                   |
+|             | Name                         | 2 to 128 characters, or empty.                                                                    |
+|             | Type                         | Playing, Listening to, Watching or Competing in.                                                  |
+|             | Member list shows            | Which line the member list shows: Name, State or Details.                                         |
+| Text        | Details, State               | 2 to 128 characters each, or empty.                                                               |
+|             | Details link, State link     | A link that starts with `http://` or `https://`, up to 256 characters.                            |
+| Images      | Large image, Small image     | A key of at most 256 characters, or an image link.                                                |
+|             | Large/small image text, link | Hover text, and a link for the image.                                                             |
+| Party       | Size, Maximum                | Whole numbers that are not negative. A size needs a maximum. The size may not exceed the maximum. |
+| Time        | Time shown                   | See below.                                                                                        |
+| Buttons     | Label, link                  | At most 2 buttons. A label has at most 32 characters. A link has at most 512 characters.          |
 
-A third button that came from an import is kept, but you cannot edit it here.
+A third button that came from an import is kept, but the window cannot edit it.
 
 ### Images and the asset picker
 
-An image key is either the key of an art asset that you uploaded to the application, or a web link to an image. To
+An image key is either the key of an art asset that was uploaded to the application, or a web link to an image. To
 list the keys of the application, enter the client ID and choose Load names beside the image field. The field then
 offers the keys in a list. If the application has no uploaded images, the picker says so. If the client ID changes
 while the names load, load them again.
@@ -125,14 +156,14 @@ The preview shows the images when it can load them. It caches them in the backgr
 
 ### Time
 
-| Time shown                  | Effect                                              |
-|-----------------------------|-----------------------------------------------------|
-| None                        | No time.                                            |
-| Since the presence started  | Elapsed time from the moment you show the presence. |
-| Since connecting to Discord | Elapsed time from the connection to Discord.        |
-| Since the last update       | Elapsed time from the last update.                  |
-| Local time of day           | Elapsed time since midnight.                        |
-| Custom                      | Your own start, end, or both.                       |
+| Time shown                  | Effect                                       |
+|-----------------------------|----------------------------------------------|
+| None                        | No time.                                     |
+| Since the presence started  | Elapsed time from the start of the presence. |
+| Since connecting to Discord | Elapsed time from the connection to Discord. |
+| Since the last update       | Elapsed time from the last update.           |
+| Local time of day           | Elapsed time since midnight.                 |
+| Custom                      | A start, an end, or both.                    |
 
 The Custom start and Custom end fields are active only in the Custom mode. They use local time, written as
 `YYYY-MM-DD HH:MM:SS`. The end must be later than the start. A custom start in the future with no end counts down to
@@ -140,15 +171,15 @@ that time. The preview shows the time as elapsed time, time left, or a progress 
 
 ## The Widgets tab
 
-Widgets show on your Discord profile. Each widget belongs to one application in the Developer Portal.
+Widgets show on a Discord profile. Each widget belongs to one application in the Developer Portal.
 
 1. Enter the Application ID and choose Add widget. The window fetches the fields of the widget from Discord.
 2. Enter the bot token of the application when the window asks. Discord confirms it before it is stored. The token
    serves every favourite.
-3. Choose Authorise app... once and accept the request in the browser. Discord then lets the application write to your
+3. Choose Authorise app... once and accept the request in the browser. Discord then lets the application write to the
    profile.
-4. Fill in the fields. Each value is checked as you type.
-5. Choose Push widgets to send the values to your profile.
+4. Fill in the fields. Each value is checked while it changes.
+5. Choose Push widgets to send the values to the profile.
 
 ### Design a widget
 
@@ -183,7 +214,7 @@ Each widget has its own page:
 | Send layout                            | Put the layout on Discord. It asks before it replaces another one.             |
 | Publish layout                         | Let other people see the widget, with the layout that Discord has.             |
 | Open portal...                         | Open the widget editor of the application in the Developer Portal.             |
-| Authorise app...                       | Open the page that lets the application write to your profile.                 |
+| Authorise app...                       | Open the page that lets the application write to the profile.                  |
 | Replace bot token..., Forget bot token | Change or remove the stored token. Every favourite with this widget uses it.   |
 | Remove widget                          | Remove the widget from the favourite. The profile on Discord keeps its values. |
 
@@ -209,10 +240,10 @@ once.
 - **Sign in.** Choose Sign in in the rail. Enter an account name, the client ID and secret of an OAuth2 application,
   the redirect URI and the scopes. Open the sign-in page in the browser, then paste the redirect URL or its code and
   choose Sign in.
-- **Find.** Finds the bot tokens and client secrets of your own applications, so there is nothing to type. See
+- **Find.** Finds the bot tokens and client secrets of the applications, so there is nothing to type. See
   [Find credentials](#find-credentials).
-- **Sign out.** Removes the token of the open account. For an OAuth2 token you can also revoke it at Discord, which
-  needs the client ID and secret.
+- **Sign out.** Removes the token of the open account. An OAuth2 token can also be revoked at Discord, which needs the
+  client ID and secret.
 - **Remove token.** Removes the bot token of the open widget. Adding or pushing that widget asks for it again.
 
 The token store column on the right replaces the preview:
@@ -240,17 +271,17 @@ The list shows the application and the place of each find, never the value. Stor
 Discord and puts it in the token store. The Widgets tab then offers that application to add. A client secret is not
 stored: Sign in... fills in the sign-in page with it.
 
-The studio does not take the login of your Discord account from the Discord app or the browser. Discord does not permit
+The studio does not take the login of a Discord account from the Discord app or the browser. Discord does not permit
 programs to use one, and can close an account for it.
 
 ## Show and stop a presence
 
 Choose Show presence (F5) to show the current favourite. Choose Stop (Shift+F5) to clear it. The status bar shows
 `Showing NAME, connected to Discord` or `waiting for Discord`. The presence runs in a background process that stays
-after you close the window. `dps presence status` and `dps presence clear` control the same presence.
+after the window closes. `dps presence status` and `dps presence clear` control the same presence.
 
-The favourite must be saved, without unsaved changes, and have a valid client ID. Otherwise the window tells you what
-to fix. If something else stops the presence, the window reports it.
+The favourite must be saved, without unsaved changes, and have a valid client ID. Otherwise the window tells what to
+fix. If something else stops the presence, the window reports it.
 
 ## The tray
 
@@ -276,9 +307,9 @@ from Script Editor.
 
 ### Close to tray
 
-With `close_to_tray` on (the default), closing the window hides it in the tray. On macOS, a click on the icon in the
-Dock also brings it back. With the setting off, or without a tray icon, closing the window quits the studio. The window
-reads the setting at each close, so a change applies at once:
+With File > Settings > Keep running in the tray when closed on (the default), closing the window hides it in the tray.
+On macOS, a click on the icon in the Dock also brings it back. With the setting off, or without a tray icon, closing the
+window quits the studio. A change applies at once. The command line has the same setting:
 
 ```console
 $ dps config set close_to_tray false
@@ -286,7 +317,7 @@ $ dps config set close_to_tray false
 
 ### Autostart
 
-Autostart starts the studio hidden in the tray when you log in.
+Autostart starts the studio hidden in the tray at login. Choose File > Settings > Start in the tray at login, or run:
 
 ```console
 $ dps tray autostart --enable

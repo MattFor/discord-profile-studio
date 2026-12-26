@@ -49,7 +49,6 @@ from discord_profile_studio.cli.options import (
 from discord_profile_studio.core.entry import parse_number, parse_time
 from discord_profile_studio.core.exceptions import (
     FavouriteNotFoundError,
-    StorageError,
     ValidationError,
 )
 from discord_profile_studio.core.paths import favourites_file
@@ -64,7 +63,7 @@ from discord_profile_studio.models.presence import (
     StatusDisplay,
     TimestampMode,
 )
-from discord_profile_studio.storage.document import free_name, from_text, to_text
+from discord_profile_studio.storage.document import to_text
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.storage.serializers import favourite_to_dict
 
@@ -108,17 +107,6 @@ def _repository() -> FavouriteRepository:
 # The window's own rules for names, copies and imports, without a window
 def _controller() -> StudioController:
     return StudioController(AppState(), _repository())
-
-
-def _dps(path: Path) -> list[Favourite]:
-    try:
-        return from_text(path.read_text(encoding="utf-8-sig"))
-    except UnicodeDecodeError as e:
-        msg = f"cannot read {path}: {e}"
-        raise StorageError(msg) from e
-    except StorageError as e:
-        msg = f"{path.name}: {e}"
-        raise StorageError(msg) from e
 
 
 def _complete_source(incomplete: str) -> list[str]:
@@ -440,28 +428,12 @@ def import_(
     if source not in SOURCES:
         fail(f"unknown source {source!r}, expected one of: {', '.join(SOURCES)}")
 
-    names = _controller().import_customrp(paths) if source == "customrp" else _import_dps(paths)
+    controller = _controller()
+    read = controller.import_customrp if source == "customrp" else controller.import_exports
+    names = read(paths)
 
     for name in names:
         success(f"Imported {name!r}")
-
-
-def _import_dps(paths: list[Path]) -> list[str]:
-    found = [favourite for path in paths for favourite in _dps(path)]
-
-    if not found:
-        msg = f"no favourites found in {', '.join(path.name for path in paths)}"
-        raise StorageError(msg)
-
-    repository = _repository()
-    taken = {favourite.name for favourite in repository.all()}
-
-    for favourite in found:
-        favourite.name = free_name(favourite.name, taken)
-        taken.add(favourite.name)
-        repository.add(favourite)
-
-    return [favourite.name for favourite in found]
 
 
 @app.command(

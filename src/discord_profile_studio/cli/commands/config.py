@@ -1,13 +1,13 @@
 import typer
 
 from discord_profile_studio.auth.store import canonical
-from discord_profile_studio.cli import autostart as login
 from discord_profile_studio.cli.console import fail, line, print_json, success
 from discord_profile_studio.cli.options import Command
 from discord_profile_studio.core import config
 from discord_profile_studio.core.color import to_int
 from discord_profile_studio.core.exceptions import StudioError
 from discord_profile_studio.core.paths import settings_file
+from discord_profile_studio.system import login
 
 app = typer.Typer(
     no_args_is_help=True,

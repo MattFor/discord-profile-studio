@@ -5,6 +5,7 @@ from typing import cast
 
 import httpx
 
+from discord_profile_studio.core import activity
 from discord_profile_studio.core.exceptions import RpcError
 
 API = "https://discord.com/api/v10"
@@ -61,11 +62,12 @@ def forget_assets() -> None:
 
 def _list(client_id: str) -> dict[str, str] | str:
     try:
-        response = httpx.request(
-            "GET",
-            f"{API}/oauth2/applications/{client_id}/assets",
-            timeout=TIMEOUT,
-        )
+        url = f"{API}/oauth2/applications/{client_id}/assets"
+
+        with activity.record("GET", url) as call:
+            response = httpx.request("GET", url, timeout=TIMEOUT)
+            call.result = str(response.status_code)
+
         response.raise_for_status()
         data = cast("object", response.json())
     except (httpx.HTTPError, ValueError) as e:

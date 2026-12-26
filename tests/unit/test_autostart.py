@@ -6,9 +6,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from discord_profile_studio.cli import autostart as login
 from discord_profile_studio.core import paths
 from discord_profile_studio.core.exceptions import AutostartError, ConfigError
+from discord_profile_studio.system import login
 from discord_profile_studio.system.autostart import linux
 from discord_profile_studio.system.autostart.base import START_MINIMIZED
 from discord_profile_studio.system.autostart.factory import backend, supported

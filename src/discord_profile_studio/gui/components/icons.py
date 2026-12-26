@@ -12,6 +12,10 @@ PLUS: Final[str] = "plus"
 FOLD: Final[str] = "fold"
 UNFOLD: Final[str] = "unfold"
 SEARCH: Final[str] = "search"
+TICK: Final[str] = "tick"
+ALERT: Final[str] = "alert"
+QUESTION: Final[str] = "question"
+INFORMATION: Final[str] = "information"
 
 type Point = tuple[float, float]
 type Path = list[Point]
@@ -72,6 +76,13 @@ ICONS: Final[dict[str, list[Path]]] = {
     PLUS: [[(12, 5), (12, 19)], [(5, 12), (19, 12)]],
     FOLD: [[(16.5, 3.5), (7.5, 12), (16.5, 20.5)]],
     UNFOLD: [[(7.5, 3.5), (16.5, 12), (7.5, 20.5)]],
+    ALERT: [[(12, 3), (12, 14.5)], [(12, 20.5)]],
+    INFORMATION: [[(12, 3.5)], [(12, 9.5), (12, 21)]],
+    QUESTION: [
+        [*_arc(12, 8, 4.8, -180, 60), (12, 14.5)],
+        [(12, 20.5)],
+    ],
+    TICK: [[(4, 13), (9.5, 18.5), (20.5, 6.5)]],
     SEARCH: [_arc(10.5, 10.5, 6.5, 0, 360), [(15.3, 15.3), (20.5, 20.5)]],
 }
 # The pointer on the button is solid

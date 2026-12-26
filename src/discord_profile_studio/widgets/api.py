@@ -9,6 +9,7 @@ import httpx
 from discord_profile_studio import __version__
 from discord_profile_studio.auth.redaction import scrub
 from discord_profile_studio.auth.token import Token
+from discord_profile_studio.core import activity
 from discord_profile_studio.core.exceptions import WidgetError
 from discord_profile_studio.models.widget import Widget, WidgetField
 from discord_profile_studio.widgets.config import (
@@ -195,13 +196,15 @@ class WidgetApi:
             raise WidgetError(UNSENDABLE)
 
         try:
-            response = httpx.request(
-                method,
-                url,
-                headers=self._headers,
-                json=payload,
-                timeout=TIMEOUT,
-            )
+            with activity.record(method, url) as call:
+                response = httpx.request(
+                    method,
+                    url,
+                    headers=self._headers,
+                    json=payload,
+                    timeout=TIMEOUT,
+                )
+                call.result = str(response.status_code)
         except httpx.HTTPError as e:
             msg = f"could not reach Discord: {scrub(str(e))}"
             raise WidgetError(msg) from e

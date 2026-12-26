@@ -79,4 +79,5 @@ what comes next.
 ## License
 
 MIT, see [LICENSE](LICENSE). By [MattFor](https://github.com/MattFor) and [KamilKlimas](https://github.com/KamilKlimas).
+The bundled fonts Barlow and Chakra Petch are under the [SIL Open Font License](https://openfontlicense.org).
 Discord and its logo are trademarks of Discord Inc. This project is not affiliated with Discord.
