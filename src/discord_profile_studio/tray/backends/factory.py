@@ -25,12 +25,24 @@ def _linux() -> TrayBackend:
     return LinuxTray()
 
 
+def _macos() -> TrayBackend:
+    try:
+        from discord_profile_studio.tray.backends.macos import MacTray  # noqa: PLC0415
+    except ImportError as e:
+        msg = "PyObjC could not be imported for the menu bar icon"
+        raise TrayUnavailableError(msg) from e
+
+    return MacTray()
+
+
 def select() -> TrayBackend:
     kind = current()
     if kind == Platform.WINDOWS:
         backend = _windows()
     elif kind == Platform.LINUX:
         backend = _linux()
+    elif kind == Platform.MACOS:
+        backend = _macos()
     else:
         msg = f"Tray is not supported on {kind.value}"
         raise TrayUnavailableError(msg)
