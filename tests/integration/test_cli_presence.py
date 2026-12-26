@@ -17,7 +17,7 @@ from discord_profile_studio.cli import app
 from discord_profile_studio.cli.commands import config as config_cli, presence as presence_cli
 from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import AlreadyRunningError
-from discord_profile_studio.models import Favourite
+from discord_profile_studio.models import Favourite, Presence
 from discord_profile_studio.rpc import background, control
 from discord_profile_studio.rpc.background import BackgroundPresence, spawn
 from discord_profile_studio.rpc.control import Message
@@ -39,7 +39,7 @@ def repository(store: Path, monkeypatch: pytest.MonkeyPatch) -> FavouriteReposit
 
 @pytest.fixture
 def saved(repository: FavouriteRepository, favourite: Favourite) -> Favourite:
-    favourite.presence.client_id = "123"
+    favourite.presence.client_id = "123456789012345678"
     repository.add(favourite)
     return favourite
 
@@ -139,13 +139,26 @@ def test_run_waits_for_discord():
 
 
 @pytest.mark.usefixtures("channel", "no_discord")
-def test_run_fails_on_a_favourite_without_a_client_id(repository: FavouriteRepository):
-    repository.add(Favourite(name="Blank"))
+@pytest.mark.parametrize(
+    ("client_id", "problem"),
+    [("", "enter the client ID"), ("123", "expected 17 to 20 digits")],
+)
+@pytest.mark.parametrize("command", ["run", "apply"])
+def test_showing_needs_a_whole_client_id(
+    repository: FavouriteRepository,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    client_id: str,
+    problem: str,
+):
+    monkeypatch.setattr(background, "spawn", pytest.fail)
+    repository.add(Favourite(name="Bare", presence=Presence(client_id=client_id)))
 
-    result = dps("presence", "run", "Blank")
+    result = dps("presence", command, "Bare")
 
     assert result.exit_code == 1
-    assert "has no client ID" in result.output
+    assert problem in result.output
+    assert "--client-id" in result.output
     assert control.ask({"cmd": "status"}) is None
 
 
@@ -395,6 +408,27 @@ def test_apply_without_a_runner_starts_one(
     assert result.exit_code == exit_code, result.output
     assert message in result.output
     assert spawned == ["Coding"]
+
+
+@pytest.mark.usefixtures("channel", "saved")
+def test_apply_warns_when_the_new_runner_waits_for_discord(monkeypatch: pytest.MonkeyPatch):
+    runners: list[control.Server] = []
+
+    def spawn(name: str) -> FakeProcess:
+        runners.append(control.listen(lambda _: {"name": name, "connected": False}))
+        return FakeProcess(None)
+
+    monkeypatch.setattr(background, "spawn", spawn)
+
+    try:
+        result = dps("presence", "apply", "Coding")
+    finally:
+        for server in runners:
+            server.close()
+
+    assert result.exit_code == 0, result.output
+    assert "in the background" in result.stdout
+    assert "Discord is not running" in result.stderr
 
 
 @pytest.mark.usefixtures("channel")
