@@ -61,12 +61,25 @@ def _command(title: str, message: str) -> list[str] | None:
     return None
 
 
+# Under the studio's name, where osascript shows its own
+def _own_notification(title: str, message: str) -> bool:
+    try:
+        from discord_profile_studio.system import user_notifications  # noqa: PLC0415
+    except ImportError:
+        return False
+
+    return user_notifications.notify(title, message)
+
+
 def supported() -> bool:
     return _command("", "") is not None
 
 
 # Never raises: a missing notification is no reason to stop what the caller was doing
 def notify(title: str, message: str) -> bool:
+    if sys.platform == "darwin" and _own_notification(title, message):
+        return True
+
     command = _command(title, message)
 
     if command is None:

@@ -312,7 +312,10 @@ Add the studio, with its icon, to the application menu of this user. The command
 | Windows | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Discord Profile Studio.lnk` |
 | macOS   | `Discord Profile Studio.app` in the Applications folder of the home folder   |
 
-Run it again after you move or replace the Python environment that holds `dps`.
+Run it again after you move, replace or update the Python environment that holds `dps`.
+
+On macOS, the application and `dps` are two programs for the keychain. When one of them needs a token that the other
+stored, macOS asks for your login password. Choose Always Allow to be asked only once for each token.
 
 ### dps menu remove
 

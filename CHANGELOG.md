@@ -24,7 +24,8 @@
   brings a hidden window back.
 - Autostart at login on Windows, Linux and macOS with `dps tray autostart --enable` or `dps config set autostart true`.
 - `dps menu install` adds the studio, with its icon, to the application menu of Windows, Linux and macOS.
-  `dps menu remove` removes it.
+  `dps menu remove` removes it. On macOS the notifications of that application have the name of the studio, and a click
+  on one opens the window.
 - `dps tray run` and `dps tray status`, and `--json` on `dps presence status`.
 - On Windows, a Discord client that stops answering does not block `dps`.
 - Show and stop a favourite's presence from the window, with its state in the status bar.

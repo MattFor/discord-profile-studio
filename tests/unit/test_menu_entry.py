@@ -14,9 +14,9 @@ from discord_profile_studio.cli import app
 from discord_profile_studio.cli.commands import menu
 from discord_profile_studio.system import launcher
 from discord_profile_studio.system.autostart.macos import MacAutostart
-from discord_profile_studio.system.menu_entry import MenuEntry
+from discord_profile_studio.system.menu_entry import MenuEntry, macos
 from discord_profile_studio.system.menu_entry.linux import LinuxMenu
-from discord_profile_studio.system.menu_entry.macos import MacMenu
+from discord_profile_studio.system.menu_entry.macos import PYTHON, MacMenu
 
 SCRIPT = Path("/opt/my apps/żółw/discord-profile-studio-gui")
 
@@ -91,7 +91,7 @@ def test_macos_bundle_starts_the_python_of_this_environment(
     assert bundle.launcher.name == info["CFBundleExecutable"]
     assert Image.open(bundle.bundle / "Contents/Resources/icon.icns").size == (1024, 1024)
 
-    python = bundle.launcher.with_name("python")
+    python = bundle.launcher.with_name(PYTHON)
     assert python.resolve().is_file()
     python.unlink()
     python.write_text('#!/bin/sh\necho "$PYTHONEXECUTABLE" "$@"\n')
@@ -99,6 +99,60 @@ def test_macos_bundle_starts_the_python_of_this_environment(
 
     shown = subprocess.check_output([bundle.launcher, "--minimized"], text=True)  # noqa: S603
     assert shown == "/opt/it's mine/bin/python -P -m discord_profile_studio gui --minimized\n"
+
+
+@pytest.mark.posix
+def test_macos_bundle_survives_an_update_that_breaks_its_python(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    mine = tmp_path / "python"
+    mine.write_text('#!/bin/sh\necho "$@"\n')
+    mine.chmod(0o755)
+    monkeypatch.setattr(sys, "executable", str(mine))
+    bundle = MacMenu(tmp_path)
+    bundle.install()
+    python = bundle.launcher.with_name(PYTHON)
+    python.unlink()
+    python.write_text("#!/bin/sh\nexit 1\n")
+    python.chmod(0o755)
+
+    shown = subprocess.check_output([bundle.launcher], text=True)  # noqa: S603
+
+    assert shown == "-P -m discord_profile_studio gui\n"
+
+
+@pytest.mark.macos
+def test_macos_bundle_is_signed_with_the_id_of_the_studio(tmp_path: Path):
+    bundle = MacMenu(tmp_path)
+    bundle.install()
+    python = bundle.launcher.with_name(PYTHON)
+
+    if python.is_symlink():
+        pytest.skip("a copy of this Python does not run")
+
+    for signed in (python, bundle.bundle):
+        subprocess.run(["codesign", "--verify", "--strict", signed], check=True)  # noqa: S603, S607
+        shown = subprocess.run(  # noqa: S603
+            ["codesign", "--display", "--verbose", signed],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert f"Identifier={launcher.APP_ID}\n" in shown.stderr
+
+
+@pytest.mark.posix
+def test_macos_bundle_links_to_a_python_that_cannot_be_copied(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    def refuse(*_: object, **__: object) -> None:
+        raise subprocess.CalledProcessError(1, "python")
+
+    monkeypatch.setattr(macos.subprocess, "run", refuse)
+    bundle = MacMenu(tmp_path)
+    bundle.install()
+
+    assert bundle.launcher.with_name(PYTHON).is_symlink()
 
 
 @pytest.mark.posix
