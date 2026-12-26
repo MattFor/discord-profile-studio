@@ -47,6 +47,7 @@ from discord_profile_studio.rpc.control import Message
 from discord_profile_studio.storage.document import from_text
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.system import monitors
+from tests.conftest import opened
 
 pytestmark = pytest.mark.gui
 
@@ -132,6 +133,7 @@ def make(
             return True
 
         try:
+            opened.append(True)
             instance = Application(
                 state,
                 controller,

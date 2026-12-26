@@ -1,4 +1,5 @@
 import contextlib
+import gc
 import ipaddress
 import json
 import shutil
@@ -163,8 +164,20 @@ def root() -> Iterator[tk.Tk]:
     except TclError:
         pytest.skip("no display server available")
     instance.withdraw()
+    opened.append(True)
     yield instance
     instance.destroy()
+
+
+opened: list[bool] = []
+
+
+# Tk aborts the whole run when a thread of a later test happens to collect an old interpreter.
+# Only here has pytest let go of the window
+def pytest_runtest_logfinish() -> None:
+    if opened:
+        opened.clear()
+        gc.collect()
 
 
 @pytest.fixture
