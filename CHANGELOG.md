@@ -19,7 +19,7 @@
 - Presence card in the preview, with the large and small images.
 - Custom start times: a start in the future counts down.
 - Tray icon with Show, Start/stop presence and Quit. Closing the window hides it in the tray; set `close_to_tray` to
-  `false` to quit instead. Presence results show as notifications while the window is hidden.
+  `false` to quit instead. Presence results show as notifications while the window is hidden, on Windows too.
 - Autostart at login on Windows and Linux with `dps tray autostart --enable` or `dps config set autostart true`.
 - `dps tray run` and `dps tray status`, and `--json` on `dps presence status`.
 - On Windows, a Discord client that stops answering does not block `dps`.

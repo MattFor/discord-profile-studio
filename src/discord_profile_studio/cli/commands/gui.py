@@ -150,6 +150,10 @@ def _run(
     if tray:
         bridge.tray = _start_tray(bridge, favourite)
 
+        # Windows shows one only through a tray icon
+        if bridge.tray is not None and not notifications.supported():
+            root.notify = bridge.tray.notify
+
     bridge.install(minimized=minimized or _settings().start_minimized)
     root.mainloop()
 

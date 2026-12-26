@@ -29,7 +29,7 @@ def _command(title: str, message: str) -> list[str] | None:
         return [osascript, *script, title, message]
 
     # Windows has no toast without a WinRT binding or a PowerShell detour that shows up as
-    # PowerShell's own notification, so it gets none
+    # PowerShell's own notification; the tray icon shows them there
     if sys.platform == "win32":
         return None
 
