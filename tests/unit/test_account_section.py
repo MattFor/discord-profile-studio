@@ -7,7 +7,7 @@ import webbrowser
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import final
 from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlparse
@@ -30,19 +30,27 @@ from discord_profile_studio.core import config
 from discord_profile_studio.core.config import Settings
 from discord_profile_studio.core.exceptions import AuthError, ConfigError
 from discord_profile_studio.gui import tokens as tokens_module
+from discord_profile_studio.gui.editor import find_form as find_module
 from discord_profile_studio.gui.editor.account_dialogs import (
     BUSY_EVENT,
     SignInForm,
     SignOutForm,
 )
+from discord_profile_studio.gui.editor.find_form import FindForm
 from discord_profile_studio.gui.editor.panel import EditorPanel
 from discord_profile_studio.gui.editor.sections import account as account_module
-from discord_profile_studio.gui.editor.sections.account import LOCKED, SIGN_IN, AccountSection
+from discord_profile_studio.gui.editor.sections.account import (
+    FIND,
+    LOCKED,
+    SIGN_IN,
+    AccountSection,
+)
 from discord_profile_studio.gui.editor.sections.widgets import WidgetsSection
 from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
-from discord_profile_studio.widgets.api import token_account
-from tests.conftest import WIDGET_APP
+from discord_profile_studio.widgets.api import API, token_account
+from tests.conftest import WIDGET_APP, FakeDiscord
+from tests.unit.test_find import APP, bot_token
 
 pytestmark = pytest.mark.gui
 
@@ -183,7 +191,7 @@ def opened(root: tk.Tk, section: AccountSection) -> TokenStore | Exception:
 
 
 def rows(section: AccountSection) -> list[str]:
-    return [item.key for item in section.rail.items if item.key != SIGN_IN]
+    return [item.key for item in section.rail.items if item.key not in {SIGN_IN, FIND}]
 
 
 def facts(section: AccountSection, account: str) -> dict[str, str]:
@@ -253,6 +261,7 @@ def test_the_rail_groups_accounts_and_widget_bots_around_sign_in(
         ("Accounts", "main"),
         ("Accounts", "old"),
         ("Accounts", "Sign in"),
+        ("Accounts", "Find"),
         ("Widget bots", "Stats"),
     ]
     assert section.rail.selected == "main"
@@ -1316,3 +1325,180 @@ def test_a_setting_saved_while_the_backend_opens_is_kept(
 
     assert config.load().token_backend == "encrypted-file"
     assert config.load().theme == "light"
+
+
+def open_find(section: AccountSection, copied: str = "") -> FindForm:
+    section.clipboard_clear()
+    section.clipboard_append(copied)
+    section.open_page(FIND)
+    wait(section, lambda: section.form is not None)
+    return form_of(section, FindForm)
+
+
+def labels(widget: tk.Misc) -> str:
+    texts = [str(child.cget("text")) for child in widget.winfo_children() if "text" in child.keys()]  # noqa: SIM118
+    return "\n".join([*texts, *(labels(child) for child in widget.winfo_children())])
+
+
+@pytest.fixture
+def no_tokens_around(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(find_module.os, "environ", {})
+
+
+@pytest.mark.usefixtures("no_tokens_around")
+def test_a_copied_bot_token_is_stored_once_discord_knows_it(
+    root: tk.Tk, section: AccountSection, vault: MemoryKeyring, discord: FakeDiscord
+):
+    secret = bot_token(APP)
+    form = open_find(section, secret)
+
+    assert form.status.get() == "Found 1"
+    assert f"Bot token of application {APP}" in labels(form.results)
+    assert "From the clipboard" in labels(form.results)
+    assert secret not in labels(form)
+    assert not vault.entries
+
+    form.store_button.invoke()
+    wait(root, lambda: not form.winfo_exists() or not form.busy)
+    settle(root, section)
+
+    assert discord.calls[0][2]["Authorization"] == f"Bot {secret}"
+    assert KeyringStore().get(token_account(WIDGET_APP)).access_token == secret
+    assert section.status.get() == f"Stored the bot token of Stats ({WIDGET_APP})"
+    assert section.rail.selected == token_account(WIDGET_APP)
+    assert section.tokens.found == WIDGET_APP
+
+
+@pytest.mark.usefixtures("no_tokens_around", "vault")
+def test_a_token_copied_later_is_seen_when_the_window_gets_the_focus_back(
+    section: AccountSection,
+):
+    form = open_find(section)
+    assert form.status.get() == "Nothing found yet"
+    assert form.store_button.instate(["disabled"])
+
+    section.clipboard_clear()
+    section.clipboard_append(bot_token(APP))
+    section.winfo_toplevel().event_generate("<FocusIn>")
+    section.winfo_toplevel().event_generate("<FocusIn>")
+    section.update()
+
+    assert len(form.results.winfo_children()) == 1
+    assert form.store_button.instate(["!disabled"])
+
+
+@pytest.mark.usefixtures("no_tokens_around")
+def test_a_token_that_discord_refuses_is_not_stored(
+    root: tk.Tk, section: AccountSection, vault: MemoryKeyring, discord: FakeDiscord
+):
+    discord.routes["GET", f"{API}/oauth2/applications/@me"] = httpx.Response(401, json={})
+    form = open_find(section, bot_token(APP))
+
+    form.store_button.invoke()
+    wait(root, lambda: not form.busy)
+    form.look()
+
+    assert form.winfo_exists()
+    assert form.status.get().startswith("the clipboard: ")
+    assert "401" in form.status.get()
+    assert not vault.entries
+    form.cancel()
+
+
+@pytest.mark.usefixtures("no_tokens_around", "vault")
+def test_a_folder_gives_a_bot_token_and_a_client_secret_to_sign_in_with(
+    root: tk.Tk, section: AccountSection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    secret = "s3cr3t-_" * 4
+    settings = tmp_path / ".env"
+    settings.write_text(f"TOKEN={bot_token(APP)}\nCLIENT_SECRET={secret}\n", "utf-8")
+    monkeypatch.setattr(filedialog, "askdirectory", lambda **_: str(tmp_path))
+    form = open_find(section)
+
+    form.choose_folder()
+    wait(root, lambda: not form.busy)
+
+    assert form.status.get() == "Found 2"
+    assert labels(form.results).count(f"From {settings}") == 2
+    assert secret not in labels(form)
+
+    form.sign_in(next(found for found in form.found.values() if not found.bot))
+    wait(root, lambda: not section.busy)
+    sign_in = form_of(section, SignInForm)
+    assert not form.winfo_exists()
+    assert (sign_in.client_id.get(), sign_in.client_secret.get()) == (APP, secret)
+    sign_in.cancel()
+
+
+@pytest.mark.usefixtures("no_tokens_around", "vault")
+def test_a_folder_without_credentials_says_so(
+    root: tk.Tk, section: AccountSection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(filedialog, "askdirectory", lambda **_: str(tmp_path))
+    form = open_find(section)
+
+    form.choose_folder()
+    wait(root, lambda: not form.busy)
+
+    assert form.status.get() == f"No bot token or client secret in {tmp_path}"
+
+
+# The portal copies both without a name, and any 32 letters could be anything
+@pytest.mark.usefixtures("no_tokens_around", "vault")
+def test_a_bare_client_secret_counts_after_the_id_of_its_application(section: AccountSection):
+    secret = "s3cr3t-_" * 4
+    form = open_find(section, secret)
+    assert not form.found
+
+    for copied in (APP, secret):
+        section.clipboard_clear()
+        section.clipboard_append(copied)
+        form.look()
+
+    assert [(one.application_id, one.bot) for one in form.found.values()] == [(APP, False)]
+    # Nothing in it can be stored, a client secret is only for signing in
+    assert form.store_button.instate(["disabled"])
+
+
+@pytest.mark.usefixtures("vault")
+def test_the_environment_is_looked_at_and_a_token_left_out_is_not_stored(
+    section: AccountSection, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(find_module.os, "environ", {"BOT": bot_token(APP)})
+    form = open_find(section)
+    assert "From the environment" in labels(form.results)
+
+    form.chosen[bot_token(APP)].set(value=False)
+    form.look()
+
+    assert form.store_button.instate(["disabled"])
+
+
+# Without a keyring: a passphrase is only asked for once there is something to store
+@pytest.mark.usefixtures("no_tokens_around", "discord")
+def test_finding_opens_no_store_and_a_cancelled_passphrase_stores_nothing(
+    root: tk.Tk, section: AccountSection, monkeypatch: pytest.MonkeyPatch
+):
+    asked = MagicMock(return_value=None)
+    monkeypatch.setattr(simpledialog, "askstring", asked)
+    form = open_find(section, bot_token(APP))
+    assert not asked.called
+
+    form.store_button.invoke()
+    wait(root, lambda: not form.busy)
+
+    assert asked.called
+    assert form.status.get() == "Nothing was stored, the token store did not open"
+    assert form.store_button.instate(["!disabled"])
+    form.cancel()
+
+
+@pytest.mark.usefixtures("no_tokens_around", "vault")
+def test_the_page_forgets_what_it_found_when_it_closes(section: AccountSection):
+    form = open_find(section, bot_token(APP))
+
+    form.cancel()
+
+    assert not form.found
+    assert not form.chosen
+    assert section.form is None

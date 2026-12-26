@@ -20,8 +20,10 @@ from discord_profile_studio.core.exceptions import (
 from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.paths import favourites_file
 from discord_profile_studio.gui import layout, theme
+from discord_profile_studio.gui.components import icons
 from discord_profile_studio.gui.components.accent_dialog import AccentDialog
 from discord_profile_studio.gui.components.background import run_in_background
+from discord_profile_studio.gui.components.icon_button import IconButton
 from discord_profile_studio.gui.components.prompt import ask_text
 from discord_profile_studio.gui.components.status_bar import StatusBar, sentence
 from discord_profile_studio.gui.components.tooltip import Tooltip
@@ -57,6 +59,8 @@ PENDING_MS = 200
 SASH_TAG = "DpsSash"
 UNSAFE = re.compile(r'[\x00-\x1f<>:"/\\|?*]+')
 
+STRIP_PADDING = (4, 12, 4, 8)
+
 type Notify = Callable[[str, str], bool]
 
 log = get(__name__)
@@ -72,6 +76,10 @@ def describe(error: Exception) -> str:
 
 class Application(tk.Tk):
     paned: ttk.PanedWindow
+    # The left pane holds the favourites, or the strip while they are folded
+    side: ttk.Frame
+    strip: ttk.Frame
+    unfold_button: IconButton
     favourites: FavouritesPanel
     editor: EditorPanel
     preview: PreviewPanel
@@ -122,6 +130,7 @@ class Application(tk.Tk):
             layout.PREVIEW_MIN_WIDTH,
         )
         self.normal = WindowLayout()
+        self.folded = tk.BooleanVar(value=self.normal.folded)
         self.fit_job: str | None = None
 
     @property
@@ -179,14 +188,8 @@ class Application(tk.Tk):
         self.paned = ttk.PanedWindow(self, orient="horizontal")
         self.paned.pack(fill="both", expand=True, padx=layout.PADDING, pady=layout.PADDING)
 
-        self.favourites = FavouritesPanel(self.paned, self.state_store, self)
-        self.favourites.build()
-        new = ttk.Button(
-            self.favourites.header, text="New", style="Sidebar.Toolbutton", command=self.new
-        )
-        new.pack(side="right")
-        Tooltip(new, f"Start a blank favourite ({self._label('N')})")
-        self.paned.add(self.favourites, weight=0)
+        self._build_side()
+        self.paned.add(self.side, weight=0)
 
         self.editor = EditorPanel(self.paned, self.state_store, self.dialog)
         self.editor.build()
@@ -259,6 +262,46 @@ class Application(tk.Tk):
             self.stop_button, f"Stop the presence running in the background ({self._shift()}F5)"
         )
 
+    def _build_side(self) -> None:
+        self.side = ttk.Frame(self.paned, style="Sidebar.TFrame")
+        self.strip = ttk.Frame(self.side, style="Sidebar.TFrame", padding=STRIP_PADDING)
+        self.unfold_button = IconButton(
+            self.strip, icons.UNFOLD, "Show the favourites", lambda: self.fold(folded=False)
+        )
+        self.unfold_button.pack(fill="x")
+        self.strip.bind("<Button-1>", lambda _: self.fold(folded=False))
+
+        self.favourites = FavouritesPanel(self.side, self.state_store, self)
+        self.favourites.build()
+        fold = IconButton(
+            self.favourites.header,
+            icons.FOLD,
+            "Fold the favourites",
+            lambda: self.fold(folded=True),
+        )
+        fold.pack(side="right")
+        new = ttk.Button(
+            self.favourites.header, text="New", style="Sidebar.Toolbutton", command=self.new
+        )
+        new.pack(side="right")
+        Tooltip(new, f"Start a blank favourite ({self._label('N')})")
+
+    def fold(self, *, folded: bool) -> None:
+        self.folded.set(folded)
+        shown, hidden = self.favourites, self.strip
+        focus: ttk.Widget = self.favourites.search
+
+        if folded:
+            shown, hidden, focus = hidden, shown, self.unfold_button
+
+        # Keys must not go on to a widget that is out of sight
+        if str(self.focus_lastfor()).startswith(f"{hidden}."):
+            focus.focus_set()
+
+        hidden.pack_forget()
+        shown.pack(fill="both", expand=True)
+        self.fit_panes()
+
     def _build_preview(self) -> ttk.Frame:
         pane = ttk.Frame(self.paned)
         pane.rowconfigure(0, weight=1)
@@ -308,6 +351,14 @@ class Application(tk.Tk):
         self.menubar.add_cascade(label="File", menu=file, underline=0)
 
         view = tk.Menu(self.menubar, tearoff=False)
+        view.add_checkbutton(
+            label="Favourites",
+            variable=self.folded,
+            onvalue=False,
+            offvalue=True,
+            command=lambda: self.fold(folded=self.folded.get()),
+            underline=0,
+        )
         themes = tk.Menu(view, tearoff=False)
 
         for name in theme.THEMES:
@@ -827,6 +878,7 @@ class Application(tk.Tk):
         if self.state() != "withdrawn":
             self.normal.maximised = self._maximised()
 
+        self.normal.folded = self.folded.get()
         self.normal.favourites, self.normal.preview = self.wanted
         layout.save(self.layout_file, self.normal)
 
@@ -991,6 +1043,7 @@ class Application(tk.Tk):
         screen = (self.winfo_screenwidth(), self.winfo_screenheight())
         self.wanted = (saved.favourites, saved.preview or preview_min)
         self.normal = saved
+        self.fold(folded=saved.folded)
         self.geometry(saved.geometry(screen, minimum, self._monitors()))
 
         if saved.maximised:
@@ -1020,13 +1073,30 @@ class Application(tk.Tk):
             return
 
         sash = self.sash_width()
-        favourites, preview = layout.fit(total, *self.wanted, self.minimums, sash)
+        wanted, minimums = self.wanted, self.minimums
+
+        if self.folded.get():
+            wanted = (layout.FOLDED_WIDTH, wanted[1])
+            minimums = (layout.FOLDED_WIDTH, *minimums[1:])
+
+        favourites, preview = layout.fit(total, *wanted, minimums, sash)
         self._place(favourites, total - preview - sash)
 
     def _clamp(self) -> None:
         total = self.paned.winfo_width()
-        positions = (self.paned.sashpos(0), self.paned.sashpos(1))
-        clamped = layout.clamp(total, positions, self.minimums, self.sash_width())
+        positions = first, second = (self.paned.sashpos(0), self.paned.sashpos(1))
+        minimums = self.minimums
+
+        if self.folded.get():
+            # Pulled out by its border
+            if first >= layout.FAVOURITES_MIN_WIDTH:
+                self.fold(folded=False)
+                return
+
+            first = layout.FOLDED_WIDTH
+            minimums = (first, *minimums[1:])
+
+        clamped = layout.clamp(total, (first, second), minimums, self.sash_width())
 
         if clamped != positions:
             self._place(*clamped)
@@ -1034,7 +1104,8 @@ class Application(tk.Tk):
     def _dropped(self) -> None:
         self._clamp()
         total = self.paned.winfo_width()
-        self.wanted = (self.paned.sashpos(0), total - self.paned.sashpos(1) - self.sash_width())
+        favourites = self.wanted[0] if self.folded.get() else self.paned.sashpos(0)
+        self.wanted = (favourites, total - self.paned.sashpos(1) - self.sash_width())
 
     def _place(self, first: int, second: int) -> None:
         # A sash cannot pass its neighbour, so the second goes first, then again after the first

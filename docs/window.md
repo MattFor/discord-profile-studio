@@ -36,9 +36,12 @@ If no display is available, the command stops with the error `could not open the
 
 | Pane   | Content                                                                               |
 |--------|---------------------------------------------------------------------------------------|
-| Left   | The favourites list, with a filter box and the New button.                            |
+| Left   | The favourites list, with a filter box and the New button. It starts folded.          |
 | Middle | The editor, with the tabs Presence, Widgets and Account.                              |
 | Right  | The preview, with Push widgets below on the Widgets tab. On Account, the token store. |
+
+Click the arrow at the left edge to unfold the favourites, or pull the edge to the right. The arrow beside New folds them
+again. View > Favourites does both. The window remembers the choice.
 
 Each tab has a rail of pages on its left side. Click a page to open it, or move with the Up and Down keys and press
 Enter or Space. A red ring marks a page with a problem.
@@ -206,6 +209,8 @@ once.
 - **Sign in.** Choose Sign in in the rail. Enter an account name, the client ID and secret of an OAuth2 application,
   the redirect URI and the scopes. Open the sign-in page in the browser, then paste the redirect URL or its code and
   choose Sign in.
+- **Find.** Finds the bot tokens and client secrets of your own applications, so there is nothing to type. See
+  [Find credentials](#find-credentials).
 - **Sign out.** Removes the token of the open account. For an OAuth2 token you can also revoke it at Discord, which
   needs the client ID and secret.
 - **Remove token.** Removes the bot token of the open widget. Adding or pushing that widget asks for it again.
@@ -218,6 +223,25 @@ The token store column on the right replaces the preview:
   passphrase.
 
 The store opens in the background, so a slow or locked keyring does not freeze the window.
+
+### Find credentials
+
+Choose Find in the rail. The page looks in three places:
+
+- **The clipboard.** Choose Open portal and copy the bot token of an application. Go back to the window, and the page
+  lists it. For a client secret, copy the application ID first. The page reads the clipboard when it opens, and each time
+  the window gets the focus while it is open.
+- **A folder.** Choose Choose folder... and pick the folder of a bot. The search reads `.env`, settings and source files up
+  to 1 MB. It leaves out hidden folders, packages, builds, and the folders where macOS and Windows keep the data of
+  programs.
+- **The environment variables** of the studio.
+
+The list shows the application and the place of each find, never the value. Store checks each selected bot token with
+Discord and puts it in the token store. The Widgets tab then offers that application to add. A client secret is not
+stored: Sign in... fills in the sign-in page with it.
+
+The studio does not take the login of your Discord account from the Discord app or the browser. Discord does not permit
+programs to use one, and can close an account for it.
 
 ## Show and stop a presence
 

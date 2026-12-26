@@ -9,6 +9,9 @@ SCALE: Final[int] = 4
 GRID: Final[int] = 24
 LINE: Final[float] = 1.8
 PLUS: Final[str] = "plus"
+FOLD: Final[str] = "fold"
+UNFOLD: Final[str] = "unfold"
+SEARCH: Final[str] = "search"
 
 type Point = tuple[float, float]
 type Path = list[Point]
@@ -67,6 +70,9 @@ ICONS: Final[dict[str, list[Path]]] = {
     "time": [_arc(12, 12, 9, 0, 360), [(12, 7), (12, 12), (15.5, 14)]],
     "buttons": [_box(3, 4, 21, 14, 2), [(12, 10), (14, 21), (16.2, 17), (20.5, 16), (12, 10)]],
     PLUS: [[(12, 5), (12, 19)], [(5, 12), (19, 12)]],
+    FOLD: [[(16.5, 3.5), (7.5, 12), (16.5, 20.5)]],
+    UNFOLD: [[(7.5, 3.5), (16.5, 12), (7.5, 20.5)]],
+    SEARCH: [_arc(10.5, 10.5, 6.5, 0, 360), [(15.3, 15.3), (20.5, 20.5)]],
 }
 # The pointer on the button is solid
 FILLED: Final[dict[str, int]] = {"buttons": 1}

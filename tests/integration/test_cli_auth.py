@@ -17,6 +17,9 @@ from discord_profile_studio.auth.token import Token
 from discord_profile_studio.cli import app, console as console_cli
 from discord_profile_studio.cli.commands import auth as auth_cli
 from discord_profile_studio.core import config
+from discord_profile_studio.widgets.api import API
+from tests.conftest import WIDGET_APP, FakeDiscord
+from tests.unit.test_find import APP, bot_token
 from tests.unit.test_oauth import ACCESS, CLIENT_ID, CLIENT_SECRET, CODE, Recorder, query_of
 from tests.unit.test_token_store import OTHER_PASSPHRASE, PASSPHRASE, MemoryKeyring
 
@@ -302,3 +305,52 @@ def test_store_refuses_a_keyring_that_does_not_work():
     assert result.exit_code == 1
     assert "The OS keyring is not available here" in result.stderr
     assert selected() == ["encrypted-file"]
+
+
+@pytest.fixture
+def bot_folder(tmp_path: Path) -> Path:
+    folder = tmp_path / "bot"
+    folder.mkdir()
+    text = f"TOKEN={bot_token(APP)}\nCLIENT_SECRET={'s3cr3t-_' * 4}\n"
+    (folder / ".env").write_text(text, "utf-8")
+    return folder
+
+
+@pytest.mark.usefixtures("discord")
+@pytest.mark.parametrize(("args", "answers"), [((), ("y",)), (("--yes",), ())])
+def test_find_stores_a_bot_token_and_never_shows_it(
+    bot_folder: Path, vault: MemoryKeyring, args: tuple[str, ...], answers: tuple[str, ...]
+):
+    result = dps("find", str(bot_folder), *args, answers=answers)
+
+    assert result.exit_code == 0
+    assert f"Stored the bot token for Stats ({WIDGET_APP}) in keyring" in result.output
+    assert f"has the client secret of application {APP}" in result.output
+    assert bot_token(APP) not in result.output
+    assert "s3cr3t" not in result.output
+    assert vault.entries
+    assert KeyringStore().get(f"widget:{WIDGET_APP}").access_token == bot_token(APP)
+
+
+@pytest.mark.usefixtures("discord")
+def test_find_stores_nothing_without_a_yes(bot_folder: Path, vault: MemoryKeyring):
+    result = dps("find", str(bot_folder), answers=("n",))
+
+    assert result.exit_code == 0
+    assert not vault.entries
+
+
+def test_find_leaves_out_a_token_that_discord_refuses(
+    bot_folder: Path, vault: MemoryKeyring, discord: FakeDiscord
+):
+    discord.routes["GET", f"{API}/oauth2/applications/@me"] = httpx.Response(401, json={})
+
+    result = dps("find", str(bot_folder), "--yes")
+
+    assert result.exit_code == 0
+    assert "warning" in result.output
+    assert not vault.entries
+
+
+def test_find_says_when_a_folder_has_nothing(tmp_path: Path):
+    assert "No bot token or client secret in" in dps("find", str(tmp_path)).output

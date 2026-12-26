@@ -54,8 +54,14 @@ def _field(
 
 
 # width=1: a wrapping label must not ask for width, or wrapping and layout chase each other
-def _text(parent: ttk.Frame, variable: tk.StringVar, style: str) -> ttk.Label:
-    label = ttk.Label(parent, textvariable=variable, style=style, justify="left", width=1)
+def wrapped(parent: ttk.Frame, text: tk.StringVar | str, style: str) -> ttk.Label:
+    label = ttk.Label(parent, style=style, justify="left", width=1)
+
+    if isinstance(text, str):
+        label.configure(text=text)
+    else:
+        label.configure(textvariable=text)
+
     label.bind(
         "<Configure>",
         lambda event: label.configure(wraplength=max(event.width - LABEL_EDGES, NOTE_MIN_WRAP)),
@@ -64,20 +70,18 @@ def _text(parent: ttk.Frame, variable: tk.StringVar, style: str) -> ttk.Label:
     return label
 
 
-class _Form(ttk.Frame):
+class Form(ttk.Frame):
     first: ttk.Widget
     message: ttk.Label
 
     def __init__(
         self,
         master: tk.Misc,
-        store: TokenStore,
         done: Callable[[str, str], None],
         cancelled: Callable[[], None],
         client_id: str,
     ) -> None:
         super().__init__(master, style="Panel.TFrame")
-        self.store: TokenStore = store
         # Called with the result message and the client ID once the form is gone
         self.done: Callable[[str, str], None] = done
         self.cancelled: Callable[[], None] = cancelled
@@ -86,6 +90,9 @@ class _Form(ttk.Frame):
         self.status: tk.StringVar = tk.StringVar()
         self.busy: bool = False
         self.buttons: list[ttk.Button] = []
+
+    def build(self) -> None:
+        raise NotImplementedError
 
     def cancel(self) -> None:
         # The worker would store or remove a token after the form is gone
@@ -105,7 +112,7 @@ class _Form(ttk.Frame):
         return ttk.Frame(self, style="Panel.TFrame")
 
     def _footer(self, text: str, command: Callable[[], None], style: str) -> ttk.Button:
-        self.message = _text(self, self.status, "Panel.TLabel")
+        self.message = wrapped(self, self.status, "Panel.TLabel")
         self.message.pack(fill="x", pady=(GAP, 0))
         bar = ttk.Frame(self, style="Panel.TFrame")
         bar.pack(fill="x", pady=(GAP, 0))
@@ -147,7 +154,20 @@ class _Form(ttk.Frame):
         self.done(result, client_id)
 
 
-class SignInForm(_Form):
+class _SignForm(Form):
+    def __init__(
+        self,
+        master: tk.Misc,
+        store: TokenStore,
+        done: Callable[[str, str], None],
+        cancelled: Callable[[], None],
+        client_id: str,
+    ) -> None:
+        super().__init__(master, done, cancelled, client_id)
+        self.store: TokenStore = store
+
+
+class SignInForm(_SignForm):
     open_button: ttk.Button
     sign_in_button: ttk.Button
 
@@ -192,7 +212,7 @@ class SignInForm(_Form):
         copy = ttk.Button(link, text="Copy", style="Panel.TButton", command=self.copy_link)
         copy.grid(row=1, column=1, sticky="ns", padx=(GAP, 0))
         link.pack(fill="x", pady=(STACK_GAP, 0))
-        _text(self, self.hint, "Panel.Muted.TLabel").pack(fill="x", pady=(GAP, 0))
+        wrapped(self, self.hint, "Panel.Muted.TLabel").pack(fill="x", pady=(GAP, 0))
         _field(self, "Redirect URL or code", self.answer, secret=True).pack(
             fill="x", pady=(STACK_GAP, 0)
         )
@@ -284,7 +304,7 @@ class SignInForm(_Form):
         self._work("Signing in...", work)
 
 
-class SignOutForm(_Form):
+class SignOutForm(_SignForm):
     check: ttk.Checkbutton
     credentials: ttk.Frame
     sign_out_button: ttk.Button
@@ -306,7 +326,7 @@ class SignOutForm(_Form):
         )
 
     def build(self) -> None:
-        _text(self, self.question, "Panel.TLabel").pack(fill="x")
+        wrapped(self, self.question, "Panel.TLabel").pack(fill="x")
         self.check = ttk.Checkbutton(
             self,
             text="Also revoke it at Discord",
