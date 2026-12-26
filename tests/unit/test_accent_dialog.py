@@ -27,13 +27,10 @@ def test_it_opens_on_the_colour_in_use(root: tk.Tk, seen: list[str], chosen: str
     assert seen == []
 
 
-def test_a_picked_colour_is_used_at_once(
-    root: tk.Tk, seen: list[str], monkeypatch: pytest.MonkeyPatch
-):
+def test_a_picked_colour_is_used_at_once(root: tk.Tk, seen: list[str]):
     dialog = opened(root, "", seen)
-    monkeypatch.setattr("tkinter.colorchooser.askcolor", lambda **_: ((194, 65, 12), "#c2410c"))
 
-    dialog.picker.button.invoke()
+    dialog.picker.text.set("#c2410c")
 
     assert seen == ["#C2410C"]
 

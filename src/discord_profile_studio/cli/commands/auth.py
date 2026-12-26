@@ -52,7 +52,7 @@ app = typer.Typer(
 ACCOUNT = typer.Argument(
     ...,
     metavar="ACCOUNT",
-    help="Name the token is stored under, any label you choose.",
+    help="Name the token is stored under, any label.",
     show_default=False,
 )
 CLIENT_SECRET = typer.Option(
@@ -146,7 +146,7 @@ def login(
         "--client-id",
         "-c",
         metavar="ID",
-        help="Application ID of your OAuth2 app, the number from the Developer Portal.",
+        help="Application ID of the OAuth2 app, the number from the Developer Portal.",
         show_default=False,
     ),
     client_secret: str = CLIENT_SECRET,
@@ -191,7 +191,7 @@ def login(
 
 @app.command(
     cls=Command,
-    help="Find the bot tokens of your apps in a folder and store them.\n\n"
+    help="Find the bot tokens of apps in a folder and store them.\n\n"
     "It reads .env, settings and source files, but no hidden folders. Discord confirms each token "
     "first. The tokens themselves are never shown.",
 )
@@ -199,7 +199,7 @@ def find(
     path: Path = typer.Argument(
         ...,
         metavar="PATH",
-        help="Folder of your bot, or one file.",
+        help="Folder of a bot, or one file.",
         exists=True,
         show_default=False,
     ),

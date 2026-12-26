@@ -67,7 +67,7 @@ def test_malformed_client_id_is_a_problem(client_id: str):
 
 
 def test_an_empty_presence_reports_only_the_client_id():
-    assert validate_presence(Presence()) == {"client_id": "enter the client ID of your application"}
+    assert validate_presence(Presence()) == {"client_id": "enter the client ID of an application"}
 
 
 @pytest.mark.parametrize("path", TEXT_PATHS)

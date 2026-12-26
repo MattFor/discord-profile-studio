@@ -38,7 +38,7 @@ class _Group(TyperGroup):
 app = typer.Typer(
     name=PROG,
     help="Discord Profile Studio: design Rich Presence and profile widgets, keep them as "
-    "favourites and show them on your Discord profile.",
+    "favourites and show them on Discord.",
     epilog="Run dps COMMAND --help for the options of a command.",
     cls=_Group,
     no_args_is_help=True,

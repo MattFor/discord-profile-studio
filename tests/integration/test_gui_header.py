@@ -2,7 +2,7 @@ import threading
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import filedialog, messagebox, ttk
 from typing import Any
 
 import pytest
@@ -13,6 +13,7 @@ from discord_profile_studio.core.config import Settings
 from discord_profile_studio.core.exceptions import AutostartError
 from discord_profile_studio.gui import app as app_module, theme
 from discord_profile_studio.gui.app import LISTED, NO_FAVOURITES, Application
+from discord_profile_studio.gui.components.header import Header
 from discord_profile_studio.gui.components.status_bar import QUIET
 from discord_profile_studio.gui.guide import Guide
 from discord_profile_studio.gui.markdown import slug
@@ -309,8 +310,27 @@ def test_the_menu_buttons_follow_the_theme(application: Application):
     for name in ("light", "dark"):
         application.set_theme(name)
         application.update()
-        found: Any = application.header.switcher.cget("background")
-        assert str(found) == theme.palette(name)["header"]
+
+        for button in application.header.buttons:
+            found: Any = button.cget("background")
+            assert str(found) == theme.palette(name)["header"]
+
+
+# Tk's plain menu button takes no colours there
+def test_with_a_menu_bar_the_switcher_is_drawn_by_the_theme(application: Application):
+    header = Header(application, tk.Menu(application))
+    header.build(lambda menu: menu.add_command(label="One"))
+    header.finish()
+    header.show("One", dirty=False)
+
+    assert header.buttons == []
+    assert header.switcher.cget("text") == "One"
+    names: tk.Menu = application.nametowidget(str(header.switcher.cget("menu")))
+    opening(names)
+    assert labels(names) == ["One"]
+    style = str(header.switcher.cget("style"))
+    colour: Any = ttk.Style(application).lookup(style, "background")
+    assert colour == theme.palette(theme.current(application))["header"]
 
 
 def test_f10_opens_the_first_menu(application: Application):

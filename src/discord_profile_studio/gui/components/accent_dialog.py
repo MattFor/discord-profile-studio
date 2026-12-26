@@ -2,7 +2,7 @@ import tkinter as tk
 from collections.abc import Callable
 from tkinter import ttk
 
-from discord_profile_studio.gui.components.color_picker import ColorPicker
+from discord_profile_studio.gui.components.color_picker import WIDTH, ColorPicker
 from discord_profile_studio.gui.components.prompt import attach, centre
 
 NOTE = "The main button, the open item and the focused field use this colour."
@@ -29,11 +29,11 @@ class AccentDialog(tk.Toplevel):
 
         body = ttk.Frame(self, padding=16)
         body.pack(fill="both", expand=True)
-        ttk.Label(body, text=NOTE).pack(anchor="w")
+        ttk.Label(body, text=NOTE, wraplength=WIDTH).pack(anchor="w")
 
         self.picker = ColorPicker(body, (self.chosen or self.default).upper())
         self.picker.build()
-        self.picker.pack(fill="x", pady=(12, 16))
+        self.picker.pack(pady=(12, 16))
         self.picker.value.trace_add("write", lambda *_: self.on_change(self.picker.value.get()))
 
         buttons = ttk.Frame(body)
@@ -56,5 +56,5 @@ class AccentDialog(tk.Toplevel):
         self.deiconify()
         self.wait_visibility()
         self.grab_set()
-        self.picker.button.focus_set()
+        self.picker.field.focus_set()
         self.wait_window()

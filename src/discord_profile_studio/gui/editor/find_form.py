@@ -2,8 +2,7 @@ import os
 import tkinter as tk
 import webbrowser
 from collections.abc import Callable
-from pathlib import Path
-from tkinter import filedialog, ttk
+from tkinter import ttk
 
 from discord_profile_studio.auth.find import (
     COPIED_ID,
@@ -15,6 +14,7 @@ from discord_profile_studio.auth.find import (
 from discord_profile_studio.auth.store import TokenStore
 from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.core.exceptions import StudioError
+from discord_profile_studio.gui import files
 from discord_profile_studio.gui.components.background import run_in_background
 from discord_profile_studio.gui.editor.account_dialogs import GAP, Form, describe, wrapped
 from discord_profile_studio.gui.editor.fields import STACK_GAP
@@ -22,9 +22,9 @@ from discord_profile_studio.gui.tokens import TokenAccess
 from discord_profile_studio.widgets.api import PORTAL_URL, Application, WidgetApi, token_account
 
 INTRO = (
-    "Takes the bot tokens and client secrets of your own applications. Copy one in the Developer "
-    "Portal and come back to this window, or choose the folder of your bot. Nothing is stored "
-    "before you choose Store."
+    "Takes the bot tokens and client secrets of own applications. Copy one in the Developer "
+    "Portal and come back to this window, or choose the folder of a bot. Nothing is stored "
+    "before Store is chosen."
 )
 NOTHING = "Nothing found yet"
 CLIPBOARD = "the clipboard"
@@ -110,9 +110,7 @@ class FindForm(Form):
 
     def choose_folder(self) -> None:
         with self.tokens.guard():
-            chosen = filedialog.askdirectory(
-                parent=self, title="Folder of your bot", mustexist=True
-            )
+            chosen = files.folder(self, "Folder of the bot")
 
         if not chosen:
             return
@@ -130,7 +128,7 @@ class FindForm(Form):
 
         self._say(f"Looking in {chosen}...")
         self._set_busy(busy=True)
-        run_in_background(self, lambda: search(Path(chosen)), finished)
+        run_in_background(self, lambda: search(chosen), finished)
 
     def _add(self, found: list[Found]) -> None:
         new = [one for one in found if one.value not in self.found]

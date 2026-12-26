@@ -1,108 +1,141 @@
-from __future__ import annotations
-
 import tkinter as tk
-from tkinter import TclError
-from typing import TYPE_CHECKING
 
 import pytest
 
-from discord_profile_studio.gui.components.color_picker import ColorPicker
+from discord_profile_studio.gui.components.color_picker import (
+    FIELD_HEIGHT,
+    HUE_HEIGHT,
+    WIDTH,
+    ColorPicker,
+)
 
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-    from pytest_mock import MockerFixture
-
-MODULE = "discord_profile_studio.gui.components.color_picker"
-
-
-@pytest.fixture
-def root() -> Iterator[tk.Tk]:
-    try:
-        instance = tk.Tk()
-    except TclError:
-        pytest.skip("no display server available")
-    instance.withdraw()
-    yield instance
-    instance.destroy()
+pytestmark = pytest.mark.gui
 
 
 @pytest.fixture
 def picker(root: tk.Tk) -> ColorPicker:
-    widget = ColorPicker(root)
+    widget = ColorPicker(root, "#5865f2")
     widget.build()
+    widget.pack()
+    # A hidden window takes no clicks
+    root.deiconify()
+    root.update()
     return widget
 
 
-@pytest.mark.gui
-def test_build_creates_children(picker: ColorPicker):
-    assert picker.winfo_children()
+@pytest.fixture
+def seen(picker: ColorPicker) -> list[str]:
+    values: list[str] = []
+    picker.value.trace_add("write", lambda *_: values.append(picker.value.get()))
+    return values
 
 
-@pytest.mark.gui
-def test_swatch_shows_initial_value(picker: ColorPicker):
-    assert picker.swatch.cget("bg") == picker.value.get()
+# The ring for the focus is two pixels wide
+def press(canvas: tk.Canvas, x: int, y: int, *more: tuple[int, int]) -> None:
+    canvas.event_generate("<Button-1>", x=x + 2, y=y + 2)
+
+    for at_x, at_y in more:
+        canvas.event_generate("<B1-Motion>", x=at_x + 2, y=at_y + 2)
+
+    canvas.event_generate("<ButtonRelease-1>", x=x + 2, y=y + 2)
 
 
-@pytest.mark.gui
-def test_label_follows_value(picker: ColorPicker):
+def key(canvas: tk.Canvas, name: str) -> None:
+    canvas.focus_force()
+    canvas.update()
+    canvas.event_generate(f"<KeyPress-{name}>")
+    canvas.event_generate(f"<KeyRelease-{name}>")
+
+
+def test_it_shows_the_first_colour_and_changes_nothing(picker: ColorPicker, seen: list[str]):
+    assert picker.swatch.cget("bg") == picker.text.get() == "#5865F2"
+    assert seen == []
+
+
+@pytest.mark.parametrize(
+    ("x", "y", "colour"),
+    [
+        (0, 0, "#FFFFFF"),
+        (WIDTH - 1, FIELD_HEIGHT - 1, "#000000"),
+        (WIDTH + 90, -40, "#0000FF"),
+    ],
+)
+def test_the_field_sets_saturation_and_brightness(
+    picker: ColorPicker, seen: list[str], x: int, y: int, colour: str
+):
+    picker.value.set("#000080")
+    seen.clear()
+    press(picker.field, WIDTH // 2, FIELD_HEIGHT // 2, (x, y))
+
+    # Once, when the button goes up
+    assert seen == [colour]
+    assert picker.text.get() == picker.swatch.cget("bg") == colour
+
+
+def test_the_image_has_the_colour_that_a_click_gives(picker: ColorPicker, seen: list[str]):
+    for x, y in ((40, 20), (150, 75), (280, 130)):
+        press(picker.field, x, y)
+        drawn = picker.tk.call(str(picker.shades), "get", x, y)
+        wanted = bytes.fromhex(seen[-1][1:])
+        assert all(abs(a - b) <= 4 for a, b in zip(drawn, wanted, strict=True))
+
+
+def test_the_strip_sets_the_hue_only(picker: ColorPicker, seen: list[str]):
+    picker.value.set("#FF0000")
+    press(picker.strip, round((WIDTH - 1) / 3), HUE_HEIGHT // 2)
+
+    red, green, blue = bytes.fromhex(seen[-1][1:])
+    assert green == 255
+    assert red < 8
+    assert blue < 8
+
+
+def test_white_keeps_the_hue(picker: ColorPicker):
+    picker.value.set("#0000FF")
+    hue = picker.parts[0]
+
+    picker.value.set("#FFFFFF")
+
+    assert picker.parts == (hue, 0, 1)
+
+
+def test_the_arrow_keys_move_the_colour(picker: ColorPicker, seen: list[str]):
+    picker.value.set("#FF0000")
+    seen.clear()
+
+    key(picker.field, "Left")
+    key(picker.field, "Right")
+    key(picker.field, "Right")
+    key(picker.strip, "Right")
+
+    # The third one is at the edge already
+    assert seen == ["#FF0505", "#FF0000", "#FF1F00"]
+
+
+def test_a_typed_colour_is_used_as_soon_as_it_is_whole(picker: ColorPicker, seen: list[str]):
+    picker.text.set("#ea58")
+    assert picker.entry.instate(["invalid"])
+    assert seen == []
+
+    picker.text.set("ea580c")
+
+    assert picker.entry.instate(["!invalid"])
+    assert seen == ["#EA580C"]
+    assert picker.swatch.cget("bg") == "#EA580C"
+    # Not rewritten under the cursor
+    assert picker.text.get() == "ea580c"
+
+
+def test_a_colour_from_outside_shows_everywhere(picker: ColorPicker):
+    picker.text.set("nothing")
+
     picker.value.set("#123456")
-    assert picker.label.cget("text") == "#123456"
+
+    assert picker.text.get() == picker.swatch.cget("bg") == "#123456"
+    assert picker.entry.instate(["!invalid"])
 
 
-@pytest.mark.gui
-def test_choose_sets_value(picker: ColorPicker, mocker: MockerFixture):
-    mocker.patch(f"{MODULE}.colorchooser.askcolor", return_value=((255, 0, 0), "#FF0000"))
-    picker.choose()
-    assert picker.value.get() == "#FF0000"
+def test_an_unusable_colour_from_outside_leaves_the_picker(picker: ColorPicker):
+    picker.value.set("nothing")
 
-
-@pytest.mark.gui
-def test_choose_normalises_case(picker: ColorPicker, mocker: MockerFixture):
-    mocker.patch(f"{MODULE}.colorchooser.askcolor", return_value=((88, 101, 242), "#5865f2"))
-    picker.choose()
-    assert picker.value.get() == "#5865F2"
-
-
-@pytest.mark.gui
-def test_choose_adds_hash_prefix(picker: ColorPicker, mocker: MockerFixture):
-    mocker.patch(f"{MODULE}.colorchooser.askcolor", return_value=((88, 101, 242), "5865F2"))
-    picker.choose()
-    assert picker.value.get() == "#5865F2"
-
-
-@pytest.mark.gui
-def test_choose_cancelled_keeps_value(picker: ColorPicker, mocker: MockerFixture):
-    before = picker.value.get()
-    mocker.patch(f"{MODULE}.colorchooser.askcolor", return_value=(None, None))
-    picker.choose()
-    assert picker.value.get() == before
-
-
-@pytest.mark.gui
-def test_choose_opens_dialog_with_current_colour(picker: ColorPicker, mocker: MockerFixture):
-    fake = mocker.patch(f"{MODULE}.colorchooser.askcolor", return_value=(None, None))
-    picker.value.set("#00ff00")
-    picker.choose()
-    assert fake.call_args.kwargs["color"] == "#00ff00"
-
-
-@pytest.mark.gui
-def test_choose_updates_swatch(picker: ColorPicker, mocker: MockerFixture):
-    mocker.patch(f"{MODULE}.colorchooser.askcolor", return_value=((0, 255, 0), "#00FF00"))
-    picker.choose()
-    assert picker.swatch.cget("bg") == "#00FF00"
-
-
-@pytest.mark.gui
-def test_external_set_updates_swatch(picker: ColorPicker):
-    picker.value.set("#00ff00")
-    assert picker.swatch.cget("bg") == "#00ff00"
-
-
-@pytest.mark.gui
-def test_invalid_value_keeps_previous_swatch(picker: ColorPicker):
-    picker.value.set("#00ff00")
-    previous = picker.swatch.cget("bg")
-    picker.value.set("not-a-colour")
-    assert picker.swatch.cget("bg") == previous
+    assert picker.swatch.cget("bg") == "#5865F2"

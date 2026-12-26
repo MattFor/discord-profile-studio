@@ -49,8 +49,8 @@ error no favourite named 'missing'
 | Cache              | `~/.cache/discord-profile-studio`       | `%LOCALAPPDATA%\discord-profile-studio\Cache` | `~/Library/Caches/discord-profile-studio`              |
 
 The Linux paths follow the XDG variables when they are set. The files are `settings.json`, `window.json`,
-`favourites.json` and `tokens.enc`. `tokens.enc` exists only when you use the encrypted file store. Files are private
-to your account where the system allows it.
+`favourites.json` and `tokens.enc`. `tokens.enc` exists only with the encrypted file store. Files are private
+to the account where the system allows it.
 
 `dps config path` prints the path of the settings file.
 
@@ -90,7 +90,7 @@ back into the terminal.
 | Option                      | Meaning                                                                          |
 |-----------------------------|----------------------------------------------------------------------------------|
 | `ACCOUNT`                   | Label the token is stored under. Any name.                                       |
-| `-c`, `--client-id ID`      | Application ID of your OAuth2 app. Required.                                     |
+| `-c`, `--client-id ID`      | Application ID of the OAuth2 app. Required.                                      |
 | `--client-secret SECRET`    | Client secret. Asked for when left out, which keeps it out of the shell history. |
 | `--redirect-uri URL`        | Redirect URL registered for the app. Default `http://127.0.0.1:6420/callback`.   |
 | `--scope SCOPE`             | OAuth2 scope. Repeat for more. Default `identify rpc`.                           |
@@ -105,7 +105,7 @@ $ dps auth login main --client-id 123456789012345678
 
 `dps auth find [--yes] [--backend NAME] PATH`
 
-Find the bot tokens of your apps in a folder or a file and store them. Discord confirms each token first. The command
+Find the bot tokens of apps in a folder or a file and store them. Discord confirms each token first. The command
 asks before it stores one; `--yes` stores all of them. It names the client secrets that `dps auth login` can use. The
 values are never shown. It reads the same files as the [Find page](window.md#find-credentials) of the window.
 
@@ -154,7 +154,7 @@ Let the [browser extension](sources.md#the-browser-extension) show what a site p
 
 ### dps browser install
 
-Allow the extension to start `dps` for this user. The command prints the file it wrote. Run it again after you move
+Allow the extension to start `dps` for this user. The command prints the file it wrote. Run it again after a move of
 the Python environment that holds `dps`.
 
 ### dps browser remove
@@ -243,8 +243,8 @@ and `--timestamps none`. A button needs a label and a link; give both empty to r
 The limits are the same as in the window. The window marks a value over a limit and still saves it. This command
 prints one line for each problem on stderr, exits with 1 and saves nothing.
 
-A check runs only when you pass one of its options, so a stored value that is off does not block another change. Some
-checks cover a group, with the stored values of the options you leave out:
+A check runs only when one of its options is given, so a stored value that is off does not block another change. Some
+checks cover a group, with the stored values of the options that are left out:
 
 - **Party:** a size needs a maximum, and may not exceed it.
 - **Time:** the `custom` mode needs a start or an end, and the end must be later than the start. In another mode,
@@ -325,10 +325,10 @@ Add the studio, with its icon, to the application menu of this user. The command
 | Windows | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Discord Profile Studio.lnk` |
 | macOS   | `Discord Profile Studio.app` in the Applications folder of the home folder   |
 
-Run it again after you move, replace or update the Python environment that holds `dps`.
+Run it again after a move, replacement or update of the Python environment that holds `dps`.
 
 On macOS, the application and `dps` are two programs for the keychain. When one of them needs a token that the other
-stored, macOS asks for your login password. Choose Always Allow to be asked only once for each token.
+stored, macOS asks for the login password. Choose Always Allow to be asked only once for each token.
 
 ### dps menu remove
 
@@ -345,7 +345,7 @@ extra.
 
 ## dps presence
 
-Show a favourite as your Rich Presence. The Discord desktop app must run on the same computer. If it does not run yet, a
+Show a favourite as Rich Presence. The Discord desktop app must run on the same computer. If it does not run yet, a
 warning says so, and the presence shows once Discord runs. The favourite needs a client ID of 17 to 20 digits.
 
 ### dps presence run
@@ -369,7 +369,7 @@ $ dps presence apply Coding
 `dps presence pipe`
 
 Show presences that a program writes to stdin, one JSON request on each line. See
-[Presences from other programs](sources.md#your-own-program).
+[Presences from other programs](sources.md#another-program).
 
 ```console
 $ echo '{"cmd": "favourites"}' | dps presence pipe
@@ -378,7 +378,7 @@ $ echo '{"cmd": "favourites"}' | dps presence pipe
 
 ### dps presence clear
 
-Stop the running presence and clear it from your profile.
+Stop the running presence and clear it from the profile.
 
 ### dps presence status
 
@@ -409,7 +409,7 @@ Studio is not running, no presence is running
 
 `dps tray autostart [--enable | --disable]`
 
-Start the studio hidden in the tray when you log in. Without a flag, print `enabled` or `disabled`. The login entry
+Start the studio hidden in the tray at login. Without a flag, print `enabled` or `disabled`. The login entry
 decides. A warning appears when the stored `autostart` setting differs. Autostart works on Windows (the `Run` key of
 the current user), on Linux (`~/.config/autostart/discord-profile-studio.desktop`) and on macOS
 (`~/Library/LaunchAgents/com.mattfor.discord-profile-studio.plist`). On other systems there is no login entry: the
@@ -421,7 +421,7 @@ $ dps tray autostart --enable
 
 ## dps widget
 
-Fill in and push the profile widgets of your apps. Each widget belongs to one Developer Portal application. The bot
+Fill in and push profile widgets. Each widget belongs to one Developer Portal application. The bot
 token of that application is stored once and serves every favourite. `FAVOURITE` is the name of a saved favourite and
 `APP_ID` is the application ID.
 
@@ -430,7 +430,7 @@ token of that application is stored once and serves every favourite. `FAVOURITE`
 `dps widget token [--backend NAME]`
 
 Store the bot token of a widget's app, after Discord confirms it. The command asks for the token and never reads it
-from the command line. It prints the link that authorises the app for your account. Open it once.
+from the command line. It prints the link that authorises the app for the account. Open it once.
 
 ### dps widget forget
 
@@ -518,4 +518,4 @@ Remove an app's widget from a favourite.
 
 `dps widget push [--backend NAME] FAVOURITE`
 
-Push the widget values of a favourite to your profile. Nothing is sent while a value is missing or wrong.
+Push the widget values of a favourite to the profile. Nothing is sent while a value is missing or wrong.

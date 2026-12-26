@@ -20,6 +20,7 @@ import pytest
 
 from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.core.exceptions import TokenNotFoundError
+from discord_profile_studio.gui import files
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.models import (
     ActivityType,
@@ -201,6 +202,12 @@ class FakeAutostart(AutostartBackend):
             self.active, self.minimized = before
 
         return restore
+
+
+# The portal would open its dialog on the real desktop
+@pytest.fixture(autouse=True)
+def no_desktop_dialogs(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(files, "DESKTOP", False)
 
 
 @pytest.fixture(autouse=True)

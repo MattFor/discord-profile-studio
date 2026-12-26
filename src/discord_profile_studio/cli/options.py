@@ -161,7 +161,7 @@ def words(kind: type[Enum]) -> str:
 
 
 ACTIVITY_NAME = _option("--name", "TEXT", "Activity name, the title of the presence.")
-ACTIVITY_TYPE = _option("--type", "TYPE", f"What you are doing: {words(ActivityType)}.")
+ACTIVITY_TYPE = _option("--type", "TYPE", f"The kind of activity: {words(ActivityType)}.")
 STATUS_DISPLAY = _option(
     "--status-display", "WHAT", f"What the member list shows: {words(StatusDisplay)}."
 )

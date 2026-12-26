@@ -30,7 +30,7 @@ from discord_profile_studio.storage.repository import FavouriteRepository
 
 app = typer.Typer(
     no_args_is_help=True,
-    help="Show a favourite as your Rich Presence. The Discord desktop app must be running.",
+    help="Show a favourite as Rich Presence. The Discord desktop app must be running.",
 )
 
 log = get(__name__)
@@ -120,7 +120,7 @@ def _hold(session: PresenceSession, inbox: Inbox, name: str) -> None:
 @app.command(
     cls=Command,
     help=(
-        "Show a favourite as your presence in this terminal.\n\n"
+        "Show a favourite as the presence in this terminal.\n\n"
         "It stays until Ctrl+C or dps presence clear."
     ),
 )
@@ -149,7 +149,7 @@ def run(name: str = NAME) -> None:
 @app.command(
     cls=Command,
     help=(
-        "Show a favourite as your presence in the background. "
+        "Show a favourite as the presence in the background. "
         "A presence that already runs switches to it."
     ),
 )
@@ -189,7 +189,7 @@ def pipe() -> None:
                 typer.echo(json.dumps(source.answer_text(text)))
 
 
-@app.command(cls=Command, help="Stop the running presence and clear it from your profile.")
+@app.command(cls=Command, help="Stop the running presence and clear it from the profile.")
 def clear() -> None:
     reply = control.ask({"cmd": "clear"})
 

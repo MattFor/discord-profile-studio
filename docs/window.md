@@ -49,7 +49,8 @@ Enter or Space. A gear marks the open page, and a red ring marks a page with a p
 
 Drag the borders to resize the panes. The window remembers its size and pane widths. View > Theme switches between dark
 and light, and the preview cards follow it. View > Accent colour... changes the colour of the main button, the open item
-and the focused field. The colour gets lighter or darker where it is too close to the background.
+and the focused field. Click a colour, move it with the arrow keys, or type it like `#EA580C`. The colour gets lighter or
+darker where it is too close to the background.
 
 ### The header
 
@@ -114,6 +115,8 @@ The list shows each favourite with its tags. The number of favourites shows in t
   `user.config` files. It takes several files at a time. A name in use gets a number.
 - **Export.** Choose Export in the right-click menu, or File > Export.... The window writes a JSON file that File >
   Import... and `dps fav import --source dps` read.
+
+On Linux the file dialogs are those of the desktop. A desktop without the `xdg-desktop-portal` service gets a plain one.
 
 Right-click opens the menu with Load, Rename, Duplicate, Export and Delete. On the keyboard, Shift+F10 or the Menu key
 opens it. Arrow keys, Page Up, Page Down, Home and End move the cursor.
