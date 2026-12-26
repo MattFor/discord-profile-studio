@@ -1,0 +1,66 @@
+From CustomRP to Discord Profile Studio: presets, functions, differences
+Move CustomRP presets to Discord Profile Studio, which also runs on Linux and macOS. What the studio adds, and what CustomRP does better.
+<!-- body -->
+<section class="intro">
+<h1>Move from CustomRP</h1>
+<p><a href="https://github.com/maximmax42/Discord-CustomRP">CustomRP</a> is a well-known Rich Presence editor for
+Windows. The studio reads its presets, and does the same work on Windows, Linux and macOS.</p>
+</section>
+
+<section>
+<h2>Move the presets</h2>
+<ol>
+<li><a href="/#install">Install the studio</a> and start it.</li>
+<li>Choose File &gt; Import... and select the <code>.crp</code> files. Each one becomes a favourite.</li>
+<li>Click a favourite, then Show presence.</li>
+</ol>
+<p>The application ID, texts, images, party, timer and buttons come along. In a terminal, one command takes a whole folder:</p>
+<pre><code>dps fav import --source customrp presets/</code></pre>
+<p>CustomRP keeps its files. Close it before the studio shows a presence.</p>
+</section>
+
+<section>
+<h2>Side by side</h2>
+<div class="wide"><table>
+<thead><tr><th></th><th>Discord Profile Studio</th><th>CustomRP 1.19.4.1</th></tr></thead>
+<tbody>
+<tr><th>Systems</th><td>Windows, Linux, macOS</td><td>Windows 7 and newer, with a separate command line version for Linux and macOS</td></tr>
+<tr><th>Installation</th><td>Commands of uv or pipx</td><td>Installer, portable archive or winget</td></tr>
+<tr><th>Activity types</th><td>Playing, Listening, Watching, Competing</td><td>Playing, Listening, Watching, Competing</td></tr>
+<tr><th>Images, party, timer, two buttons</th><td>Yes</td><td>Yes</td></tr>
+<tr><th>Several Discord clients</th><td>Yes</td><td>Yes</td></tr>
+<tr><th>Languages</th><td>63</td><td>63</td></tr>
+<tr><th>Tray icon, start at login</th><td>Yes</td><td>Yes</td></tr>
+<tr><th>Usage statistics</th><td>None</td><td>Yes, with a switch to turn them off</td></tr>
+<tr><th>Licence</th><td>MIT</td><td>MIT</td></tr>
+</tbody>
+</table></div>
+<p class="note">As of December 2026, from the CustomRP repository and website. Corrections are welcome in the
+<a href="https://github.com/MattFor/discord-profile-studio/issues">issues</a>.</p>
+</section>
+
+<section class="columns">
+<div>
+<h2>In the studio</h2>
+<ul>
+<li>A card beside the editor that follows each key</li>
+<li>Undo and redo</li>
+<li>Profile widgets, from the design to the push to Discord</li>
+<li>Saved profiles: display name, pronouns, description and pictures</li>
+<li>Switching by program, by time or in turns</li>
+<li>The song of a desktop player, or of a <a href="/extension.html">browser tab</a></li>
+<li><a href="/commands.html">Commands</a> for scripts, and a server for AI agents</li>
+</ul>
+</div>
+<div>
+<h2>Better in CustomRP</h2>
+<ul>
+<li>It has an installer and needs no Python.</li>
+<li>It runs on Windows 7 and 8.</li>
+<li>It has years of releases and many users. The studio is new.</li>
+<li>People translated it. Machines translated the studio, and
+<a href="https://github.com/MattFor/discord-profile-studio/blob/master/CONTRIBUTING.md#translations">corrections</a>
+are welcome.</li>
+</ul>
+</div>
+</section>

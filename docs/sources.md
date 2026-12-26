@@ -14,10 +14,10 @@ such as the title of a song. So first save a favourite with a client ID, in the 
 The extension shows what a site plays: title, artist, cover and time. It has no access to any site until one is
 allowed, and it works only on `https` sites.
 
-| Browser                                       | Version | File in `dist`                      |
-|-----------------------------------------------|---------|-------------------------------------|
-| Firefox, Waterfox, LibreWolf                  | 140     | `discord-profile-studio.xpi`        |
-| Chrome, Chromium, Edge, Brave, Vivaldi, Opera | 120     | `discord-profile-studio-chrome.zip` |
+| Browser                                       | Version | File                                                                                                    |
+|-----------------------------------------------|---------|---------------------------------------------------------------------------------------------------------|
+| Firefox, Waterfox, LibreWolf                  | 140     | [discord-profile-studio.xpi](https://dps.mattfor.com/download/discord-profile-studio.xpi)               |
+| Chrome, Chromium, Edge, Brave, Vivaldi, Opera | 120     | [discord-profile-studio-chrome.zip](https://dps.mattfor.com/download/discord-profile-studio-chrome.zip) |
 
 The version is the oldest one of Firefox or Chromium that the extension supports.
 
@@ -28,13 +28,8 @@ The version is the oldest one of Firefox or Chromium that the extension supports
    dps browser install
    ```
 
-2. Build the extension from a clone of the repository. This writes both files:
-
-   ```bash
-   make extension
-   ```
-
-3. Install the file for the browser, as the next two sections show.
+2. Download the file for the browser. `make extension` builds the same files from a clone of the repository.
+3. Install it, as the next two sections show.
 4. Open a site that plays something. Click the puzzle piece in the toolbar, then Discord Profile Studio.
 5. Choose a favourite, click "Show this site" and allow the access that the browser asks for.
 
