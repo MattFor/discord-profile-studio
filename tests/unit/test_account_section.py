@@ -925,17 +925,19 @@ def test_a_second_sign_in_keeps_the_open_form(section: AccountSection):
 def test_sign_out_removes_the_token(
     root: tk.Tk, section: AccountSection, keyring_store: KeyringStore
 ):
-    loaded(root, section)
+    shown_low(root, section)
     section.open_page("main")
 
     section.sign_out()
     form = form_of(section, SignOutForm)
+    root.update()
     form.submit()
     finished(root, form)
     settle(root, section)
 
     assert "main" not in keyring_store.accounts()
     assert section.status.get() == "Removed the token for 'main' from the keyring backend"
+    assert section.focus_lastfor() is section.rail.canvas
 
 
 def test_sign_out_can_revoke_first(

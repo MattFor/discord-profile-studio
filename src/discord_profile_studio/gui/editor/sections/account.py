@@ -758,8 +758,10 @@ class AccountSection(EditorSection):
 
         self.form = None
         self._render()
+        self._catch_focus()
 
-        # Tk hands the focus of a destroyed widget to the window
+    # Tk hands the focus of a destroyed widget to the window
+    def _catch_focus(self) -> None:
         if self.focus_lastfor() is self.winfo_toplevel():
             self.rail.canvas.focus_set()
 
@@ -770,4 +772,5 @@ class AccountSection(EditorSection):
 
         self.form = None
         self._client_id = client_id or self._client_id
+        self._catch_focus()
         self.refresh(note=message)
