@@ -44,7 +44,7 @@ class WindowsAutostart(AutostartBackend):
         except FileNotFoundError:
             return False
         except OSError as e:
-            msg = "Failed to read autostart state"
+            msg = f"Failed to read autostart state: {e}"
             raise AutostartError(msg) from e
         else:
             return True
@@ -89,7 +89,7 @@ class WindowsAutostart(AutostartBackend):
         except FileNotFoundError:
             return self.disable
         except OSError as e:
-            msg = "Failed to read autostart state"
+            msg = f"Failed to read autostart state: {e}"
             raise AutostartError(msg) from e
 
         # The value keeps its type, so an expandable path stays expandable
