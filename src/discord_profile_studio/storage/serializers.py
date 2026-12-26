@@ -15,6 +15,7 @@ from discord_profile_studio.models.presence import (
     StatusDisplay,
     TimestampMode,
     Timestamps,
+    When,
 )
 from discord_profile_studio.models.profile import Profile
 from discord_profile_studio.models.widget import (
@@ -39,6 +40,11 @@ def presence_to_dict(presence: Presence) -> dict[str, Any]:
     data["activity_type"] = presence.activity_type.value
     data["status_display"] = presence.status_display.value
     data["timestamps"]["mode"] = presence.timestamps.mode.value
+
+    # A studio without this field still reads the others
+    if presence.when == When():
+        del data["when"]
+
     return data
 
 
@@ -59,6 +65,7 @@ def presence_from_dict(data: object, *, where: str = "presence") -> Presence:
         party=_nested(obj, "party", _party, Party, where),
         timestamps=_nested(obj, "timestamps", _timestamps, Timestamps, where),
         buttons=_list(obj, "buttons", _button, where),
+        when=_nested(obj, "when", _when, When, where),
     )
 
 
@@ -233,6 +240,16 @@ def _party(data: object, *, where: str) -> Party:
     return Party(
         size=_value(obj, "size", int, 0, where),
         maximum=_value(obj, "maximum", int, 0, where),
+    )
+
+
+def _when(data: object, *, where: str) -> When:
+    obj = _object(data, When, where)
+    return When(
+        program=_value(obj, "program", str, "", where),
+        start=_value(obj, "start", str, "", where),
+        end=_value(obj, "end", str, "", where),
+        rotate=_value(obj, "rotate", bool, default=False, where=where),
     )
 
 

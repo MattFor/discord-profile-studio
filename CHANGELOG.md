@@ -22,6 +22,11 @@
 - File menu: open, revert, rename, duplicate, delete, import and export favourites, and set the tray and login options.
 - The favourites start folded. The strip at the left edge, or View > Favourites, unfolds them.
 - A quick guide goes through the parts of the window on the first launch. Help > Quick guide shows it again.
+- The window speaks 62 more languages. The first start takes the one of the system, and View > Language... changes it.
+- Presence > Switch automatically shows a favourite while a program runs, at a time of day, or in turns with others. The
+  new Automatic page sets the conditions.
+- Presence > Discord client picks one of several clients that run at the same time.
+- Presence > Music from players shows what a music player on the computer plays, as `dps presence players` does.
 - The Profile tab saves a whole Discord profile with a favourite: names, texts, pictures and colours. Use this profile
   shows the presence, pushes the widgets, and opens Discord's settings with a Copy button for each value. The commands
   are `dps profile set`, `show` and `open`.
@@ -82,6 +87,7 @@
 
 ### Fixed
 
+- Linux: the studio no longer stays in the background when it is closed while its tray icon still starts.
 - A disabled OS keyring no longer counts as available and silently drops tokens.
 - The encrypted token store reads a file that another `dps` command created after the store was opened.
 - A refused presence with another client ID no longer removes the one shown before.

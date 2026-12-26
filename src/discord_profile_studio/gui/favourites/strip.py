@@ -2,13 +2,14 @@ import tkinter as tk
 from collections.abc import Callable
 from tkinter import ttk
 
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.gui import theme
 from discord_profile_studio.gui.components import icons
 from discord_profile_studio.gui.components.icon_button import IconButton
 from discord_profile_studio.gui.components.tooltip import Tooltip
 
-NAME = "Favourites"
-TIP = "Show the favourites"
+NAME = tr("Favourites")
+TIP = tr("Show the favourites")
 PADDING = (4, 12, 4, 8)
 # Between the arrow, the name and the number under it
 GAP = 14

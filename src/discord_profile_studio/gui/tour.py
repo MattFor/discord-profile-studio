@@ -3,6 +3,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from tkinter import ttk
 
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.gui import theme
 from discord_profile_studio.gui.motion import SLIDE_MS, Motion, between
 
@@ -84,8 +85,8 @@ class Tour:
         row.pack(fill="x")
         ttk.Label(row, textvariable=self.place, style="Panel.Muted.TLabel").pack(side="left")
         self.next = ttk.Button(row, style="Panel.Accent.TButton", command=self.forward)
-        self.back = ttk.Button(row, text="Back", style="Panel.TButton", command=self.backward)
-        self.skip = ttk.Button(row, text="Skip", style="Panel.TButton", command=self.end)
+        self.back = ttk.Button(row, text=tr("Back"), style="Panel.TButton", command=self.backward)
+        self.skip = ttk.Button(row, text=tr("Skip"), style="Panel.TButton", command=self.end)
 
         for button in (self.next, self.back, self.skip):
             button.bind("<Escape>", lambda _: self.end())
@@ -121,8 +122,8 @@ class Tour:
         stop, last = self.stops[step], len(self.stops) - 1
         self.title.set(stop.title)
         self.text.set(stop.text)
-        self.place.set(f"{step + 1} of {last + 1}")
-        self.next.configure(text="Done" if step == last else "Next")
+        self.place.set(tr("{size} of {maximum}", size=step + 1, maximum=last + 1))
+        self.next.configure(text=tr("Done") if step == last else tr("Next"))
 
         for button, shown in ((self.next, True), (self.back, step > 0), (self.skip, step < last)):
             button.pack_forget()

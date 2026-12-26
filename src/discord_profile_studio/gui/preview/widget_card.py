@@ -2,6 +2,7 @@ import tkinter as tk
 from itertools import count
 from urllib.parse import urlsplit
 
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.gui.preview.images import FADE, FADED, ImageStore, Size
 from discord_profile_studio.gui.preview.renderer import (
     ERROR,
@@ -38,17 +39,17 @@ RADIUS = 8
 # Lines a text value may take before it is cut with an ellipsis
 TEXT_LINES = 3
 NOTE_LINES = 2
-LOADING = "Loading"
-FAILED = "Could not load"
+LOADING = tr("Loading")
+FAILED = tr("Could not load")
 
 # Discord's names of the two halves of the widget on a profile
 TOP = "widget_top"
 BOTTOM = "widget_bottom"
 # The other places that show values of the widget, drawn small below it
 ASIDES = {
-    "mini_profile": "Mini profile",
-    "activity_accessory": "While playing",
-    "add_widget_preview": "In the list of widgets to add",
+    "mini_profile": tr("Mini profile"),
+    "activity_accessory": tr("While playing"),
+    "add_widget_preview": tr("In the list of widgets to add"),
 }
 APP_ICON = 16
 ICON = 14
@@ -107,7 +108,7 @@ class WidgetCard:
         paint = self.renderer
         left = x + PADDING
         width = WIDTH - 2 * PADDING
-        title = widget.name or f"Widget ({widget.application_id})"
+        title = widget.name or tr("Widget ({application})", application=widget.application_id)
         top = paint.text((left, y + PADDING), title, TITLE_INK, width)
 
         for field in widget.fields:
@@ -154,7 +155,7 @@ class WidgetCard:
             self._icon(widget.icon, (left, top), APP_ICON)
             indent = APP_ICON + ICON_GAP
 
-        name = widget.name or f"Widget ({widget.application_id})"
+        name = widget.name or tr("Widget ({application})", application=widget.application_id)
         top = paint.text((left + indent, top), name, HOST_INK, width - indent)
         top = max(top, y + PADDING + (APP_ICON if widget.icon else 0))
         title = "title.text" in part.slots

@@ -103,8 +103,8 @@ def test_a_wrong_value_is_marked_in_its_field_and_on_its_page(section: ProfileSe
 
     assert section.fields["about"].problem.get().startswith("Use at most 190 characters")
     assert section.fields["about"].entry.instate(["invalid"])
-    assert summaries(section)["text"] == "1 field to fix"
-    assert summaries(section)["colours"] == "1 field to fix"
+    assert summaries(section)["text"] == "To fix: 1"
+    assert summaries(section)["colours"] == "To fix: 1"
 
 
 def test_tab_leaves_the_long_text(section: ProfileSection):

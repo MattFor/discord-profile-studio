@@ -12,6 +12,7 @@ from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.paths import last_presence_file, write_private
 from discord_profile_studio.rpc import control
 from discord_profile_studio.rpc.control import Message
+from discord_profile_studio.system.launcher import start
 
 # Seconds a new runner must stay up to count as started
 STARTUP = 2.0
@@ -51,15 +52,7 @@ def last() -> str | None:
 def spawn(name: str) -> subprocess.Popen[Any]:
     # "--" so a name that starts with a dash is not read as an option
     command = [sys.executable, "-m", "discord_profile_studio", "presence", "run", "--", name]
-    quiet = subprocess.DEVNULL
-    # A detached venv launcher would give the real interpreter a visible console
-    detach: dict[str, Any] = (
-        {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
-        if sys.platform == "win32"
-        else {"start_new_session": True}
-    )
-
-    return subprocess.Popen(command, stdin=quiet, stdout=quiet, stderr=quiet, **detach)  # noqa: S603
+    return start(command)
 
 
 @dataclass(frozen=True, slots=True)

@@ -47,8 +47,11 @@ class TrayBridge:
             self.enqueue,
             show=self.restore,
             toggle_presence=self.toggle_presence,
-            quit_app=self.root.request_quit,
+            quit_app=self._quit,
         )
+
+    def _quit(self) -> None:
+        self.root.request_quit()
 
     # Safe from any thread
     def popup(self, x: int, y: int) -> None:

@@ -38,7 +38,12 @@ class ColorPicker(ttk.Frame):
         self.strip = self._canvas(self.hues, HUE_HEIGHT, self._pick_hue)
         self.strip.pack_configure(pady=(10, 12))
 
-        for key, dx, dy in (("Left", -1, 0), ("Right", 1, 0), ("Up", 0, 1), ("Down", 0, -1)):
+        for key, dx, dy in (
+            ("Left", -1, 0),
+            ("Right", 1, 0),
+            ("Up", 0, 1),
+            ("Down", 0, -1),
+        ):
             self.field.bind(f"<{key}>", lambda _, dx=dx, dy=dy: self._move(0, dx, dy))
             self.strip.bind(f"<{key}>", lambda _, turn=dx + dy: self._move(turn, 0, 0))
 

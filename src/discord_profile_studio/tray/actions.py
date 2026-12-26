@@ -1,14 +1,15 @@
 from collections.abc import Callable
 from functools import partial
 
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.tray.menu import TrayMenu, TrayMenuItem
 
 type Action = Callable[[], None]
 type Enqueue = Callable[[Action], None]
 
-SHOW = "Show"
-TOGGLE_PRESENCE = "Start/stop presence"
-QUIT = "Quit"
+SHOW = tr("Show")
+TOGGLE_PRESENCE = tr("Start/stop presence")
+QUIT = tr("Quit")
 
 
 # Menu actions run on the tray's thread, so each one only hands its work to enqueue

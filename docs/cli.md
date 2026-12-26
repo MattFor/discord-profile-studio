@@ -70,6 +70,11 @@ to the account where the system allows it.
 | `account`                | text   | empty     | Stored, not used yet.                                                            |
 | `autoconnect`            | switch | `false`   | Show the last presence when the studio starts.                                   |
 | `start_minimized`        | switch | `false`   | Every start of the window works like `dps gui --minimized`.                      |
+| `language`               | text   | empty     | Language of the window, like `pl`. View > Language... also gets its file.        |
+| `discord_client`         | number | `0`       | With several Discord clients open: which one, from 1. `0` takes the first.       |
+| `switching`              | switch | `false`   | The studio picks the favourite by the conditions of its Automatic page.          |
+| `turn_minutes`           | number | `10`      | How long a favourite is shown that takes turns.                                  |
+| `player`                 | text   | empty     | The favourite that shows the music of the players while the studio runs.         |
 
 A value of the wrong type in the file is ignored and the default stays.
 

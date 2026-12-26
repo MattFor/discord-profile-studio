@@ -13,6 +13,7 @@ from discord_profile_studio.auth.oauth import (
 from discord_profile_studio.auth.redaction import scrub
 from discord_profile_studio.auth.store import TokenStore
 from discord_profile_studio.core.exceptions import StudioError
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.gui.components.background import run_in_background
 from discord_profile_studio.gui.editor.fields import (
     LABEL_EDGES,
@@ -30,7 +31,7 @@ BUSY_EVENT = "<<Busy>>"
 # Sent by a form each time it shows a message
 MESSAGE_EVENT = "<<Message>>"
 WIDGET_PREFIX = token_account("")
-HINT = "Approve the request in the browser, Discord then redirects to {uri}"
+HINT = tr("Approve the request in the browser, Discord then redirects to {uri}")
 
 
 def describe(error: Exception) -> str:
@@ -118,7 +119,7 @@ class Form(ttk.Frame):
         bar.pack(fill="x", pady=(GAP, 0))
         action = ttk.Button(bar, text=text, style=style, command=command)
         action.pack(side="left")
-        cancel = ttk.Button(bar, text="Cancel", style="Panel.TButton", command=self.cancel)
+        cancel = ttk.Button(bar, text=tr("Cancel"), style="Panel.TButton", command=self.cancel)
         cancel.pack(side="left", padx=(GAP, 0))
         self.buttons += [action, cancel]
 
@@ -190,35 +191,35 @@ class SignInForm(_SignForm):
 
     def build(self) -> None:
         names = self._row()
-        account = _field(names, "Account", self.account)
-        side_by_side(names, account, _field(names, "Client ID", self.client_id))
+        account = _field(names, tr("Account"), self.account)
+        side_by_side(names, account, _field(names, tr("Client ID"), self.client_id))
         names.pack(fill="x")
         access = self._row()
         side_by_side(
             access,
-            _field(access, "Client secret", self.client_secret, secret=True),
-            _field(access, "Scopes", self.scopes),
+            _field(access, tr("Client secret"), self.client_secret, secret=True),
+            _field(access, tr("Scopes"), self.scopes),
         )
         access.pack(fill="x", pady=(STACK_GAP, 0))
-        _field(self, "Redirect URI", self.redirect_uri).pack(fill="x", pady=(STACK_GAP, 0))
+        _field(self, tr("Redirect URI"), self.redirect_uri).pack(fill="x", pady=(STACK_GAP, 0))
 
         self.open_button = ttk.Button(
-            self, text="Open in browser", style="Panel.TButton", command=self.open_browser
+            self, text=tr("Open in browser"), style="Panel.TButton", command=self.open_browser
         )
         self.open_button.pack(anchor="w", pady=(STACK_GAP, 0))
 
-        link = _field(self, "Sign-in page", self.link)
+        link = _field(self, tr("Sign-in page"), self.link)
         link.entry.state(["readonly"])
-        copy = ttk.Button(link, text="Copy", style="Panel.TButton", command=self.copy_link)
+        copy = ttk.Button(link, text=tr("Copy"), style="Panel.TButton", command=self.copy_link)
         copy.grid(row=1, column=1, sticky="ns", padx=(GAP, 0))
         link.pack(fill="x", pady=(STACK_GAP, 0))
         wrapped(self, self.hint, "Panel.Muted.TLabel").pack(fill="x", pady=(GAP, 0))
-        _field(self, "Redirect URL or code", self.answer, secret=True).pack(
+        _field(self, tr("Redirect URL or code"), self.answer, secret=True).pack(
             fill="x", pady=(STACK_GAP, 0)
         )
 
         self.buttons += [self.open_button, copy]
-        self.sign_in_button = self._footer("Sign in", self.submit, "Panel.Accent.TButton")
+        self.sign_in_button = self._footer(tr("Sign in"), self.submit, "Panel.Accent.TButton")
 
         # A changed client, redirect or scope makes the opened page useless
         for variable in (self.client_id, self.redirect_uri, self.scopes):
@@ -258,9 +259,9 @@ class SignInForm(_SignForm):
         opened = webbrowser.open(url)
 
         if opened:
-            self._say("Paste the redirect URL or the code above")
+            self._say(tr("Paste the redirect URL or the code above"))
         else:
-            self._say("Could not open a browser, copy the sign-in page into one", problem=True)
+            self._say(tr("Could not open a browser, copy the sign-in page into one"), problem=True)
 
     def copy_link(self) -> None:
         if self.link.get():
@@ -272,21 +273,25 @@ class SignInForm(_SignForm):
         flow = self._flow()
 
         if not account:
-            self._say("Enter a name for the account", problem=True)
+            self._say(tr("Enter a name for the account"), problem=True)
             return
 
         if account.startswith(WIDGET_PREFIX):
             self._say(
-                f"Names starting with {WIDGET_PREFIX} are kept for widget bot tokens", problem=True
+                tr(
+                    "Names starting with {prefix} are kept for widget bot tokens",
+                    prefix=WIDGET_PREFIX,
+                ),
+                problem=True,
             )
             return
 
         if not flow.client_secret:
-            self._say("Enter the client secret of the application", problem=True)
+            self._say(tr("Enter the client secret of the application"), problem=True)
             return
 
         if not self.expected_state:
-            self._say("Open the sign-in page first", problem=True)
+            self._say(tr("Open the sign-in page first"), problem=True)
             return
 
         try:
@@ -299,9 +304,13 @@ class SignInForm(_SignForm):
 
         def work() -> str:
             store.set(account, flow.exchange(code))
-            return f"Stored a token for {account!r} in the {store.name} backend"
+            return tr(
+                "Stored a token for '{account}' in the {name} backend",
+                account=account,
+                name=store.name,
+            )
 
-        self._work("Signing in...", work)
+        self._work(tr("Signing in..."), work)
 
 
 class SignOutForm(_SignForm):
@@ -322,14 +331,18 @@ class SignOutForm(_SignForm):
         self.account: str = account
         self.revoke: tk.BooleanVar = tk.BooleanVar(value=False)
         self.question: tk.StringVar = tk.StringVar(
-            value=f"Remove the token of {account!r} from the {store.name} backend."
+            value=tr(
+                "Remove the token of '{account}' from the {name} backend.",
+                account=account,
+                name=store.name,
+            )
         )
 
     def build(self) -> None:
         wrapped(self, self.question, "Panel.TLabel").pack(fill="x")
         self.check = ttk.Checkbutton(
             self,
-            text="Also revoke it at Discord",
+            text=tr("Also revoke it at Discord"),
             style="Panel.TCheckbutton",
             variable=self.revoke,
             command=self._toggle,
@@ -338,11 +351,11 @@ class SignOutForm(_SignForm):
         self.credentials = self._row()
         side_by_side(
             self.credentials,
-            _field(self.credentials, "Client ID", self.client_id),
-            _field(self.credentials, "Client secret", self.client_secret, secret=True),
+            _field(self.credentials, tr("Client ID"), self.client_id),
+            _field(self.credentials, tr("Client secret"), self.client_secret, secret=True),
         )
 
-        self.sign_out_button = self._footer("Sign out", self.submit, "Panel.Danger.TButton")
+        self.sign_out_button = self._footer(tr("Sign out"), self.submit, "Panel.Danger.TButton")
         self.first = self.sign_out_button
 
     def _toggle(self) -> None:
@@ -365,7 +378,9 @@ class SignOutForm(_SignForm):
         )
 
         if flow is not None and not (flow.client_id and flow.client_secret):
-            self._say("Revoking needs the client ID and secret of the application", problem=True)
+            self._say(
+                tr("Revoking needs the client ID and secret of the application"), problem=True
+            )
             return
 
         def work() -> str:
@@ -376,6 +391,10 @@ class SignOutForm(_SignForm):
                 flow.revoke(token)
 
             store.delete(account)
-            return f"Removed the token for {account!r} from the {store.name} backend"
+            return tr(
+                "Removed the token for '{account}' from the {name} backend",
+                account=account,
+                name=store.name,
+            )
 
-        self._work("Signing out...", work)
+        self._work(tr("Signing out..."), work)

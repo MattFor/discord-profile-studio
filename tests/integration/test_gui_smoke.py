@@ -41,8 +41,10 @@ from discord_profile_studio.models import (
     TimestampMode,
     Timestamps,
 )
+from discord_profile_studio.models.presence import When
+from discord_profile_studio.players import Status as PlayerStatus, Track
 from discord_profile_studio.rpc import background
-from discord_profile_studio.rpc.background import BackgroundPresence
+from discord_profile_studio.rpc.background import BackgroundPresence, Status
 from discord_profile_studio.rpc.control import Message
 from discord_profile_studio.storage.document import from_text
 from discord_profile_studio.storage.repository import FavouriteRepository
@@ -391,7 +393,14 @@ def test_the_menus_hold_file_view_presence_and_help(application: Application):
         *("New", "Open", "Save", "Save as...", "Revert to saved..."),
         *("Rename...", "Duplicate", "Delete", "Import...", "Export...", "Settings"),
     ]
-    assert menu_labels(application, "Presence") == ["Show", "Stop"]
+    assert menu_labels(application, "Presence") == [
+        "Show",
+        "Stop",
+        "Switch automatically",
+        "Length of a turn",
+        "Music from players",
+        "Discord client",
+    ]
 
     if sys.platform not in {"darwin", "win32"}:
         assert file[-1] == "Quit"
@@ -738,7 +747,7 @@ def test_saving_names_the_fields_it_left_out_and_keeps_their_text(
     saved = "Saved as Copy" if save_as else "Saved Coding"
     start = section.fields["timestamps.start"]
     assert application.message.get() == (
-        f"{saved}, but Time shown and Custom start are not valid and were not saved"
+        f"{saved}. Not saved, because the value is not valid: Time shown, Custom start"
     )
     assert application.status.error
     assert repository.get("Copy" if save_as else "Coding").presence.details == "Edited"
@@ -749,7 +758,7 @@ def test_saving_names_the_fields_it_left_out_and_keeps_their_text(
     section.fields["party.size"].variable.set("12a")
     application.save()
     assert application.message.get().endswith(
-        "but Size and Time shown and Custom start are not valid and were not saved"
+        "Not saved, because the value is not valid: Size, Time shown, Custom start"
     )
 
     start.variable.set("2026-12-11 18:30:00")
@@ -786,7 +795,7 @@ def test_a_half_typed_number_is_not_saved_over_the_stored_one(
         application.save()
 
     assert repository.get("Copy" if save_as else "Coding").presence.party == Party(12, 20)
-    assert application.message.get().endswith("but Size is not valid and was not saved")
+    assert application.message.get().endswith("Not saved, because the value is not valid: Size")
     assert section.fields["party.size"].variable.get() == "1x"
     assert section.to_model().party.size == 1
 
@@ -944,7 +953,7 @@ def test_an_accepted_overwrite_keeps_the_stored_value_of_a_field_left_out(
 
     saved = repository.get("Coding").presence
     assert (saved.details, saved.party) == ("From the window", Party(15, 20))
-    assert application.message.get().endswith("but Size is not valid and was not saved")
+    assert application.message.get().endswith("Not saved, because the value is not valid: Size")
 
 
 def test_loading_the_image_names_retries_a_failed_name_in_the_preview(
@@ -1252,6 +1261,102 @@ def test_use_this_profile_does_only_what_the_favourite_holds(
         assert section.rail.selected == "copy"
 
 
+def test_the_presence_switches_while_the_entry_is_on(
+    make: Callable[..., Application],
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    runner: FakeRunner,
+    saved_settings: list[Settings],
+):
+    application = make(presence=True)
+    application.set_switching(on=True)
+    assert application.message.get().startswith("No favourite has a condition yet")
+
+    favourite.presence.when = When(start="00:00")
+    repository.add(favourite)
+    runner.replies["apply"] = {"name": "Coding"}
+    application.set_switching(on=True)
+    pump(application, lambda: application.message.get() == "Switched to Coding")
+    assert "apply" in runner.asked
+
+    application.set_switching(on=False)
+    assert [settings.switching for settings in saved_settings] == [True, True, False]
+    assert application.message.get() == "The studio no longer switches the presence"
+
+
+def test_another_discord_client_gets_the_running_presence(
+    make: Callable[..., Application],
+    favourite: Favourite,
+    runner: FakeRunner,
+    monkeypatch: pytest.MonkeyPatch,
+    saved_settings: list[Settings],
+):
+    favourite.presence.client_id = CLIENT_ID
+    monkeypatch.setattr(app_module.ipc, "clients", lambda: [1, 3])
+    application = make(presence=True)
+    application.controller.repository.add(favourite)
+    presence = application.header.menus["Presence"]
+    menu = presence.nametowidget(presence.entrycget("Discord client", "menu"))
+    menu.tk.call(menu.cget("postcommand"))
+    assert [str(menu.entrycget(i, "label")) for i in range(3)] == [
+        "First that answers",
+        "Client 1",
+        "Client 3",
+    ]
+
+    menu.invoke(2)
+    assert application.message.get() == "The next presence goes to the picked Discord client"
+
+    runner.replies |= {"apply": {"name": "Coding"}, "clear": {"name": "Coding"}}
+    application.presence_status = Status("Coding", connected=True)
+    menu.invoke(1)
+    pump(application, lambda: application.message.get() == "Showing Coding")
+    assert [command for command in runner.asked if command != "status"] == ["clear", "apply"]
+    assert [settings.discord_client for settings in saved_settings] == [3, 1]
+
+
+def test_the_music_of_the_players_shows_with_a_favourite(
+    make: Callable[..., Application],
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    monkeypatch: pytest.MonkeyPatch,
+    saved_settings: list[Settings],
+):
+    calls: list[str] = []
+
+    class FakeMusic:
+        def __init__(self, _: FavouriteRepository, name: str) -> None:
+            self.name = name
+            self.status = PlayerStatus(running=True, track=Track("mpv", "Song"), shown=True)
+
+        def start(self) -> None:
+            calls.append(f"start {self.name}")
+
+        def stop(self, _: float = 0) -> None:
+            calls.append(f"stop {self.name}")
+
+    monkeypatch.setattr(app_module, "PlayerPresence", FakeMusic)
+    repository.add(favourite)
+    application = make(presence=True)
+
+    application.set_player("Coding")
+    application.poll_presence()
+    pump(application, lambda: "Song" in application.status.presence.get())
+
+    music = application.music
+    assert music is not None
+    music.status = PlayerStatus(problem="no player can be read here")
+    application.poll_presence()
+    pump(application, lambda: application.music is None)
+    assert application.message.get() == "No player can be read here"
+    assert application.player.get() == ""
+
+    application.set_player("Coding")
+    application.set_player("")
+    assert calls == ["start Coding", "start Coding", "stop Coding"]
+    assert [settings.player for settings in saved_settings] == ["Coding", "Coding", ""]
+
+
 def test_the_last_presence_comes_back_and_can_be_stopped_at_once(
     make: Callable[..., Application],
     repository: FavouriteRepository,
@@ -1471,7 +1576,7 @@ def test_export_writes_the_saved_favourite_and_refuses_unsaved_changes(
     application.state_store.dirty = True
     application.export_current()
 
-    assert "before exporting" in application.message.get()
+    assert "Save the changes to" in application.message.get()
     ask.assert_called_once()
 
 
@@ -1739,7 +1844,7 @@ def test_showing_unsaved_changes_is_refused(
 
     application.show_presence()
 
-    assert application.message.get() == "Save the changes to 'Coding' before showing it"
+    assert application.message.get() == "Save the changes to 'Coding' first"
 
 
 def test_a_refused_show_in_a_hidden_window_is_also_notified(
@@ -1756,8 +1861,8 @@ def test_a_refused_show_in_a_hidden_window_is_also_notified(
     application.show_presence()
     pump(application, lambda: bool(notified))
 
-    assert application.message.get() == "Save the changes to 'Coding' before showing it"
-    assert notified == [(TITLE, "Save the changes to 'Coding' before showing it")]
+    assert application.message.get() == "Save the changes to 'Coding' first"
+    assert notified == [(TITLE, "Save the changes to 'Coding' first")]
 
 
 @pytest.mark.parametrize("action", ["show_presence", "stop_presence"])

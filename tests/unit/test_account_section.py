@@ -247,7 +247,7 @@ def test_lists_every_token_masked(root: tk.Tk, section: AccountSection):
     assert shown[0]["Access token"] == "********2345"
     assert shown[2]["Expires"] == "never"
     assert shown[2]["Application"] == WIDGET_APP
-    assert section.status.get() == "3 token(s) in the keyring backend"
+    assert section.status.get() == "Tokens in the keyring backend: 3"
     visible = f"{shown} {section.rail.items}"
     assert all(secret not in visible for secret in (ACCESS, OLD_ACCESS, BOT))
 
@@ -437,7 +437,7 @@ def test_an_unreadable_token_is_listed_with_its_problem(
     assert loaded(root, section)[0] == "main"
     assert facts(section, "main") == {"Expires": "unreadable"}
     assert section.rail.items[0].problem
-    assert "could not be read" in section.status.get()
+    assert "Not readable: 1" in section.status.get()
     assert section.advice.get().partition("\n")[0] in section.status.get()
 
 

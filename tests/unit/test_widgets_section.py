@@ -366,9 +366,9 @@ def test_the_rail_lists_every_widget_and_ends_with_add(section: WidgetsSection, 
     section.read()
 
     assert [(item.title, item.summary, item.problem, item.add) for item in section.rail.items] == [
-        ("One", "1 value", False, False),
-        ("Two", "1 value to fix", True, False),
-        ("Widget", "1 value", False, False),
+        ("One", "Values: 1", False, False),
+        ("Two", "To fix: 1", True, False),
+        ("Widget", "Values: 1", False, False),
         ("Add widget", "By application ID", False, True),
     ]
 
@@ -378,7 +378,7 @@ def test_the_rail_follows_a_value_as_it_is_typed(section: WidgetsSection):
     wrong = section.rail.items[0]
     section.cards[0].entries["level"].variable.set("7")
 
-    assert (wrong.summary, wrong.problem) == ("1 value to fix", True)
+    assert (wrong.summary, wrong.problem) == ("To fix: 1", True)
     assert not section.rail.items[0].problem
 
 
@@ -519,7 +519,7 @@ def test_add_fetches_the_fields_and_keeps_values_that_fit(
         ("cover", ""),
     ]
     assert section.status.get() == (
-        "Updated Stats, 2 value(s) to fill in. "
+        "Updated Stats. Values to fill in: 2. "
         "Its widget config is a draft, only the app's developers can see it"
     )
     assert section.application.variable.get() == ""
@@ -541,7 +541,7 @@ def test_return_in_the_application_id_adds(
     settle(shown, section)
 
     assert [widget.name for widget in state.current.widgets] == ["Stats"]
-    assert section.status.get().startswith("Added Stats, 3 value(s) to fill in")
+    assert section.status.get().startswith("Added Stats. Values to fill in: 3")
 
 
 def test_refresh_keeps_what_was_typed_while_discord_answered(
@@ -563,7 +563,7 @@ def test_refresh_keeps_what_was_typed_while_discord_answered(
         ("level", "43"),
         ("cover", "https://example.com/a.png"),
     ]
-    assert "dropped 1 value(s) the widget no longer shows" in section.status.get()
+    assert "Dropped, the widget no longer shows them: 1" in section.status.get()
     assert [method for method, *_ in discord.calls] == ["GET", "GET"]
 
 
@@ -687,7 +687,7 @@ def test_a_widget_fetched_for_one_favourite_never_lands_in_another(
 
     assert other.widgets == []
     assert state.dirty is False
-    assert "add the widget again" in section.status.get()
+    assert "Do this again" in section.status.get()
 
 
 @pytest.mark.parametrize("typed", ["stats", "", "12²"])
@@ -1045,7 +1045,7 @@ def test_replace_token_checks_it_with_discord_then_stores_it(
     settle(root, section)
 
     assert tokens.tokens[token_account(WIDGET_APP)].access_token == "new-token"
-    assert section.status.get() == f"Stored the bot token for Stats ({WIDGET_APP}) in memory"
+    assert section.status.get() == f"Stored the bot token of Stats ({WIDGET_APP}) in memory"
 
 
 @pytest.mark.usefixtures("discord")
@@ -1238,7 +1238,7 @@ def test_a_sample_picked_for_one_favourite_never_lands_in_another(
 
     assert other.widgets == []
     assert state.dirty is False
-    assert "add the file again" in section.status.get()
+    assert "Do this again" in section.status.get()
 
 
 def config_file(folder: Path) -> Path:
@@ -1263,7 +1263,7 @@ def test_a_copied_config_adds_the_widget_with_its_layout(
     assert [field.name for field in widget.fields] == ["rank", "level", "cover"]
     assert list(widget.surfaces) == ["widget_top", "widget_bottom", "add_widget_preview"]
     assert section.status.get() == (
-        "Added Season stats (555) from widget.json, 3 value(s) to fill in"
+        "Added Season stats (555) from widget.json. Values to fill in: 3"
     )
 
 
@@ -1285,8 +1285,8 @@ def test_a_copied_config_keeps_the_values_that_fit_and_counts_the_rest(
     assert widget.name == "Stats"
     assert [field.value for field in widget.fields] == ["Gold", "7", "https://example.com/a.png"]
     assert section.status.get() == (
-        f"Updated Stats ({WIDGET_APP}) from widget.json, "
-        "dropped 1 value(s) the widget no longer shows"
+        f"Updated Stats ({WIDGET_APP}) from widget.json. "
+        "Dropped, the widget no longer shows them: 1"
     )
 
 
@@ -1312,7 +1312,7 @@ def test_load_values_fills_in_what_discord_stores(
         "99",
         "https://example.com/a.png",
     ]
-    assert section.status.get() == f"Filled in 1 value(s) of Stats ({WIDGET_APP})"
+    assert section.status.get() == f"Values filled in for Stats ({WIDGET_APP}): 1"
     assert state.dirty is True
 
 
@@ -1344,7 +1344,7 @@ def test_load_values_never_lands_in_another_favourite(
     settle(root, section)
 
     assert other.widgets == []
-    assert "load the values again" in section.status.get()
+    assert "Do this again" in section.status.get()
 
 
 def test_load_values_with_a_revoked_token_asks_for_a_new_one(
@@ -1605,7 +1605,7 @@ def test_a_new_design_starts_from_the_old_one_and_keeps_the_values(
     values = {field.name: field.value for field in state.current.widgets[0].fields}
     assert values["stat_wins"] == "12"
     assert "stat_games" not in values
-    assert "dropped 1 value(s)" in empty.status.get()
+    assert "Dropped, the widget no longer shows them: 1" in empty.status.get()
 
 
 def test_the_type_of_a_statistic_is_the_one_that_was_chosen(empty: WidgetsSection, state: AppState):

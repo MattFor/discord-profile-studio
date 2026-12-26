@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 
 from discord_profile_studio.core.color import to_int
 from discord_profile_studio.core.exceptions import ValidationError
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.models.presence import (
     Asset,
     Button,
@@ -45,6 +46,8 @@ def validate_presence(presence: Presence) -> dict[str, str]:
         **_image("small_image", presence.small_image),
         "party": _party(presence.party),
         "timestamps": _timestamps(presence.timestamps),
+        "when.start": _clock(presence.when.start),
+        "when.end": _clock(presence.when.end),
         **dict(_buttons(presence.buttons)),
     }
 
@@ -59,6 +62,13 @@ def validate_profile(profile: Profile) -> dict[str, str]:
     return {path: problem for path, problem in found.items() if problem is not None}
 
 
+def _clock(value: str) -> str | None:
+    if not value or re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", value):
+        return None
+
+    return tr("write a time of day as HH:MM")
+
+
 def _colour(value: str) -> str | None:
     if not value:
         return None
@@ -66,38 +76,41 @@ def _colour(value: str) -> str | None:
     try:
         to_int(value)
     except ValidationError:
-        return "write a colour as #RRGGBB"
+        return tr("write a colour as #RRGGBB")
 
     return None
 
 
 def validate_client_id(client_id: str) -> str | None:
     if not client_id:
-        return "enter the client ID of an application"
+        return tr("enter the client ID of an application")
 
     # str.isdigit() would also accept characters like "²"
     if re.fullmatch(r"[0-9]{17,20}", client_id) is None:
-        return "expected 17 to 20 digits"
+        return tr("expected 17 to 20 digits")
 
     return None
 
 
 def _text(value: str) -> str | None:
     if value and len(value) < MIN_TEXT:
-        return f"use at least {MIN_TEXT} characters"
+        return tr("use at least {count} characters", count=MIN_TEXT)
 
     return _longer(value, MAX_TEXT)
 
 
 def _url(value: str, limit: int = MAX_URL) -> str | None:
     if value and not _is_web_url(value):
-        return "expected a link starting with http:// or https://"
+        return tr("expected a link starting with http:// or https://")
 
     return _longer(value, limit)
 
 
 def _longer(value: str, limit: int) -> str | None:
-    return f"use at most {limit} characters, now {len(value)}" if len(value) > limit else None
+    if len(value) <= limit:
+        return None
+
+    return tr("use at most {limit} characters, now {count}", limit=limit, count=len(value))
 
 
 def _is_web_url(value: str) -> bool:
@@ -122,13 +135,13 @@ def _image(path: str, image: Asset) -> dict[str, str | None]:
 
 def _party(party: Party) -> str | None:
     if party.size < 0 or party.maximum < 0:
-        return "use numbers that are not negative"
+        return tr("use numbers that are not negative")
 
     if party.size and not party.maximum:
-        return "set the maximum too"
+        return tr("set the maximum too")
 
     if party.size > party.maximum:
-        return "set a size that is not above the maximum"
+        return tr("set a size that is not above the maximum")
 
     return None
 
@@ -140,10 +153,10 @@ def _timestamps(timestamps: Timestamps) -> str | None:
     start, end = timestamps.start, timestamps.end
 
     if start is None and end is None:
-        return "set a start or an end"
+        return tr("set a start or an end")
 
     if start is not None and end is not None and end <= start:
-        return "set an end later than the start"
+        return tr("set an end later than the start")
 
     return None
 
@@ -152,9 +165,13 @@ def _buttons(buttons: list[Button]) -> Iterator[tuple[str, str | None]]:
     filled = [(i, button) for i, button in enumerate(buttons) if button.label or button.url]
 
     if len(filled) > MAX_BUTTONS:
-        yield "buttons", f"keep at most {MAX_BUTTONS} buttons, now {len(filled)}"
+        text = tr("keep at most {limit} buttons, now {count}", limit=MAX_BUTTONS, count=len(filled))
+        yield "buttons", text
 
     for i, button in filled:
         label, url = button.label, button.url
-        yield f"buttons.{i}.label", _longer(label, MAX_BUTTON_LABEL) if label else "enter a label"
-        yield f"buttons.{i}.url", _url(url, MAX_BUTTON_URL) if url else "enter a link"
+        yield (
+            f"buttons.{i}.label",
+            _longer(label, MAX_BUTTON_LABEL) if label else tr("enter a label"),
+        )
+        yield f"buttons.{i}.url", _url(url, MAX_BUTTON_URL) if url else tr("enter a link")

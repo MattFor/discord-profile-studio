@@ -14,6 +14,7 @@ from discord_profile_studio.auth.find import (
 from discord_profile_studio.auth.store import TokenStore
 from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.core.exceptions import StudioError
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.gui import files
 from discord_profile_studio.gui.components.background import run_in_background
 from discord_profile_studio.gui.editor.account_dialogs import GAP, Form, describe, wrapped
@@ -21,13 +22,13 @@ from discord_profile_studio.gui.editor.fields import STACK_GAP
 from discord_profile_studio.gui.tokens import TokenAccess
 from discord_profile_studio.widgets.api import PORTAL_URL, Application, WidgetApi, token_account
 
-INTRO = (
+INTRO = tr(
     "Takes the bot tokens and client secrets of own applications. Copy one in the Developer "
     "Portal and come back to this window, or choose the folder of a bot. Nothing is stored "
     "before Store is chosen."
 )
-NOTHING = "Nothing found yet"
-CLIPBOARD = "the clipboard"
+NOTHING = tr("Nothing found yet")
+CLIPBOARD = tr("the clipboard")
 
 
 class FindForm(Form):
@@ -57,12 +58,12 @@ class FindForm(Form):
         row.pack(fill="x", pady=(STACK_GAP, 0))
         portal = ttk.Button(
             row,
-            text="Open portal",
+            text=tr("Open portal"),
             style="Panel.TButton",
             command=lambda: webbrowser.open(PORTAL_URL),
         )
         folder = ttk.Button(
-            row, text="Choose folder...", style="Panel.TButton", command=self.choose_folder
+            row, text=tr("Choose folder..."), style="Panel.TButton", command=self.choose_folder
         )
         portal.pack(side="left")
         folder.pack(side="left", padx=(GAP, 0))
@@ -70,12 +71,12 @@ class FindForm(Form):
         self.results.pack(fill="x", pady=(GAP, 0))
 
         self.buttons += [portal, folder]
-        self.store_button = self._footer("Store", self.submit, "Panel.Accent.TButton")
+        self.store_button = self._footer(tr("Store"), self.submit, "Panel.Accent.TButton")
         self.first = folder
 
         self._say(NOTHING)
         environment = "\n".join(f"{name}={value}" for name, value in os.environ.items())
-        self._add(credentials(environment, "the environment"))
+        self._add(credentials(environment, tr("the environment")))
         self.look()
 
     def forget(self) -> None:
@@ -96,7 +97,12 @@ class FindForm(Form):
         if COPIED_ID.fullmatch(text):
             if text != self.client_id.get():
                 self.client_id.set(text)
-                self._say(f"Application {text}. Now copy its bot token or its client secret")
+                self._say(
+                    tr(
+                        "Application {application}. Now copy its bot token or its client secret",
+                        application=text,
+                    )
+                )
 
             return
 
@@ -110,7 +116,7 @@ class FindForm(Form):
 
     def choose_folder(self) -> None:
         with self.tokens.guard():
-            chosen = files.folder(self, "Folder of the bot")
+            chosen = files.folder(self, tr("Folder of the bot"))
 
         if not chosen:
             return
@@ -121,12 +127,12 @@ class FindForm(Form):
             if isinstance(result, Exception):
                 self._say(describe(result), problem=True)
             elif not result:
-                self._say(f"No bot token or client secret in {chosen}")
+                self._say(tr("No bot token or client secret in {chosen}", chosen=chosen))
             else:
                 self._add(result)
-                self._say(f"Found {len(self.found)}")
+                self._say(tr("Found {count}", count=len(self.found)))
 
-        self._say(f"Looking in {chosen}...")
+        self._say(tr("Looking in {chosen}...", chosen=chosen))
         self._set_busy(busy=True)
         run_in_background(self, lambda: search(chosen), finished)
 
@@ -139,32 +145,38 @@ class FindForm(Form):
 
         # Without news the message stays, it can say what Discord refused
         if new:
-            self._say(f"Found {len(self.found)}")
+            self._say(tr("Found {count}", count=len(self.found)))
 
         self._update_store()
 
     def _show(self, found: Found) -> None:
         row = ttk.Frame(self.results, style="Panel.TFrame")
         row.pack(fill="x", pady=(GAP, 0))
-        owner = f" of application {found.application_id}" if found.application_id else ""
+        about = {"application": found.application_id}
 
         if found.bot:
             chosen = self.chosen[found.value] = tk.BooleanVar(self, value=True)
             ttk.Checkbutton(
                 row,
-                text=f"Bot token{owner}",
+                text=tr("Bot token of application {application}", **about)
+                if found.application_id
+                else tr("Bot token"),
                 variable=chosen,
                 style="Panel.TCheckbutton",
                 command=self._update_store,
             ).pack(anchor="w")
         else:
-            ttk.Label(row, text=f"Client secret{owner}", style="Panel.TLabel").pack(anchor="w")
+            secret = tr("Client secret of application {application}", **about)
+            ttk.Label(row, text=secret, style="Panel.TLabel").pack(anchor="w")
 
-        wrapped(row, f"From {found.source}", "Panel.Muted.TLabel").pack(fill="x")
+        wrapped(row, tr("From {source}", source=found.source), "Panel.Muted.TLabel").pack(fill="x")
 
         if not found.bot:
             button = ttk.Button(
-                row, text="Sign in...", style="Panel.TButton", command=lambda: self.sign_in(found)
+                row,
+                text=tr("Sign in..."),
+                style="Panel.TButton",
+                command=lambda: self.sign_in(found),
             )
             button.pack(anchor="w", pady=(GAP, 0))
             self.buttons.append(button)
@@ -186,7 +198,7 @@ class FindForm(Form):
         self._set_busy(busy=False)
 
         if store is None:
-            self._say("Nothing was stored, the token store did not open", problem=True)
+            self._say(tr("Nothing was stored, the token store did not open"), problem=True)
             return
 
         tokens = [self.found[value] for value, chosen in self.chosen.items() if chosen.get()]
@@ -211,9 +223,9 @@ class FindForm(Form):
 
             names = ", ".join(f"{one.name} ({one.id})" for one in self.kept)
 
-            return "\n".join([f"Stored the bot token of {names}", *refused])
+            return "\n".join([tr("Stored the bot token of {names}", names=names), *refused])
 
-        self._work("Checking with Discord...", work)
+        self._work(tr("Checking with Discord..."), work)
 
     def _finished(self, result: str | Exception) -> None:
         if self.kept:

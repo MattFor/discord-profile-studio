@@ -5,12 +5,13 @@ from tkinter import ttk
 
 from discord_profile_studio.auth.redaction import scrub
 from discord_profile_studio.core import activity
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.gui import theme
 from discord_profile_studio.gui.components.tooltip import Tooltip
 
 PADDING = (16, 8)
-PRESENCE_TIP = "Rich Presence runs in a background process and stays on after the window closes"
-QUIET = "No requests yet"
+PRESENCE_TIP = tr("Rich Presence runs in a background process and stays on after the window closes")
+QUIET = tr("No requests yet")
 # Calls the console's tip lists
 KEPT = 8
 CONSOLE_MS = 200

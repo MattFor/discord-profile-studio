@@ -50,6 +50,18 @@ class Timestamps:
     end: int | None = None
 
 
+# When the studio shows the presence by itself. Every condition that is set has to hold
+@dataclass(slots=True)
+class When:
+    # The name of a program that runs, like blender or blender.exe
+    program: str = ""
+    # Local times of day, HH:MM. An end before the start is on the next day
+    start: str = ""
+    end: str = ""
+    # In turns with the others that take turns
+    rotate: bool = False
+
+
 @dataclass(slots=True)
 class Presence:
     client_id: str = ""
@@ -65,3 +77,4 @@ class Presence:
     party: Party = field(default_factory=Party)
     timestamps: Timestamps = field(default_factory=Timestamps)
     buttons: list[Button] = field(default_factory=list)
+    when: When = field(default_factory=When)

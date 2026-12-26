@@ -169,6 +169,7 @@ def test_the_ring_follows_what_happens_in_the_window(application: Application):
     tour = application.tour
     assert tour is not None
     tour.forward()
+    tour.forward()
     field = tour.at
 
     application.fold(folded=False)

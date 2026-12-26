@@ -7,6 +7,7 @@ from PIL import Image, ImageOps, ImageTk
 
 from discord_profile_studio.core.color import to_int
 from discord_profile_studio.core.exceptions import StorageError, ValidationError
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.gui import files, theme
 from discord_profile_studio.gui.components.accent_dialog import AccentDialog
 from discord_profile_studio.gui.editor.fields import LabelledEntry, LabelledField
@@ -17,9 +18,12 @@ LINES = 5
 SWATCH = 32
 GAP = 8
 THUMB = (112, 56)
-KINDS = [("Pictures", ("*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp")), ("All files", ("*",))]
-NO_PICTURE = "No picture"
-GONE = "The picture is gone, choose it again"
+KINDS = [
+    (tr("Pictures"), ("*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp")),
+    (tr("All files"), ("*",)),
+]
+NO_PICTURE = tr("No picture")
+GONE = tr("The picture is gone, choose it again")
 FIRST = "#5865F2"
 
 
@@ -115,7 +119,7 @@ class LabelledColour(LabelledEntry):
         super().build()
         self.swatch = tk.Frame(self, width=SWATCH, height=SWATCH)
         self.swatch.grid(row=1, column=1, padx=(GAP, 0))
-        button = ttk.Button(self, text="Choose...", style="Panel.TButton", command=self.choose)
+        button = ttk.Button(self, text=tr("Choose..."), style="Panel.TButton", command=self.choose)
         button.grid(row=1, column=2, sticky="ns", padx=(GAP, 0))
         self.note.grid(columnspan=3)
         self.note.grid_remove()
@@ -171,10 +175,10 @@ class PictureField(ttk.Frame):
         self.thumb.grid(row=1, column=0, rowspan=2, sticky="w", padx=(0, 12))
         row = ttk.Frame(self, style="Panel.TFrame")
         row.grid(row=1, column=1, sticky="w")
-        choose = ttk.Button(row, text="Choose...", style="Panel.TButton", command=self.choose)
+        choose = ttk.Button(row, text=tr("Choose..."), style="Panel.TButton", command=self.choose)
         choose.pack(side="left")
         self.remove_button = ttk.Button(
-            row, text="Remove", style="Panel.TButton", command=lambda: self.variable.set("")
+            row, text=tr("Remove"), style="Panel.TButton", command=lambda: self.variable.set("")
         )
         self.remove_button.pack(side="left", padx=(GAP, 0))
         notice = ttk.Label(self, textvariable=self.notice, style="Panel.Muted.TLabel")

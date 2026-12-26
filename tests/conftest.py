@@ -2,6 +2,9 @@ import contextlib
 import gc
 import ipaddress
 import json
+
+# Before the window is imported, which reads its language from the settings
+import os
 import shutil
 import socket
 import struct
@@ -17,6 +20,8 @@ from pathlib import Path
 from tkinter import TclError
 from types import SimpleNamespace
 from typing import Any, override
+
+os.environ["DPS_LANGUAGE"] = "en"
 
 import httpx
 import pytest

@@ -3,6 +3,7 @@ from collections.abc import Sequence
 from tkinter import font as tkfont, ttk
 from typing import TypedDict, Unpack
 
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.gui.components.entry import bind_select_all
 
 LABEL_WIDTH = 20
@@ -200,8 +201,12 @@ class ButtonRow(ttk.Frame):
     def __init__(self, master: tk.Misc, index: int, **placing: Unpack[Placing]) -> None:
         super().__init__(master)
         self.index = index
-        self.label = LabelledEntry(self, f"Button {index + 1} label", limit=None, **placing)
-        self.url = LabelledEntry(self, f"Button {index + 1} URL", limit=None, **placing)
+        self.label = LabelledEntry(
+            self, tr("Button {number} label", number=index + 1), limit=None, **placing
+        )
+        self.url = LabelledEntry(
+            self, tr("Button {number} URL", number=index + 1), limit=None, **placing
+        )
         self.configure(style=f"{self.label.prefix}TFrame")
 
     def build(self) -> None:

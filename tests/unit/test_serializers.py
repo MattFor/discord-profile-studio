@@ -21,6 +21,7 @@ from discord_profile_studio.models import (
     Widget,
     WidgetField,
 )
+from discord_profile_studio.models.presence import When
 from discord_profile_studio.storage.serializers import (
     favourite_from_dict,
     favourite_to_dict,
@@ -41,6 +42,7 @@ def favourite(favourite: Favourite) -> Favourite:
         "widget_bottom": Surface("widget_bottom_stats", {"stat_1.value": level})
     }
     favourite.profile = Profile("Owl", about="One\nTwo", primary_color="#2F6F5E")
+    favourite.presence.when = When("blender", "22:00", "02:00", rotate=True)
     return favourite
 
 
@@ -61,6 +63,7 @@ def version_1_document() -> dict[str, Any]:
             "party": {"size": 0, "maximum": 0},
             "timestamps": {"mode": "since_start", "start": None, "end": None},
             "buttons": [{"label": "Repo", "url": "https://example.com"}],
+            "when": {"program": "blender", "start": "22:00", "end": "02:00", "rotate": True},
         },
         "widgets": [
             {

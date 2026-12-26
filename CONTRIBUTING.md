@@ -19,6 +19,18 @@ make test
 To see the window as on a new computer, run `dps gui --first-launch`. It opens beside a running studio, with the default
 size and the quick guide, and saves no layout. The favourites and the settings are the real ones.
 
+## Translations
+
+The texts of the window are in `site/languages/CODE.json`, one file for each language: the English text, then the
+translation. To correct one, edit the file and run `make languages`. Keep the names in braces, such as `{count}`. A text
+with other names in braces is dropped.
+
+`python tools/languages.py --missing CODE` prints the texts that a language lacks. A new language also needs a line in
+`storage/languages.py`.
+
+In the code, `tr("Text {name}", name=name)` marks a text of the window. Give it a whole sentence and never a joined one,
+because the order of words differs between languages.
+
 ## Conventions
 
 - Ruff handles both linting and formatting; basedpyright runs in `recommended` mode.

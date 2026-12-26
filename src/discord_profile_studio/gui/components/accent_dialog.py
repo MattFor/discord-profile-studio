@@ -2,10 +2,11 @@ import tkinter as tk
 from collections.abc import Callable
 from tkinter import ttk
 
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.gui.components.color_picker import WIDTH, ColorPicker
 from discord_profile_studio.gui.components.prompt import attach, centre
 
-NOTE = "The main button, the open item and the focused field use this colour."
+NOTE = tr("The main button, the open item and the focused field use this colour.")
 
 
 # The window changes at once, so the dialog only has to be closed. Without a default there is
@@ -19,7 +20,7 @@ class AccentDialog(tk.Toplevel):
         chosen: str,
         default: str,
         on_change: Callable[[str], None],
-        title: str = "Accent colour",
+        title: str = tr("Accent colour"),
         note: str = NOTE,
     ) -> None:
         super().__init__(parent)
@@ -48,11 +49,11 @@ class AccentDialog(tk.Toplevel):
 
         buttons = ttk.Frame(body)
         buttons.pack(fill="x")
-        done = ttk.Button(buttons, text="Done", style="Accent.TButton", command=self.destroy)
+        done = ttk.Button(buttons, text=tr("Done"), style="Accent.TButton", command=self.destroy)
         done.pack(side="right")
 
         if self.default:
-            reset = ttk.Button(buttons, text="Use default", command=self.reset)
+            reset = ttk.Button(buttons, text=tr("Use default"), command=self.reset)
             reset.pack(side="right", padx=(0, 8))
 
         self.bind("<Return>", lambda _: self.destroy())

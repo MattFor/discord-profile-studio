@@ -29,6 +29,7 @@ from discord_profile_studio.models import (
     TimestampMode,
     Timestamps,
 )
+from discord_profile_studio.models.presence import When
 
 pytestmark = pytest.mark.gui
 
@@ -220,6 +221,10 @@ def test_the_form_shows_every_value(section: RpcSection):
         "buttons.0.url": "https://example.com",
         "buttons.1.label": "Docs",
         "buttons.1.url": "https://example.org",
+        "when.program": "",
+        "when.start": "",
+        "when.end": "",
+        "when.rotate": "Takes no turns",
     }
 
 
@@ -554,6 +559,7 @@ def test_another_favourite_shows_nothing_of_the_previous_one(
         "activity_type": "Playing",
         "status_display": "Name",
         "timestamps.mode": "None",
+        "when.rotate": "Takes no turns",
     }
     assert {path: text(section, path) for path in section.fields if text(section, path)} == defaults
     assert not marks(section)
@@ -627,7 +633,11 @@ def test_the_rail_sums_up_every_page(section: RpcSection):
         "party": "2 of 5",
         "time": "Custom",
         "buttons": "Repo, Docs",
+        "when": "Never",
     }
+
+    section.from_model(Presence(client_id=CLIENT, when=When("blender", "", "02:00", rotate=True)))
+    assert summaries(section)["when"] == "blender, 00:00 - 02:00, Takes turns"
 
     section.from_model(Presence(client_id=CLIENT))
     assert summaries(section) == {
@@ -637,7 +647,20 @@ def test_the_rail_sums_up_every_page(section: RpcSection):
         "party": "Not shown",
         "time": "None",
         "buttons": "No buttons",
+        "when": "Never",
     }
+
+
+def test_the_conditions_are_edited_like_the_other_fields(state: AppState, section: RpcSection):
+    section.fields["when.program"].variable.set("blender")
+    section.fields["when.start"].variable.set("9:00")
+    section.fields["when.rotate"].variable.set("Takes turns with the others")
+
+    assert state.current.presence.when == When("blender", "9:00", rotate=True)
+    assert section.fields["when.start"].problem.get() == "Write a time of day as HH:MM"
+
+    section.fields["when.start"].variable.set("09:00")
+    assert not section.fields["when.start"].problem.get()
 
 
 def test_the_rail_shows_values_with_line_breaks_on_one_line(section: RpcSection):
@@ -657,11 +680,11 @@ def test_problems_on_closed_pages_reach_the_rail_until_they_are_fixed(section: R
     put(section, "timestamps.start", "2027-")
     put(section, "buttons.1.url", "")
     assert to_fix(section) == {
-        "text": "2 fields to fix",
-        "images": "1 field to fix",
-        "party": "1 field to fix",
-        "time": "1 field to fix",
-        "buttons": "1 field to fix",
+        "text": "To fix: 2",
+        "images": "To fix: 1",
+        "party": "To fix: 1",
+        "time": "To fix: 1",
+        "buttons": "To fix: 1",
     }
 
     put(section, "party.size", "2")
@@ -673,7 +696,7 @@ def test_problems_of_buttons_without_a_row_reach_the_rail(section: RpcSection):
     buttons = [Button(f"B{i}", "https://example.com") for i in range(3)]
     section.from_model(Presence(client_id=CLIENT, buttons=buttons))
 
-    assert to_fix(section) == {"buttons": "1 field to fix"}
+    assert to_fix(section) == {"buttons": "To fix: 1"}
 
 
 def test_opening_a_page_starts_at_its_top(root: tk.Tk, section: RpcSection):

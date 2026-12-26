@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import font as tkfont
 from typing import Any
 
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.gui.preview.applications import ApplicationStore
 from discord_profile_studio.gui.preview.images import ImageStore
 from discord_profile_studio.gui.preview.renderer import (
@@ -34,17 +35,17 @@ from discord_profile_studio.models.presence import ActivityType, Presence
 from discord_profile_studio.rpc.payload import to_payload
 
 HEADERS = {
-    ActivityType.PLAYING: "Playing",
-    ActivityType.LISTENING: "Listening to",
-    ActivityType.WATCHING: "Watching",
-    ActivityType.COMPETING: "Competing in",
+    ActivityType.PLAYING: tr("Playing"),
+    ActivityType.LISTENING: tr("Listening to"),
+    ActivityType.WATCHING: tr("Watching"),
+    ActivityType.COMPETING: tr("Competing in"),
 }
 # The icon before the time since the start, a controller for the others
 CLOCKS = {ActivityType.LISTENING: "music", ActivityType.WATCHING: "screen"}
 # The activity types Discord draws a progress bar for
 TRACKS = (ActivityType.LISTENING, ActivityType.WATCHING)
 # Until the application's own name is known
-PLACEHOLDER = "Application name"
+PLACEHOLDER = tr("Application name")
 PLACEHOLDER_INK = Ink(LABEL_INK.fill, TITLE_INK.font)
 TIME_INK = Ink(GREEN, CAPTION)
 ICON = 12
@@ -189,7 +190,7 @@ class PresenceCard:
     ) -> int:
         paint = self.renderer
         left, top = at
-        party = f"{size[0]} of {size[1]}"
+        party = tr("{size} of {maximum}", size=size[0], maximum=size[1])
         party = f" ({party})" if state else party
         behind = 0
 

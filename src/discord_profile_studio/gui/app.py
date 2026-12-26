@@ -4,7 +4,7 @@ import sys
 import tkinter as tk
 import webbrowser
 from collections.abc import Callable, Collection, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
 from tkinter import messagebox, ttk
@@ -18,14 +18,16 @@ from discord_profile_studio.core.exceptions import (
     FavouriteNotFoundError,
     StudioError,
 )
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.paths import favourites_file
-from discord_profile_studio.gui import files, fonts, layout, motion, theme
+from discord_profile_studio.gui import files, fonts, language, layout, motion, theme
 from discord_profile_studio.gui.components import icons
 from discord_profile_studio.gui.components.accent_dialog import AccentDialog
 from discord_profile_studio.gui.components.background import run_in_background
 from discord_profile_studio.gui.components.header import Header
 from discord_profile_studio.gui.components.icon_button import IconButton
+from discord_profile_studio.gui.components.language_dialog import LanguageDialog
 from discord_profile_studio.gui.components.prompt import ask_text
 from discord_profile_studio.gui.components.status_bar import StatusBar, sentence
 from discord_profile_studio.gui.components.tooltip import Tooltip
@@ -44,7 +46,7 @@ from discord_profile_studio.gui.errors import unexpected
 from discord_profile_studio.gui.favourites.panel import FavouritesPanel
 from discord_profile_studio.gui.favourites.strip import FavouritesStrip
 from discord_profile_studio.gui.guide import Guide
-from discord_profile_studio.gui.history import differing
+from discord_profile_studio.gui.history import PARTS, differing
 from discord_profile_studio.gui.layout import WindowLayout
 from discord_profile_studio.gui.motion import QUICK_MS, SLIDE_MS, Motion, between
 from discord_profile_studio.gui.preview.panel import PreviewPanel
@@ -52,15 +54,18 @@ from discord_profile_studio.gui.sections import Section
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.gui.tour import Stop, Tour
 from discord_profile_studio.models.favourite import Favourite
+from discord_profile_studio.players import PlayerPresence
+from discord_profile_studio.rpc import ipc
 from discord_profile_studio.rpc.background import Shown, Status
-from discord_profile_studio.storage import draft
+from discord_profile_studio.storage import draft, languages
 from discord_profile_studio.storage.document import free_name
+from discord_profile_studio.storage.languages import LANGUAGES
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.system import login, monitors
 from discord_profile_studio.system.launcher import TITLE, WINDOW_CLASS
 
-BUSY = "The presence is busy, try again in a moment"
-NEW_NAME = "New favourite"
+BUSY = tr("The presence is busy, try again in a moment")
+NEW_NAME = tr("New favourite")
 PRESENCE_POLL_MS = 3000
 # From an edit to its draft on the disk
 DRAFT_MS = 1000
@@ -79,19 +84,23 @@ UNSAFE = re.compile(r'[\x00-\x1f<>:"/\\|?*]+')
 LISTED = 25
 JSON = ("*.json",)
 IMPORTS = [
-    ("Favourites", (*JSON, "*.crp", "*.config")),
-    ("Discord Profile Studio exports", JSON),
-    ("CustomRP presets", ("*.crp",)),
-    ("CustomRP settings", ("*.config",)),
-    ("All files", ("*",)),
+    (tr("Favourites"), (*JSON, "*.crp", "*.config")),
+    (tr("Discord Profile Studio exports"), JSON),
+    (tr("CustomRP presets"), ("*.crp",)),
+    (tr("CustomRP settings"), ("*.config",)),
+    (tr("All files"), ("*",)),
 ]
-EXPORTS = [("Favourites", JSON), ("All files", ("*",))]
-NO_FAVOURITES = "No favourites yet"
+EXPORTS = [(tr("Favourites"), JSON), (tr("All files"), ("*",))]
+NO_FAVOURITES = tr("No favourites yet")
 
 ISSUES_URL = "https://github.com/MattFor/discord-profile-studio/issues"
 SUPPORT_URL = "https://ko-fi.com/mattfor"
 
 type Notify = Callable[[str, str], bool]
+
+TURN_MINUTES = (1, 5, 10, 30, 60)
+# To take the music off the profile before the studio ends
+MUSIC_STOP_S = 1.0
 
 log = get(__name__)
 
@@ -171,6 +180,15 @@ class Application(tk.Tk):
             layout.PREVIEW_MIN_WIDTH,
         )
         self.normal = WindowLayout()
+        # The next window opens right after this one
+        self.again: bool = False
+        self.switching = tk.BooleanVar(self)
+        self.switch_busy: bool = False
+        self.turn_minutes = tk.IntVar(self, 10)
+        self.player = tk.StringVar(self)
+        self.discord_client = tk.IntVar(self)
+        self.music: PlayerPresence | None = None
+        self.music_problem: str = ""
         self.folded = tk.BooleanVar(value=self.normal.folded)
         # Of the check marks in the menus
         self.animated = tk.BooleanVar(value=motion.enabled())
@@ -309,7 +327,11 @@ class Application(tk.Tk):
         self.editor.read()
         name = self.open_name
         self.favourites.select(name)
-        self.report(f"Brought back the unsaved {f'changes to {name}' if name else 'favourite'}")
+        self.report(
+            tr("Brought back the unsaved changes to {name}", name=name)
+            if name
+            else tr("Brought back the unsaved favourite")
+        )
 
         if asked and asked != name:
             self.after_idle(self.load, asked)
@@ -344,10 +366,10 @@ class Application(tk.Tk):
 
     def _build_buttons(self) -> None:
         row = self.status.buttons
-        self.show_button = ttk.Button(row, text="Show presence", command=self.show_presence)
-        self.stop_button = ttk.Button(row, text="Stop", command=self.stop_presence)
-        save_as = ttk.Button(row, text="Save as...", command=self.save_as)
-        save = ttk.Button(row, text="Save", command=self.save)
+        self.show_button = ttk.Button(row, text=tr("Show presence"), command=self.show_presence)
+        self.stop_button = ttk.Button(row, text=tr("Stop"), command=self.stop_presence)
+        save_as = ttk.Button(row, text=tr("Save as..."), command=self.save_as)
+        save = ttk.Button(row, text=tr("Save"), command=self.save)
         save.configure(style="Header.Accent.TButton")
 
         for button in (self.show_button, self.stop_button, save_as):
@@ -358,11 +380,11 @@ class Application(tk.Tk):
 
         Tooltip(
             self.show_button,
-            "Show the loaded favourite's Rich Presence on the Discord profile (F5)",
+            tr("Show the loaded favourite's Rich Presence on the Discord profile") + " (F5)",
         )
         Tooltip(
             self.stop_button,
-            f"Stop the presence running in the background ({self.shift_label()}F5)",
+            tr("Stop the presence running in the background") + f" ({self.shift_label()}F5)",
         )
 
     def _build_side(self) -> None:
@@ -375,15 +397,15 @@ class Application(tk.Tk):
         fold = IconButton(
             self.favourites.header,
             icons.FOLD,
-            "Fold the favourites",
+            tr("Fold the favourites"),
             lambda: self.fold(folded=True),
         )
         fold.pack(side="right")
         new = ttk.Button(
-            self.favourites.header, text="New", style="Sidebar.Toolbutton", command=self.new
+            self.favourites.header, text=tr("New"), style="Sidebar.Toolbutton", command=self.new
         )
         new.pack(side="right")
-        Tooltip(new, f"Start a blank favourite ({self.key_label('N')})")
+        Tooltip(new, tr("Start a blank favourite") + f" ({self.key_label('N')})")
 
     def fold(self, *, folded: bool) -> None:
         self.folded.set(folded)
@@ -443,7 +465,7 @@ class Application(tk.Tk):
 
         # By this name macOS fills it with its own entries
         if self.aqua:
-            self.header.menu("Window", name="window")
+            self.header.menu(tr("Window"), name="window")
 
         self._help_menu()
         self.header.finish()
@@ -455,53 +477,55 @@ class Application(tk.Tk):
 
     def _file_menu(self) -> None:
         key = self.key_label
-        file = self.header.menu("File")
-        file.add_command(label="New", accelerator=key("N"), command=self.new)
+        file = self.header.menu(tr("File"))
+        file.add_command(label=tr("New"), accelerator=key("N"), command=self.new)
         favourites = tk.Menu(file, tearoff=False)
         favourites.configure(postcommand=lambda: self._list_favourites(favourites))
-        file.add_cascade(label="Open", menu=favourites)
+        file.add_cascade(label=tr("Open"), menu=favourites)
         self.header.rule(file)
-        file.add_command(label="Save", accelerator=key("S"), command=self.save)
-        file.add_command(label="Save as...", accelerator=key("S", shift=True), command=self.save_as)
-        file.add_command(label="Revert to saved...", command=self.revert)
+        file.add_command(label=tr("Save"), accelerator=key("S"), command=self.save)
+        file.add_command(
+            label=tr("Save as..."), accelerator=key("S", shift=True), command=self.save_as
+        )
+        file.add_command(label=tr("Revert to saved..."), command=self.revert)
         self.header.rule(file)
-        file.add_command(label="Rename...", command=self.rename_current)
-        file.add_command(label="Duplicate", command=lambda: self.duplicate(self.open_name))
-        file.add_command(label="Delete", command=lambda: self.delete(self.open_name))
+        file.add_command(label=tr("Rename..."), command=self.rename_current)
+        file.add_command(label=tr("Duplicate"), command=lambda: self.duplicate(self.open_name))
+        file.add_command(label=tr("Delete"), command=lambda: self.delete(self.open_name))
         self.header.rule(file)
-        file.add_command(label="Import...", accelerator=key("O"), command=self.import_files)
-        file.add_command(label="Export...", command=self.export_current)
+        file.add_command(label=tr("Import..."), accelerator=key("O"), command=self.import_files)
+        file.add_command(label=tr("Export..."), command=self.export_current)
         self.header.rule(file)
 
         settings = tk.Menu(file, tearoff=False, postcommand=self._read_settings)
         settings.add_checkbutton(
-            label="Keep running in the tray when closed",
+            label=tr("Keep running in the tray when closed"),
             variable=self.close_to_tray,
             command=lambda: self.set_close_to_tray(on=self.close_to_tray.get()),
         )
         settings.add_checkbutton(
-            label="Start in the tray at login",
+            label=tr("Start in the tray at login"),
             variable=self.autostart,
             command=lambda: self.set_autostart(on=self.autostart.get()),
         )
         settings.add_checkbutton(
-            label="Show the last presence at the start",
+            label=tr("Show the last presence at the start"),
             variable=self.autoconnect,
             command=lambda: self.set_autoconnect(on=self.autoconnect.get()),
         )
-        file.add_cascade(label="Settings", menu=settings)
+        file.add_cascade(label=tr("Settings"), menu=settings)
         self.header.rule(file)
 
         # macOS puts Quit in the application menu and routes Command-Q to tk::mac::Quit
         if self.aqua:
-            file.add_command(label="Close", accelerator=key("W"), command=self.close)
+            file.add_command(label=tr("Close"), accelerator=key("W"), command=self.close)
             self.createcommand("tk::mac::Quit", self.request_quit)
             # A click on the icon in the Dock
             self.createcommand("tk::mac::ReopenApplication", self.reveal)
         elif sys.platform == "win32":
-            file.add_command(label="Exit", accelerator="Alt+F4", command=self.request_quit)
+            file.add_command(label=tr("Exit"), accelerator="Alt+F4", command=self.request_quit)
         else:
-            file.add_command(label="Quit", accelerator=key("Q"), command=self.request_quit)
+            file.add_command(label=tr("Quit"), accelerator=key("Q"), command=self.request_quit)
 
         file.configure(postcommand=lambda: self._ready(file))
 
@@ -510,11 +534,11 @@ class Application(tk.Tk):
         saved, dirty = bool(self.open_name), self.state_store.dirty
 
         for label, ready in (
-            ("Revert to saved...", saved and dirty),
-            ("Rename...", saved),
-            ("Duplicate", saved),
-            ("Delete", saved),
-            ("Export...", saved),
+            (tr("Revert to saved..."), saved and dirty),
+            (tr("Rename..."), saved),
+            (tr("Duplicate"), saved),
+            (tr("Delete"), saved),
+            (tr("Export..."), saved),
         ):
             file.entryconfigure(label, state="normal" if ready else "disabled")
 
@@ -525,17 +549,19 @@ class Application(tk.Tk):
         self.autoconnect.set(autoconnect)
 
     def _edit_menu(self) -> None:
-        edit = self.header.menu("Edit")
-        edit.add_command(label="Undo", accelerator=self.key_label("Z"), command=self.undo)
+        edit = self.header.menu(tr("Edit"))
+        edit.add_command(label=tr("Undo"), accelerator=self.key_label("Z"), command=self.undo)
         edit.add_command(
-            label="Redo", accelerator=self.key_label("Z", shift=True), command=self.redo
+            label=tr("Redo"), accelerator=self.key_label("Z", shift=True), command=self.redo
         )
 
         def ready() -> None:
             history, deleted = self.state_store.history, self._deleted()
             edit.entryconfigure(
                 0,
-                label=f"Undo the deletion of {deleted.favourite.name}" if deleted else "Undo",
+                label=tr("Undo the deletion of {name}", name=deleted.favourite.name)
+                if deleted
+                else tr("Undo"),
                 state="normal" if deleted or history.at else "disabled",
             )
             last = history.at == len(history.steps) - 1
@@ -561,7 +587,8 @@ class Application(tk.Tk):
         elif len(names) > LISTED:
             self.header.rule(menu)
             menu.add_command(
-                label=f"All {len(names)} favourites", command=lambda: self.fold(folded=False)
+                label=tr("All {count} favourites", count=len(names)),
+                command=lambda: self.fold(folded=False),
             )
 
         self.header.dress(menu)
@@ -572,9 +599,9 @@ class Application(tk.Tk):
             self.load(name)
 
     def _view_menu(self) -> None:
-        view = self.header.menu("View")
+        view = self.header.menu(tr("View"))
         view.add_checkbutton(
-            label="Favourites",
+            label=tr("Favourites"),
             variable=self.folded,
             onvalue=False,
             offvalue=True,
@@ -585,42 +612,119 @@ class Application(tk.Tk):
 
         for name in theme.THEMES:
             themes.add_radiobutton(
-                label=name.title(),
+                label=tr("Dark") if name == "dark" else tr("Light"),
                 value=name,
                 variable=self.theme_name,
                 command=lambda: self.set_theme(self.theme_name.get()),
             )
 
-        view.add_cascade(label="Theme", menu=themes, underline=0)
-        view.add_command(label="Accent colour...", command=self.choose_accent, underline=0)
+        view.add_cascade(label=tr("Theme"), menu=themes, underline=0)
+        view.add_command(label=tr("Accent colour..."), command=self.choose_accent, underline=0)
         view.add_checkbutton(
-            label="Animations",
+            label=tr("Animations"),
             variable=self.animated,
             command=lambda: self.set_animations(on=self.animated.get()),
             underline=1,
         )
+        # Also in English, to find the way back from a language that was picked by mistake
+        name = tr("Language...")
+        shown = name if name == "Language..." else f"{name} (Language)"
+        view.add_command(label=shown, command=self.choose_language, underline=0)
 
     def _presence_menu(self) -> None:
-        self.presence_menu = presence = self.header.menu("Presence")
-        presence.add_command(label="Show", accelerator="F5", command=self.show_presence)
+        self.presence_menu = presence = self.header.menu(tr("Presence"))
+        presence.add_command(label=tr("Show"), accelerator="F5", command=self.show_presence)
         stop = f"{self.shift_label()}F5"
-        presence.add_command(label="Stop", accelerator=stop, command=self.stop_presence)
+        presence.add_command(label=tr("Stop"), accelerator=stop, command=self.stop_presence)
+        self.header.rule(presence)
+        presence.add_checkbutton(
+            label=tr("Switch automatically"),
+            variable=self.switching,
+            command=lambda: self.set_switching(on=self.switching.get()),
+        )
+        turns = tk.Menu(presence, tearoff=False)
+
+        for minutes in TURN_MINUTES:
+            turns.add_radiobutton(
+                label=tr("{count} min", count=minutes),
+                value=minutes,
+                variable=self.turn_minutes,
+                command=lambda: self.set_turn(self.turn_minutes.get()),
+            )
+
+        presence.add_cascade(label=tr("Length of a turn"), menu=turns)
+        self.header.rule(presence)
+        players = tk.Menu(presence, tearoff=False)
+        players.configure(postcommand=lambda: self._list_players(players))
+        presence.add_cascade(label=tr("Music from players"), menu=players)
+        clients = tk.Menu(presence, tearoff=False)
+        clients.configure(postcommand=lambda: self._list_clients(clients))
+        presence.add_cascade(label=tr("Discord client"), menu=clients)
+
+    # The ones that run. Each can have another account
+    def _list_clients(self, menu: tk.Menu) -> None:
+        menu.delete(0, "end")
+
+        with suppress(ConfigError):
+            self.discord_client.set(config.load().discord_client)
+
+        for number in sorted({0, self.discord_client.get(), *ipc.clients()}):
+            menu.add_radiobutton(
+                label=tr("Client {number}", number=number) if number else tr("First that answers"),
+                value=number,
+                variable=self.discord_client,
+                command=lambda number=number: self.set_client(number),
+            )
+
+        self.header.dress(menu)
+
+    def set_client(self, number: int) -> None:
+        if not self._keep(discord_client=number):
+            return
+
+        status = self.presence_status
+
+        if status is None or self.presence_busy:
+            self.report(tr("The next presence goes to the picked Discord client"))
+            return
+
+        def move() -> Shown:
+            self.controller.stop()
+            return self.controller.show(status.name)
+
+        # The running one holds its connection
+        self._presence_task(move, self._shown)
+
+    # The favourite whose look the music gets
+    def _list_players(self, menu: tk.Menu) -> None:
+        menu.delete(0, "end")
+        names = [item.favourite.name for item in self.favourites.items][:LISTED]
+
+        for name in ("", *names):
+            menu.add_radiobutton(
+                label=name or tr("Off"),
+                value=name,
+                variable=self.player,
+                command=lambda name=name: self.set_player(name),
+            )
+
+        self.header.dress(menu)
 
     def _help_menu(self) -> None:
         # The name gives the menu its search field on macOS
-        support = self.header.menu("Help", name="help")
+        support = self.header.menu(tr("Help"), name="help")
 
         # macOS puts an entry of its own at the top, named after the app
         if self.aqua:
             self.createcommand("tk::mac::ShowHelp", self.show_guide)
         else:
-            support.add_command(label="User guide", accelerator="F1", command=self.show_guide)
+            support.add_command(label=tr("User guide"), accelerator="F1", command=self.show_guide)
 
-        support.add_command(label="Quick guide", command=self.show_tour)
-        support.add_command(label="Report a problem", command=lambda: self.browse(ISSUES_URL))
+        support.add_command(label=tr("Quick guide"), command=self.show_tour)
+        support.add_command(label=tr("Report a problem"), command=lambda: self.browse(ISSUES_URL))
         self.header.rule(support)
         support.add_command(
-            label="Support MattFor on Ko-fi", command=lambda: self.browse(SUPPORT_URL)
+            label=tr("Support MattFor on Ko-fi"), command=lambda: self.browse(SUPPORT_URL)
         )
 
     # On the window, not bind_all, so a key pressed in a dialog never runs a second action
@@ -695,7 +799,7 @@ class Application(tk.Tk):
 
     def browse(self, url: str) -> None:
         if not webbrowser.open(url):
-            self.report(f"No browser opened, the address is {url}")
+            self.report(tr("No browser opened, the address is {url}", url=url))
 
     def show_guide(self) -> None:
         if self.guide is None or not self.guide.winfo_exists():
@@ -744,42 +848,63 @@ class Application(tk.Tk):
         return [
             Stop(
                 TITLE,
-                "The studio designs what a Discord profile shows: Rich Presence and widgets. "
-                "These steps go through its window.",
+                tr(
+                    "The studio designs what a Discord profile shows: Rich Presence and widgets. "
+                    "These steps go through its window."
+                ),
             ),
             Stop(
-                "Application",
-                "A presence belongs to an application from the Discord Developer Portal. The "
-                "Application ID on its page there is the client ID here.",
+                tr("Language"),
+                tr(
+                    "This window is in {name}. View > Language... changes it to another one.",
+                    name=LANGUAGES[language.picked()].name,
+                ),
+                lambda: self.header,
+            ),
+            Stop(
+                tr("Application"),
+                tr(
+                    "A presence belongs to an application from the Discord Developer Portal. The "
+                    "Application ID on its page there is the client ID here."
+                ),
                 lambda: presence.fields["client_id"],
             ),
             Stop(
-                "Pages",
-                "The icons open the name, the texts, the images, the party, the time and the "
-                "buttons. A red ring marks a page that has something to fix.",
+                tr("Pages"),
+                tr(
+                    "The icons open the name, the texts, the images, the party, the time and the "
+                    "buttons. A red ring marks a page that has something to fix."
+                ),
                 lambda: presence.rail,
             ),
             Stop(
-                "Tabs",
-                "Presence is the activity under the name. Widgets are the cards on the profile. "
-                "Account keeps the bot tokens and the sign-ins.",
+                tr("Tabs"),
+                tr(
+                    "Presence is the activity under the name. Widgets are the cards on the "
+                    "profile. Profile keeps the name, the pictures and the texts. Account "
+                    "keeps the bot tokens and the sign-in."
+                ),
                 names,
             ),
             Stop(
-                "Preview",
-                "The cards follow every change. Nothing goes to Discord until it is sent.",
+                tr("Preview"),
+                tr("The cards follow every change. Nothing goes to Discord until it is sent."),
                 lambda: self.preview,
             ),
             Stop(
-                "Show and save",
-                "Show presence sends the design to the Discord app on this computer. Save keeps it "
-                "as a favourite.",
+                tr("Show and save"),
+                tr(
+                    "Show presence sends the design to the Discord app on this computer. "
+                    "Save keeps it as a favourite."
+                ),
                 lambda: self.status.buttons,
             ),
             Stop(
-                "Favourites",
-                "The saved designs are behind this edge. A click on it unfolds the list, and a "
-                "click on a favourite opens it. Help > Quick guide shows these steps again.",
+                tr("Favourites"),
+                tr(
+                    "The saved designs are behind this edge. A click on it unfolds the list, and a "
+                    "click on a favourite opens it. Help > Quick guide shows these steps again."
+                ),
                 lambda: self.side,
             ),
         ]
@@ -828,9 +953,11 @@ class Application(tk.Tk):
 
         with self.dialog():
             answer = messagebox.askyesnocancel(
-                "Unsaved changes",
-                f"Save the changes to {name!r}?" if name else "Save the new favourite?",
-                detail="Changes that are not saved are lost.",
+                tr("Unsaved changes"),
+                tr("Save the changes to '{name}'?", name=name)
+                if name
+                else tr("Save the new favourite?"),
+                detail=tr("Changes that are not saved are lost."),
                 icon="warning",
                 parent=self,
             )
@@ -863,9 +990,9 @@ class Application(tk.Tk):
 
         with self.dialog():
             sure = messagebox.askyesno(
-                "Revert to saved",
-                f"Go back to the saved {name!r}?",
-                detail="The changes since the last save are lost.",
+                tr("Revert to saved"),
+                tr("Go back to the saved '{name}'?", name=name),
+                detail=tr("The changes since the last save are lost."),
                 icon="warning",
                 default="no",
                 parent=self,
@@ -876,7 +1003,7 @@ class Application(tk.Tk):
 
         self.state_store.dirty = False
         self.load(name)
-        self.report(f"Went back to the saved {name}")
+        self.report(tr("Went back to the saved {name}", name=name))
 
     def new(self) -> None:
         if not self.confirm_discard():
@@ -892,7 +1019,7 @@ class Application(tk.Tk):
         name = None
 
         if not self.state_store.current.name:
-            name = self._ask_name("Save favourite", "Name of the favourite")
+            name = self._ask_name(tr("Save favourite"), tr("Name of the favourite"))
 
             if name is None:
                 return False
@@ -923,7 +1050,7 @@ class Application(tk.Tk):
             for field, text in left_out.items():
                 field.variable.set(text)
 
-        self._report_saved(f"Saved {saved.name}", left_out)
+        self._report_saved(tr("Saved {name}", name=saved.name), left_out)
         self.list_favourites()
         self.favourites.select(saved.name)
         return not left_out
@@ -947,22 +1074,23 @@ class Application(tk.Tk):
 
         # What was typed is still only in the form, so leaving it has to ask
         self.state_store.dirty = True
-        labels = " and ".join(field.label for field in left_out)
-        verbs = ("is", "was") if len(left_out) == 1 else ("are", "were")
-        self.report(
-            f"{text}, but {labels} {verbs[0]} not valid and {verbs[1]} not saved", error=True
-        )
+        labels = ", ".join(field.label for field in left_out)
+        left = tr("Not saved, because the value is not valid: {fields}", fields=labels)
+        self.report(f"{text}. {left}", error=True)
 
     def _confirm_overwrite(self, conflict: FavouriteConflictError) -> bool:
-        parts = " and ".join(conflict.parts)
+        parts = ", ".join(PARTS[part] for part in conflict.parts)
         self.reveal()
 
         with self.dialog():
             return messagebox.askyesno(
-                "Favourite changed",
-                f"Overwrite the stored {parts} of {conflict.stored.name!r}?",
-                detail=f"The {parts} also changed outside this window. "
-                "Choose No to keep both the stored version and the unsaved changes.",
+                tr("Favourite changed"),
+                tr("Overwrite the stored version of '{name}'?", name=conflict.stored.name),
+                detail=tr(
+                    "This also changed outside the window: {parts}. Choose No to keep both the "
+                    "stored version and the unsaved changes.",
+                    parts=parts,
+                ),
                 icon="warning",
                 default="no",
                 parent=self,
@@ -972,7 +1100,7 @@ class Application(tk.Tk):
         current = self.state_store.current
         taken = self._names()
         initial = free_name(current.name, taken) if current.name else ""
-        name = self._ask_name("Save as", "Name of the new favourite", initial, taken)
+        name = self._ask_name(tr("Save as"), tr("Name of the new favourite"), initial, taken)
 
         if name is None:
             return
@@ -985,7 +1113,7 @@ class Application(tk.Tk):
             self.fail(e)
             return
 
-        self._report_saved(f"Saved as {name}", left_out)
+        self._report_saved(tr("Saved as {name}", name=name), left_out)
         self.list_favourites()
         self.favourites.select(name)
 
@@ -1004,13 +1132,13 @@ class Application(tk.Tk):
             self.fail(e)
             return False
 
-        self.report(f"Renamed {name} to {renamed}")
+        self.report(tr("Renamed {name} to {renamed}", name=name, renamed=renamed))
         self.list_favourites()
         return True
 
     def rename_current(self) -> None:
         name = self.open_name
-        new = self._ask_name("Rename favourite", "New name", name, self._names() - {name})
+        new = self._ask_name(tr("Rename favourite"), tr("New name"), name, self._names() - {name})
 
         if new is not None and new != name:
             self.rename(name, new)
@@ -1025,7 +1153,7 @@ class Application(tk.Tk):
             self.fail(e)
             return
 
-        self.report(f"Duplicated {name} as {copy.name}")
+        self.report(tr("Duplicated {name} as {copy}", name=name, copy=copy.name))
         self.list_favourites()
         self.favourites.set_cursor(self.favourites.find(copy.name), keyboard=True, preview=False)
 
@@ -1056,7 +1184,7 @@ class Application(tk.Tk):
 
         self.list_favourites()
         self.favourites.select(self.open_name)
-        self.report(f"Brought back {name}")
+        self.report(tr("Brought back {name}", name=name))
 
     def redo(self) -> None:
         self._follow_edit(self.state_store.redo(), "redo")
@@ -1064,7 +1192,7 @@ class Application(tk.Tk):
     # Opens the tab of the change, so that it is seen
     def _follow_edit(self, changed: list[str], doing: str) -> None:
         if not changed:
-            self.report(f"There is nothing to {doing}")
+            self.report(tr("There is nothing to {doing}", doing=doing))
             return
 
         self.editor.read()
@@ -1085,12 +1213,12 @@ class Application(tk.Tk):
         if cleared:
             self.editor.read()
 
-        self.report(f"Deleted {name}, {self.key_label('Z')} brings it back")
+        self.report(tr("Deleted {name}, {key} brings it back", name=name, key=self.key_label("Z")))
         self.list_favourites()
 
     def import_files(self) -> None:
         with self.dialog():
-            chosen = files.open_files(self, "Import favourites", IMPORTS)
+            chosen = files.open_files(self, tr("Import favourites"), IMPORTS)
 
         if not chosen:
             return
@@ -1102,13 +1230,15 @@ class Application(tk.Tk):
             return
 
         self.report(
-            f"Imported {names[0]}" if len(names) == 1 else f"Imported {len(names)} favourites"
+            tr("Imported {name}", name=names[0])
+            if len(names) == 1
+            else tr("Imported {count} favourites", count=len(names))
         )
         self.list_favourites()
 
     def export_current(self) -> None:
         try:
-            name = self.controller.check_current("exporting")
+            name = self.controller.check_current()
         except StudioError as e:
             self.fail(e)
             return
@@ -1117,7 +1247,9 @@ class Application(tk.Tk):
 
     def export(self, name: str) -> None:
         with self.dialog():
-            chosen = files.save_file(self, "Export favourite", f"{file_name(name)}.json", EXPORTS)
+            chosen = files.save_file(
+                self, tr("Export favourite"), f"{file_name(name)}.json", EXPORTS
+            )
 
         if not chosen:
             return
@@ -1128,7 +1260,7 @@ class Application(tk.Tk):
             self.fail(e)
             return
 
-        self.report(f"Exported {name} to {chosen}")
+        self.report(tr("Exported {name} to {chosen}", name=name, chosen=chosen))
 
     def show_presence(self) -> None:
         if self.presence_busy:
@@ -1136,12 +1268,12 @@ class Application(tk.Tk):
             return
 
         try:
-            name = self.controller.check_current("showing")
+            name = self.controller.check_current()
         except StudioError as e:
             self._announce(describe(e), error=True)
             return
 
-        self.report(f"Starting the presence of {name}")
+        self.report(tr("Starting the presence of {name}", name=name))
         self._presence_task(lambda: self.controller.show(name), self._shown)
 
     # What a program can put on Discord: the presence and the widgets, when the favourite has them
@@ -1224,27 +1356,32 @@ class Application(tk.Tk):
             self.list_favourites()
             self.load(favourite)
 
-    def request_quit(self) -> None:
+    # False when the window stays
+    def request_quit(self) -> bool:
         if self.modal:
             self.reveal()
-            return
+            return False
 
         account = self.editor.sections[Section.ACCOUNT]
 
         if isinstance(account, AccountSection) and not account.may_leave():
-            return
+            return False
 
         if not self.confirm_discard():
-            return
+            return False
 
         if self.draft_file is not None:
             self.draft_file.unlink(missing_ok=True)
 
         self.save_layout()
         self.on_quit()
+        return True
 
     # Every timer goes with the window, one left behind would call a command that is gone
     def destroy(self) -> None:
+        if self.music is not None:
+            self.music.stop(MUSIC_STOP_S)
+
         for job in self.tk.eval("after info").split():
             self.tk.call("after", "cancel", job)
 
@@ -1265,6 +1402,52 @@ class Application(tk.Tk):
             dialog.build()
             dialog.show()
 
+    def choose_language(self) -> None:
+        with self.dialog():
+            dialog = LanguageDialog(self, language.picked())
+            dialog.build()
+            chosen = dialog.show()
+
+        if chosen is not None and chosen != language.picked():
+            self.set_language(chosen)
+
+    # The texts are read once at the start, so another language needs a new window
+    def set_language(self, code: str) -> None:
+        try:
+            settings = config.load()
+            settings.language = code
+            config.save(settings)
+        except ConfigError as e:
+            self.fail(e)
+            return
+
+        name = LANGUAGES[code].name
+
+        with self.dialog():
+            now = messagebox.askyesno(
+                tr("Language"),
+                tr("Restart the studio in {name} now?", name=name),
+                detail=tr("The presence stays on."),
+                parent=self,
+            )
+
+        if now:
+            self.again = self.request_quit()
+        else:
+            self.report(tr("The studio starts in {name} next time", name=name))
+
+    # A newer studio has new texts, which the next start shows
+    def refresh_language(self) -> None:
+        code = language.picked()
+
+        def finished(result: Exception | None) -> None:
+            if result is not None:
+                log.warning("the language file is older than the studio: %s", result)
+
+        with suppress(StudioError):
+            if languages.outdated(code):
+                run_in_background(self, lambda: languages.install(code), finished)
+
     # Closing keeps the studio in the tray, it starts at login, it shows the last presence
     def read_switches(self) -> tuple[bool, bool, bool]:
         try:
@@ -1283,8 +1466,11 @@ class Application(tk.Tk):
             self.fail(e)
             return
 
-        shows = "shows the last presence" if on else "shows no presence"
-        self.report(f"The studio {shows} at the start")
+        self.report(
+            tr("The studio shows the last presence at the start")
+            if on
+            else tr("The studio shows no presence at the start")
+        )
 
     def set_close_to_tray(self, *, on: bool) -> None:
         try:
@@ -1295,7 +1481,11 @@ class Application(tk.Tk):
             self.fail(e)
             return
 
-        self.report(f"Closing the window {'keeps the studio in the tray' if on else 'quits'}")
+        self.report(
+            tr("Closing the window keeps the studio in the tray")
+            if on
+            else tr("Closing the window quits")
+        )
 
     def set_autostart(self, *, on: bool) -> None:
         try:
@@ -1306,7 +1496,11 @@ class Application(tk.Tk):
             self.fail(e)
             return
 
-        self.report(f"The studio {'starts in the tray' if on else 'does not start'} at login")
+        self.report(
+            tr("The studio starts in the tray at login")
+            if on
+            else tr("The studio does not start at login")
+        )
 
     def set_animations(self, *, on: bool) -> None:
         motion.enable(on=on)
@@ -1319,7 +1513,7 @@ class Application(tk.Tk):
             self.fail(e)
             return
 
-        self.report(f"Animations are {'on' if on else 'off'}")
+        self.report(tr("Animations are on") if on else tr("Animations are off"))
 
     def _restyle(self, name: str, accent: str) -> None:
         self.theme_name.set(theme.apply(self, name, accent))
@@ -1379,9 +1573,13 @@ class Application(tk.Tk):
 
         def check(text: str) -> str | None:
             if not text:
-                return "a favourite needs a name"
+                return tr("a favourite needs a name")
 
-            return f"a favourite named {text!r} already exists" if text in names else None
+            return (
+                tr("a favourite named '{name}' already exists", name=text)
+                if text in names
+                else None
+            )
 
         with self.dialog():
             return ask_text(self, title, prompt, initial, check)
@@ -1409,7 +1607,7 @@ class Application(tk.Tk):
         self.stopping = False
         self.presence_left = True
         self.presence_status = Status(result.name, connected=not result.warning)
-        self._announce(result.warning or f"Showing {result.name}")
+        self._announce(result.warning or tr("Showing {name}", name=result.name))
 
     def _stopped(self, result: str | Exception | None) -> None:
         if isinstance(result, Exception):
@@ -1422,9 +1620,9 @@ class Application(tk.Tk):
 
         if result is None:
             self.stopping = False
-            self._announce("No presence is running")
+            self._announce(tr("No presence is running"))
         else:
-            self._announce(f"Stopped {result}")
+            self._announce(tr("Stopped {result}", result=result))
 
     def _polled(self, result: Status | Exception | None, asked: int) -> None:
         self.polling = False
@@ -1448,11 +1646,120 @@ class Application(tk.Tk):
 
             self._presence_controls()
 
+        self._switch()
+        self._follow_music()
         self.poll_job = self.after(PRESENCE_POLL_MS, self.poll_presence)
+
+    # What the last start had on
+    def resume_automatic(self) -> None:
+        with suppress(ConfigError):
+            settings = config.load()
+            self.switching.set(settings.switching)
+            self.set_turn(settings.turn_minutes, keep=False)
+
+            if settings.player:
+                self._play(settings.player)
+
+    def set_switching(self, *, on: bool) -> None:
+        switcher = self.controller.switcher
+
+        if switcher is None or not self._keep(switching=on):
+            self.switching.set(False)
+            return
+
+        self.switching.set(on)
+        # The favourite for now is shown again
+        switcher.chosen = None
+
+        if not on:
+            self.report(tr("The studio no longer switches the presence"))
+        elif switcher.usable():
+            self.report(tr("The studio switches the presence by the conditions of the favourites"))
+            self._switch()
+        else:
+            self.report(tr("No favourite has a condition yet, the Automatic page sets them"))
+
+    def set_turn(self, minutes: int, *, keep: bool = True) -> None:
+        if keep and not self._keep(turn_minutes=minutes):
+            return
+
+        self.turn_minutes.set(minutes)
+
+        if self.controller.switcher is not None:
+            self.controller.switcher.minutes = max(minutes, 1)
+
+    def _keep(self, **changes: object) -> bool:
+        try:
+            settings = config.load()
+
+            for name, value in changes.items():
+                setattr(settings, name, value)
+
+            config.save(settings)
+        except ConfigError as e:
+            self.fail(e)
+            return False
+
+        return True
+
+    def _switch(self) -> None:
+        switcher = self.controller.switcher
+
+        if switcher is None or not self.switching.get() or self.switch_busy or self.presence_busy:
+            return
+
+        def switched(result: str | Exception | None) -> None:
+            self.switch_busy = False
+
+            if isinstance(result, Exception):
+                self._announce(describe(result), error=True)
+            elif result is not None:
+                self.report(tr("Switched to {name}", name=result))
+                self.poll_presence()
+
+        self.switch_busy = True
+        run_in_background(self, switcher.step, switched, "dps-switch")
+
+    def set_player(self, name: str) -> None:
+        if not self._keep(player=name):
+            return
+
+        self._play(name)
+        self.report(
+            tr("Music from the players shows with {name}", name=name)
+            if name
+            else tr("Music from the players is not shown")
+        )
+
+    def _play(self, name: str) -> None:
+        if self.music is not None:
+            self.music.stop()
+
+        self.player.set(name)
+        self.music = PlayerPresence(self.controller.repository, name) if name else None
+
+        if self.music is not None:
+            self.music.start()
+
+    def _follow_music(self) -> None:
+        if self.music is None:
+            return
+
+        status = self.music.status
+
+        if status.problem and status.problem != self.music_problem:
+            self._announce(status.problem, error=True)
+
+        self.music_problem = status.problem
+
+        # It ended by itself, the setting stays for the next start
+        if not status.running:
+            self.music = None
+            self.player.set("")
 
     # Stopped by something else: the CLI, a crash, the user logging out
     def _lost(self, name: str) -> None:
-        self._announce(f"The presence of {name} stopped")
+        self._announce(tr("The presence of {name} stopped", name=name))
 
     # Presence results can arrive, or the tray can ask, while the window is hidden or in the back
     def _announce(self, text: str, *, error: bool = False) -> None:
@@ -1479,13 +1786,20 @@ class Application(tk.Tk):
         idle = available and not self.presence_busy
         running = status is not None
 
+        track = self.music.status if self.music is not None else None
+
         if not available:
             text = ""
+        elif track is not None and track.shown and track.track is not None:
+            text = tr("Showing {name} from a music player", name=track.track.title)
         elif status is None:
-            text = "No presence running"
+            text = tr("No presence running")
         else:
-            link = "connected to Discord" if status.connected else "waiting for Discord"
-            text = f"Showing {status.name}, {link}"
+            text = (
+                tr("Showing {name}, connected to Discord", name=status.name)
+                if status.connected
+                else tr("Showing {name}, waiting for Discord", name=status.name)
+            )
 
         self.status.set_presence(text, connected=bool(status and status.connected))
         self.show_button.state(["!disabled" if idle else "disabled"])

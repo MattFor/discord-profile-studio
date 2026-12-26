@@ -1,4 +1,5 @@
 import ctypes
+import os
 import sys
 import time
 import tkinter as tk
@@ -15,15 +16,16 @@ from discord_profile_studio.core.paths import (
     lock_file,
     window_file,
 )
-from discord_profile_studio.gui import motion
+from discord_profile_studio.gui import language, layout, motion
 from discord_profile_studio.gui.app import Application
 from discord_profile_studio.gui.controller import StudioController
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.gui.tray_bridge import TrayBridge
 from discord_profile_studio.rpc.background import BackgroundPresence
+from discord_profile_studio.storage import languages
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.system import notifications
-from discord_profile_studio.system.launcher import APP_ID
+from discord_profile_studio.system.launcher import APP_ID, start, window_command
 from discord_profile_studio.system.reduced_motion import reduced
 from discord_profile_studio.system.single_instance import SingleInstance
 from discord_profile_studio.tray.icon import TrayIcon
@@ -37,9 +39,14 @@ app = typer.Typer(
 
 HANDOFF_SECONDS = 5.0
 RETRY_SECONDS = 0.1
+# The first window waits for its language, but not long
+LANGUAGE_SECONDS = 5.0
 ASFW_ANY = -1
 
 log = get(__name__)
+
+# Imported before the window: its constants already hold the texts of the language
+_ = language
 
 
 def create_tray_icon(menu: TrayMenu, *, favourite: str | None) -> TrayIcon:
@@ -89,6 +96,34 @@ def _hand_off(guard: SingleInstance, favourite: str | None) -> bool:
         time.sleep(RETRY_SECONDS)
 
     return False
+
+
+# On a new computer, gets the language of the system. True when the studio has to start again to
+# show it, the window reads its texts on import
+def _follow_system(*, first_launch: bool) -> bool:
+    code = languages.of_system()
+    known = os.environ.get(languages.VARIABLE) or (
+        not first_launch and (language.chosen() or layout.load(window_file()).guided)
+    )
+
+    if known or code is None or code == languages.ENGLISH or code not in languages.offered():
+        return False
+
+    try:
+        languages.install(code, LANGUAGE_SECONDS)
+
+        if first_launch:
+            # The simulated one saves nothing
+            os.environ[languages.VARIABLE] = code
+        else:
+            settings = config.load()
+            settings.language = code
+            config.save(settings)
+    except StudioError as e:
+        log.warning("starting in English: %s", e)
+        return False
+
+    return True
 
 
 def _window(state: AppState, *, first_launch: bool) -> Application:
@@ -145,8 +180,21 @@ def _launch(
         success("Discord Profile Studio is already running, brought its window to the front")
         return
 
+    if _follow_system(first_launch=first_launch):
+        guard.release()
+        options = {
+            f"--favourite={favourite}": favourite,
+            "--minimized": minimized,
+            "--no-tray": not tray,
+            "--first-launch": first_launch,
+        }
+        start([*window_command(), *(option for option, on in options.items() if on)])
+        return
+
+    again = False
+
     try:
-        _run(
+        again = _run(
             guard,
             state,
             favourite=favourite,
@@ -157,6 +205,10 @@ def _launch(
     finally:
         guard.release()
 
+    # Only now, or the new one would find this one and bring it to the front
+    if again:
+        start(window_command())
+
 
 def _run(
     guard: SingleInstance,
@@ -166,7 +218,7 @@ def _run(
     minimized: bool,
     tray: bool,
     first_launch: bool,
-) -> None:
+) -> bool:
     if sys.platform == "win32":
         # The taskbar and the notifications then show the studio, not Python
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
@@ -188,11 +240,16 @@ def _run(
     hidden = not first_launch and settings.start_minimized
     bridge.install(minimized=minimized or hidden)
     root.greet()
+    root.refresh_language()
+
+    if not first_launch:
+        root.resume_automatic()
 
     if settings.autoconnect and not first_launch:
         root.resume_presence()
 
     root.mainloop()
+    return root.again
 
 
 @app.callback(invoke_without_command=True)
