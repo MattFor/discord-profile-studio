@@ -3,7 +3,7 @@ from tkinter import font as tkfont, ttk
 
 import pytest
 
-from discord_profile_studio.gui import theme
+from discord_profile_studio.gui import fonts, theme
 
 pytestmark = pytest.mark.gui
 
@@ -22,12 +22,20 @@ TEXT_ON = [
     *(("accent_text", on) for on in ("danger", "danger_hover")),
     ("text", "menu"),
     ("tooltip_text", "tooltip"),
+    *((text, "header") for text in ("text", "muted", "error")),
+    *((text, on) for text in ("paint", "link") for on in ("panel", "rail")),
+    ("paint", "field"),
+    ("muted", "sidebar"),
+    ("heading", "row_selected"),
 ]
 SHAPES_ON = [
     ("icon_text", "icon"),
+    ("icon_text", "icon_hover"),
+    ("paint", "background"),
+    ("paint", "menu"),
+    ("online", "header"),
     ("online", "background"),
     ("accent_text", "accent"),
-    ("marker", "rail"),
     ("problem", "rail"),
     ("accent", "rail"),
     ("accent", "panel"),
@@ -180,8 +188,9 @@ def test_the_theme_fonts_follow_the_default_font_and_survive_collection(root: tk
 
     default = tkfont.nametofont("TkDefaultFont", root=root)
     heading = tkfont.nametofont(theme.HEADING_FONT, root=root)
-    assert heading.cget("family") == default.cget("family")
-    assert heading.cget("weight") == "bold"
+    assert heading.cget("size") == default.cget("size")
+    assert str(heading.cget("family")).startswith(str(default.cget("family")))
+    assert heading.cget("weight") == "bold" or heading.cget("family") == fonts.STRONG
     assert theme.SMALL_FONT in tkfont.names(root)
 
 
@@ -220,7 +229,7 @@ def test_controls_are_drawn_on_the_surface_they_are_named_after(root: tk.Tk, nam
     shape = style.layout(name)[0][0]
     assert shape.startswith(f"{surface}.")
     assert shape in style.element_names()
-    assert SHAPED[name](root, style=name).winfo_reqheight() >= 2 * theme.RADIUS
+    assert SHAPED[name](root, style=name).winfo_reqheight() >= 2 * theme.CUT
 
 
 @pytest.mark.parametrize(
@@ -250,7 +259,7 @@ def test_a_checkbox_is_drawn_and_leaves_room_before_its_text(root: tk.Tk, name: 
     assert empty.winfo_reqwidth() >= theme.CHECK + theme.CHECK_GAP
 
 
-def test_a_rename_entry_is_rounded_on_the_sidebar_and_fits_a_row(root: tk.Tk):
+def test_a_rename_entry_is_a_plate_on_the_sidebar_and_fits_a_row(root: tk.Tk):
     theme.apply(root, "dark")
 
     rename = ttk.Entry(root, style="Rename.TEntry")
@@ -269,7 +278,7 @@ def test_the_images_belong_to_their_window(root: tk.Tk):
     assert "dps-dark-Panel.Field.box" in root.image_names()
     theme.apply(root, "light")
     theme.apply(root, "dark")
-    assert ttk.Button(root, text="Save").winfo_reqheight() >= 2 * theme.RADIUS
+    assert ttk.Button(root, text="Save").winfo_reqheight() >= 2 * theme.CUT
 
 
 def test_preparing_a_theme_changes_nothing_on_screen(root: tk.Tk):
@@ -341,7 +350,7 @@ def test_any_accent_stays_readable_and_visible(name: str, accent: str):
 
 @pytest.mark.parametrize("name", theme.THEMES)
 def test_an_accent_that_already_stands_out_is_used_as_chosen(name: str):
-    assert theme.palette(name, "#EA580C")["accent"] == "#ea580c"
+    assert theme.palette(name, "#D9480F")["accent"] == "#d9480f"
 
 
 @pytest.mark.parametrize("accent", ["", "  ", "#5865F2", "purple", "#12"])

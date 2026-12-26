@@ -13,11 +13,14 @@ class Tooltip:
         widget: tk.Misc,
         text: str | Callable[[], str],
         delay_ms: int = 500,
+        wrap: int = WRAP,
     ) -> None:
         self.widget = widget
         # A callable is read each time, so the tip can follow text that changes
         self.text: str | Callable[[], str] = text
         self.delay_ms = delay_ms
+        # 0 keeps each line whole
+        self.wrap = wrap
         self.window: tk.Toplevel | None = None
         self.pending: str | None = None
 
@@ -61,7 +64,9 @@ class Tooltip:
 
         frame = ttk.Frame(window, style="Tooltip.TFrame", padding=(8, 4))
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text=text, style="Tooltip.TLabel", wraplength=WRAP, justify="left").pack()
+        ttk.Label(
+            frame, text=text, style="Tooltip.TLabel", wraplength=self.wrap, justify="left"
+        ).pack()
 
         window.update_idletasks()
         window.geometry("+{}+{}".format(*self._position(window)))

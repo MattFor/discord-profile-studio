@@ -20,10 +20,11 @@ from discord_profile_studio.core.exceptions import (
 )
 from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.paths import favourites_file
-from discord_profile_studio.gui import layout, theme
+from discord_profile_studio.gui import fonts, layout, theme
 from discord_profile_studio.gui.components import icons
 from discord_profile_studio.gui.components.accent_dialog import AccentDialog
 from discord_profile_studio.gui.components.background import run_in_background
+from discord_profile_studio.gui.components.header import Header
 from discord_profile_studio.gui.components.icon_button import IconButton
 from discord_profile_studio.gui.components.prompt import ask_text
 from discord_profile_studio.gui.components.status_bar import StatusBar, sentence
@@ -39,6 +40,7 @@ from discord_profile_studio.gui.editor.sections.rpc import RpcSection
 from discord_profile_studio.gui.editor.sections.widgets import WidgetsSection
 from discord_profile_studio.gui.errors import unexpected
 from discord_profile_studio.gui.favourites.panel import FavouritesPanel
+from discord_profile_studio.gui.guide import Guide
 from discord_profile_studio.gui.layout import WindowLayout
 from discord_profile_studio.gui.preview.panel import PreviewPanel
 from discord_profile_studio.gui.sections import Section
@@ -47,7 +49,7 @@ from discord_profile_studio.models.favourite import Favourite
 from discord_profile_studio.rpc.background import Shown, Status
 from discord_profile_studio.storage.document import free_name
 from discord_profile_studio.storage.repository import FavouriteRepository
-from discord_profile_studio.system import monitors
+from discord_profile_studio.system import login, monitors
 from discord_profile_studio.system.launcher import TITLE, WINDOW_CLASS
 
 BUSY = "The presence is busy, try again in a moment"
@@ -61,10 +63,11 @@ SASH_TAG = "DpsSash"
 UNSAFE = re.compile(r'[\x00-\x1f<>:"/\\|?*]+')
 
 STRIP_PADDING = (4, 12, 4, 8)
+# More favourites than this do not fit in a menu
+LISTED = 25
+NO_FAVOURITES = "No favourites yet"
 
-PROJECT_URL = "https://github.com/MattFor/discord-profile-studio"
-GUIDE_URL = f"{PROJECT_URL}/blob/master/docs/window.md"
-ISSUES_URL = f"{PROJECT_URL}/issues"
+ISSUES_URL = "https://github.com/MattFor/discord-profile-studio/issues"
 SUPPORT_URL = "https://ko-fi.com/mattfor"
 
 type Notify = Callable[[str, str], bool]
@@ -87,9 +90,9 @@ class Application(tk.Tk):
     strip: ttk.Frame
     unfold_button: IconButton
     favourites: FavouritesPanel
+    header: Header
     editor: EditorPanel
     preview: PreviewPanel
-    menubar: tk.Menu
     presence_menu: tk.Menu
     preview_pane: ttk.Frame
     show_button: ttk.Button
@@ -104,7 +107,11 @@ class Application(tk.Tk):
         layout_file: Path | None = None,
         notify: Notify | None = None,
     ) -> None:
-        super().__init__(className=WINDOW_CLASS)
+        with fonts.bundled():
+            super().__init__(className=WINDOW_CLASS)
+            # Tk looks for its fonts at the first use of one
+            self.tk.call("font", "metrics", "TkDefaultFont")
+
         self.state_store = state or AppState()
         self.controller = controller or StudioController(
             self.state_store, FavouriteRepository(favourites_file())
@@ -117,6 +124,7 @@ class Application(tk.Tk):
         self.theme_name = tk.StringVar(value=theme.DEFAULT)
         self.aqua = self.tk.call("tk", "windowingsystem") == "aqua"
         self.modal_depth = 0
+        self.guide: Guide | None = None
         # A one-item tuple, since a request without a favourite is still a request
         self.pending: tuple[str | None] | None = None
         self.on_quit: Callable[[], None] = self.destroy
@@ -137,6 +145,10 @@ class Application(tk.Tk):
         )
         self.normal = WindowLayout()
         self.folded = tk.BooleanVar(value=self.normal.folded)
+        # Of the check marks in the menus
+        self.close_to_tray = tk.BooleanVar(value=True)
+        self.autostart = tk.BooleanVar(value=False)
+        self.opened = tk.StringVar()
         self.fit_job: str | None = None
 
     @property
@@ -186,7 +198,8 @@ class Application(tk.Tk):
         self.iconphoto(True, *map(str, self.icons))  # noqa: FBT003
 
         self.theme_name.set(theme.apply(self, *self._saved_theme()))
-        self._build_menus()
+        self._build_header()
+        self.header.pack(side="top", fill="x")
         self.status.build()
         self._build_buttons()
         self.status.pack(side="bottom", fill="x")
@@ -255,7 +268,11 @@ class Application(tk.Tk):
         self.show_button = ttk.Button(row, text="Show presence", command=self.show_presence)
         self.stop_button = ttk.Button(row, text="Stop", command=self.stop_presence)
         save_as = ttk.Button(row, text="Save as...", command=self.save_as)
-        save = ttk.Button(row, text="Save", style="Accent.TButton", command=self.save)
+        save = ttk.Button(row, text="Save", command=self.save)
+        save.configure(style="Header.Accent.TButton")
+
+        for button in (self.show_button, self.stop_button, save_as):
+            button.configure(style="Header.TButton")
 
         for button in (self.show_button, self.stop_button, save_as, save):
             button.pack(side="left", padx=(8, 0))
@@ -265,7 +282,8 @@ class Application(tk.Tk):
             "Show the loaded favourite's Rich Presence on your Discord profile (F5)",
         )
         Tooltip(
-            self.stop_button, f"Stop the presence running in the background ({self._shift()}F5)"
+            self.stop_button,
+            f"Stop the presence running in the background ({self.shift_label()}F5)",
         )
 
     def _build_side(self) -> None:
@@ -290,7 +308,7 @@ class Application(tk.Tk):
             self.favourites.header, text="New", style="Sidebar.Toolbutton", command=self.new
         )
         new.pack(side="right")
-        Tooltip(new, f"Start a blank favourite ({self._label('N')})")
+        Tooltip(new, f"Start a blank favourite ({self.key_label('N')})")
 
     def fold(self, *, folded: bool) -> None:
         self.folded.set(folded)
@@ -320,43 +338,128 @@ class Application(tk.Tk):
 
         return pane
 
-    def _label(self, key: str, *, shift: bool = False) -> str:
-        return f"{'Command-' if self.aqua else 'Ctrl+'}{self._shift() if shift else ''}{key}"
+    def key_label(self, key: str, *, shift: bool = False) -> str:
+        return f"{'Command-' if self.aqua else 'Ctrl+'}{self.shift_label() if shift else ''}{key}"
 
-    def _shift(self) -> str:
+    def shift_label(self) -> str:
         return "Shift-" if self.aqua else "Shift+"
 
-    def _build_menus(self) -> None:
-        self.menubar = tk.Menu(self, tearoff=False)
-        file = tk.Menu(self.menubar, tearoff=False)
-        file.add_command(label="New", accelerator=self._label("N"), command=self.new)
-        file.add_command(label="Save", accelerator=self._label("S"), command=self.save)
-        file.add_command(
-            label="Save as...", accelerator=self._label("S", shift=True), command=self.save_as
-        )
-        file.add_separator()
-        file.add_command(
-            label="Import CustomRP...", accelerator=self._label("O"), command=self.import_customrp
-        )
+    # macOS has the menus at the top of the screen, the others in the window's own header
+    def _build_header(self) -> None:
+        menubar = tk.Menu(self, tearoff=False) if self.aqua else None
+        self.header = Header(self, menubar)
+        self.header.build(self._list_favourites)
+        self._file_menu()
+        self._view_menu()
+        self._presence_menu()
+
+        # By this name macOS fills it with its own entries
+        if self.aqua:
+            self.header.menu("Window", name="window")
+
+        self._help_menu()
+        self.header.finish()
+
+        if menubar is not None:
+            self.configure(menu=menubar)
+
+        self._bind_accelerators()
+
+    def _file_menu(self) -> None:
+        key = self.key_label
+        file = self.header.menu("File")
+        file.add_command(label="New", accelerator=key("N"), command=self.new)
+        favourites = tk.Menu(file, tearoff=False)
+        favourites.configure(postcommand=lambda: self._list_favourites(favourites))
+        file.add_cascade(label="Open", menu=favourites)
+        self.header.rule(file)
+        file.add_command(label="Save", accelerator=key("S"), command=self.save)
+        file.add_command(label="Save as...", accelerator=key("S", shift=True), command=self.save_as)
+        file.add_command(label="Revert to saved...", command=self.revert)
+        self.header.rule(file)
+        file.add_command(label="Rename...", command=self.rename_current)
+        file.add_command(label="Duplicate", command=lambda: self.duplicate(self.open_name))
+        file.add_command(label="Delete...", command=lambda: self.delete(self.open_name))
+        self.header.rule(file)
+        file.add_command(label="Import...", accelerator=key("O"), command=self.import_files)
         file.add_command(label="Export...", command=self.export_current)
+        self.header.rule(file)
+
+        settings = tk.Menu(file, tearoff=False, postcommand=self._read_settings)
+        settings.add_checkbutton(
+            label="Keep running in the tray when closed",
+            variable=self.close_to_tray,
+            command=lambda: self.set_close_to_tray(on=self.close_to_tray.get()),
+        )
+        settings.add_checkbutton(
+            label="Start in the tray at login",
+            variable=self.autostart,
+            command=lambda: self.set_autostart(on=self.autostart.get()),
+        )
+        file.add_cascade(label="Settings", menu=settings)
+        self.header.rule(file)
 
         # macOS puts Quit in the application menu and routes Command-Q to tk::mac::Quit
         if self.aqua:
-            file.add_separator()
-            file.add_command(label="Close", accelerator=self._label("W"), command=self._close)
+            file.add_command(label="Close", accelerator=key("W"), command=self.close)
             self.createcommand("tk::mac::Quit", self.request_quit)
             # A click on the icon in the Dock
             self.createcommand("tk::mac::ReopenApplication", self.reveal)
         elif sys.platform == "win32":
-            file.add_separator()
             file.add_command(label="Exit", accelerator="Alt+F4", command=self.request_quit)
         else:
-            file.add_separator()
-            file.add_command(label="Quit", accelerator=self._label("Q"), command=self.request_quit)
+            file.add_command(label="Quit", accelerator=key("Q"), command=self.request_quit)
 
-        self.menubar.add_cascade(label="File", menu=file, underline=0)
+        file.configure(postcommand=lambda: self._ready(file))
 
-        view = tk.Menu(self.menubar, tearoff=False)
+    # What needs a saved favourite is only offered with one open
+    def _ready(self, file: tk.Menu) -> None:
+        saved, dirty = bool(self.open_name), self.state_store.dirty
+
+        for label, ready in (
+            ("Revert to saved...", saved and dirty),
+            ("Rename...", saved),
+            ("Duplicate", saved),
+            ("Delete...", saved),
+            ("Export...", saved),
+        ):
+            file.entryconfigure(label, state="normal" if ready else "disabled")
+
+    def _read_settings(self) -> None:
+        close_to_tray, autostart = self.read_switches()
+        self.close_to_tray.set(close_to_tray)
+        self.autostart.set(autostart)
+
+    def _list_favourites(self, menu: tk.Menu) -> None:
+        names = [item.favourite.name for item in self.favourites.items]
+        self.opened.set(self.open_name)
+        menu.delete(0, "end")
+
+        for name in names[:LISTED]:
+            menu.add_radiobutton(
+                label=name,
+                value=name,
+                variable=self.opened,
+                command=lambda name=name: self._open_other(name),
+            )
+
+        if not names:
+            menu.add_command(label=NO_FAVOURITES, state="disabled")
+        elif len(names) > LISTED:
+            self.header.rule(menu)
+            menu.add_command(
+                label=f"All {len(names)} favourites", command=lambda: self.fold(folded=False)
+            )
+
+        self.header.dress(menu)
+
+    # The open one again would only throw its changes away
+    def _open_other(self, name: str) -> None:
+        if name != self.open_name:
+            self.load(name)
+
+    def _view_menu(self) -> None:
+        view = self.header.menu("View")
         view.add_checkbutton(
             label="Favourites",
             variable=self.folded,
@@ -377,38 +480,28 @@ class Application(tk.Tk):
 
         view.add_cascade(label="Theme", menu=themes, underline=0)
         view.add_command(label="Accent colour...", command=self.choose_accent, underline=0)
-        self.menubar.add_cascade(label="View", menu=view, underline=0)
 
-        self.presence_menu = tk.Menu(self.menubar, tearoff=False)
-        self.presence_menu.add_command(label="Show", accelerator="F5", command=self.show_presence)
-        self.presence_menu.add_command(
-            label="Stop", accelerator=f"{self._shift()}F5", command=self.stop_presence
-        )
-        self.menubar.add_cascade(label="Presence", menu=self.presence_menu, underline=0)
+    def _presence_menu(self) -> None:
+        self.presence_menu = presence = self.header.menu("Presence")
+        presence.add_command(label="Show", accelerator="F5", command=self.show_presence)
+        stop = f"{self.shift_label()}F5"
+        presence.add_command(label="Stop", accelerator=stop, command=self.stop_presence)
 
-        # By this name macOS fills it with its own entries
-        if self.aqua:
-            window = tk.Menu(self.menubar, name="window", tearoff=False)
-            self.menubar.add_cascade(label="Window", menu=window)
-
-        # The name gives the menu its search field on macOS, but moves it to the far right on X11
-        support = tk.Menu(self.menubar, name="help" if self.aqua else "support", tearoff=False)
+    def _help_menu(self) -> None:
+        # The name gives the menu its search field on macOS
+        support = self.header.menu("Help", name="help")
 
         # macOS puts an entry of its own at the top, named after the app
         if self.aqua:
-            self.createcommand("tk::mac::ShowHelp", lambda: self.browse(GUIDE_URL))
+            self.createcommand("tk::mac::ShowHelp", self.show_guide)
         else:
-            support.add_command(label="User guide", command=lambda: self.browse(GUIDE_URL))
+            support.add_command(label="User guide", accelerator="F1", command=self.show_guide)
 
         support.add_command(label="Report a problem", command=lambda: self.browse(ISSUES_URL))
-        support.add_separator()
+        self.header.rule(support)
         support.add_command(
             label="Support MattFor on Ko-fi", command=lambda: self.browse(SUPPORT_URL)
         )
-        self.menubar.add_cascade(label="Help", menu=support, underline=0)
-
-        self.configure(menu=self.menubar)
-        self._bind_accelerators()
 
     # On the window, not bind_all, so a key pressed in a dialog never runs a second action
     def _bind_accelerators(self) -> None:
@@ -419,13 +512,14 @@ class Application(tk.Tk):
             # Caps Lock turns the letter upper case without Shift
             f"<{modifier}-S>": self.save,
             f"<{modifier}-Shift-S>": self.save_as,
-            f"<{modifier}-o>": self.import_customrp,
+            f"<{modifier}-o>": self.import_files,
+            "<F1>": self.show_guide,
             "<F5>": self.show_presence,
             "<Shift-F5>": self.stop_presence,
         }
 
         if self.aqua:
-            keys[f"<{modifier}-w>"] = self._close
+            keys[f"<{modifier}-w>"] = self.close
         elif sys.platform != "win32":
             keys[f"<{modifier}-q>"] = self.request_quit
 
@@ -433,7 +527,7 @@ class Application(tk.Tk):
             self.bind(sequence, lambda _, action=action: self._accelerator(action))
 
     # What the close button does, which the tray decides
-    def _close(self) -> None:
+    def close(self) -> None:
         self.tk.eval(self.protocol("WM_DELETE_WINDOW"))
 
     def _accelerator(self, action: Callable[[], object]) -> str:
@@ -475,6 +569,13 @@ class Application(tk.Tk):
         if not webbrowser.open(url):
             self.report(f"No browser opened, the address is {url}")
 
+    def show_guide(self) -> None:
+        if self.guide is None or not self.guide.winfo_exists():
+            self.guide = Guide(self, self.browse)
+            self.guide.build()
+
+        self.guide.reveal()
+
     def report(self, text: str, *, error: bool = False) -> None:
         self.status.set_message(text, error=error)
 
@@ -492,6 +593,13 @@ class Application(tk.Tk):
             self.title(f"{name} - {TITLE}")
         else:
             self.title(f"{'*' if dirty else ''}{name} - {TITLE}")
+
+        self.header.show(name, dirty=dirty)
+
+    # Empty while the open favourite was never saved
+    @property
+    def open_name(self) -> str:
+        return self.state_store.current.name
 
     def list_favourites(self) -> None:
         try:
@@ -539,6 +647,27 @@ class Application(tk.Tk):
         self.editor.read()
         self.favourites.select(name)
         self.report("")
+
+    # Back to what is stored, which also brings in a change from elsewhere
+    def revert(self) -> None:
+        name = self.open_name
+
+        with self.dialog():
+            sure = messagebox.askyesno(
+                "Revert to saved",
+                f"Go back to the saved {name!r}?",
+                detail="The changes since the last save are lost.",
+                icon="warning",
+                default="no",
+                parent=self,
+            )
+
+        if not sure:
+            return
+
+        self.state_store.dirty = False
+        self.load(name)
+        self.report(f"Went back to the saved {name}")
 
     def new(self) -> None:
         if not self.confirm_discard():
@@ -670,6 +799,13 @@ class Application(tk.Tk):
         self.list_favourites()
         return True
 
+    def rename_current(self) -> None:
+        name = self.open_name
+        new = self._ask_name("Rename favourite", "New name", name, self._names() - {name})
+
+        if new is not None and new != name:
+            self.rename(name, new)
+
     def duplicate(self, name: str) -> None:
         try:
             copy = self.controller.duplicate(name)
@@ -719,12 +855,14 @@ class Application(tk.Tk):
         self.report(f"Deleted {name}")
         self.list_favourites()
 
-    def import_customrp(self) -> None:
+    def import_files(self) -> None:
         with self.dialog():
             chosen = filedialog.askopenfilenames(
                 parent=self,
-                title="Import CustomRP presets",
+                title="Import favourites",
                 filetypes=[
+                    ("Favourites", ("*.json", "*.crp", "*.config")),
+                    ("Discord Profile Studio exports", "*.json"),
                     ("CustomRP presets", "*.crp"),
                     ("CustomRP settings", "*.config"),
                     ("All files", "*"),
@@ -735,7 +873,7 @@ class Application(tk.Tk):
             return
 
         try:
-            names = self.controller.import_customrp([Path(path) for path in chosen])
+            names = self.controller.import_files([Path(path) for path in chosen])
         except StudioError as e:
             self.fail(e)
             return
@@ -886,6 +1024,36 @@ class Application(tk.Tk):
             dialog = AccentDialog(self, theme.accent(self), default, self.set_accent)
             dialog.build()
             dialog.show()
+
+    # Whether closing keeps the studio in the tray, and whether it starts at login
+    def read_switches(self) -> tuple[bool, bool]:
+        try:
+            return config.load().close_to_tray, login.registered()
+        except StudioError as e:
+            self.fail(e)
+            return False, False
+
+    def set_close_to_tray(self, *, on: bool) -> None:
+        try:
+            settings = config.load()
+            settings.close_to_tray = on
+            config.save(settings)
+        except ConfigError as e:
+            self.fail(e)
+            return
+
+        self.report(f"Closing the window {'keeps the studio in the tray' if on else 'quits'}")
+
+    def set_autostart(self, *, on: bool) -> None:
+        try:
+            settings = config.load()
+            settings.autostart = on
+            login.apply(on, lambda: config.save(settings))
+        except StudioError as e:
+            self.fail(e)
+            return
+
+        self.report(f"The studio {'starts in the tray' if on else 'does not start'} at login")
 
     def _restyle(self, name: str, accent: str) -> None:
         self.theme_name.set(theme.apply(self, name, accent))

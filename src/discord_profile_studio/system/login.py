@@ -12,7 +12,7 @@ def _set(target: AutostartBackend, *, enabled: bool) -> None:
 
 
 # The login entry changes first; if that or storing the setting fails, it goes back as it was
-def apply(enabled: bool, store: Callable[[], None]) -> None:
+def apply(enabled: bool, store: Callable[[], None]) -> None:  # noqa: FBT001
     # Without a backend there is no entry to remove, so switching off only stores the setting
     if not enabled and not supported():
         store()

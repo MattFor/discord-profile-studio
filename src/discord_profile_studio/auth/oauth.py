@@ -6,6 +6,7 @@ import httpx
 
 from discord_profile_studio.auth.redaction import scrub
 from discord_profile_studio.auth.token import Token, TokenKind
+from discord_profile_studio.core import activity
 from discord_profile_studio.core.exceptions import AuthError
 from discord_profile_studio.core.logging import get
 
@@ -116,12 +117,15 @@ class OAuthFlow:
         }
 
         try:
-            response = httpx.post(
-                url,
-                data=payload,
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
-                timeout=TIMEOUT,
-            )
+            with activity.record("POST", url) as call:
+                response = httpx.post(
+                    url,
+                    data=payload,
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                    timeout=TIMEOUT,
+                )
+                call.result = str(response.status_code)
+
             response.raise_for_status()
         except httpx.HTTPStatusError as e:
             # A rate limit or outage can answer with a whole HTML page

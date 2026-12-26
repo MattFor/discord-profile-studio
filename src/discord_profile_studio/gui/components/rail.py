@@ -14,21 +14,17 @@ from discord_profile_studio.gui.favourites.item import shorten
 WIDTH = 204
 HEIGHT = 300
 # Of the outer corners, on the left side only
-RADIUS = 14
+CUT = 14
 TOP = 14
 GAP = 8
 ROW = 50
 BADGE = 46
 BADGE_LEFT = 14
-BADGE_RADIUS = 15
 GLYPH = 22
 # From the badge to the outer edge of the red ring
 RING = 5
 TEXT_LEFT = BADGE_LEFT + BADGE + 12
 TEXT_RIGHT = 14
-MARKER = 4
-MARKER_OPEN = 38
-MARKER_HOVER = 18
 # Between the rail's sides and the outline of the row the keyboard is on
 OUTLINE = 6
 CORNERS = ("top_corner", "bottom_corner")
@@ -227,7 +223,7 @@ class Rail(ttk.Frame):
         item, c, tag = self.items[index], self.colours, f"row{index}"
         middle = self.tops[index] + self.row // 2
         opened = item.key == self.selected
-        active = opened or index == self.hover
+        hovered = index == self.hover
         # The open item stays readable while the rail is locked
         dimmed = self.locked and not opened
         self.canvas.delete(tag)
@@ -236,21 +232,16 @@ class Rail(ttk.Frame):
             outline = self._outline()
             self.canvas.create_image(OUTLINE, middle, image=outline, anchor="w", tags=tag)
 
-        if active:
-            marker = self._marker(MARKER_OPEN if opened else MARKER_HOVER)
-            # Half of it lies outside, which leaves only the right corners round
-            self.canvas.create_image(-MARKER, middle, image=marker, anchor="w", tags=tag)
-
         if dimmed:
             glyph = c["disabled"]
-        elif active:
+        elif opened:
             glyph = c["accent_text"]
         else:
             glyph = c["icon_text"]
 
         centre = BADGE_LEFT + BADGE // 2
         icon = icons.PLUS if item.add else item.icon
-        badge = self._badge(icon, glyph, active=active, problem=item.problem)
+        badge = self._badge(icon, glyph, (opened, hovered, item.problem))
         self.canvas.create_image(centre, middle, image=badge, tags=tag)
 
         if not icon:
@@ -288,18 +279,22 @@ class Rail(ttk.Frame):
         for corner in CORNERS:
             self.canvas.tag_raise(corner)
 
-    def _badge(self, icon: str, glyph: str, *, active: bool, problem: bool) -> ImageTk.PhotoImage:
+    # A plain disc that becomes the gear of the app's icon when its page opens
+    def _badge(self, icon: str, glyph: str, state: tuple[bool, bool, bool]) -> ImageTk.PhotoImage:
+        opened, hovered, problem = state
+
         def draw() -> Image.Image:
             c = self.colours
             side = BADGE + 2 * RING
-            radius = BADGE_RADIUS if active else BADGE // 2
-            fill = c["accent"] if active else c["icon"]
+            shape = shapes.gear if opened or hovered else shapes.disc
+            fill = c["accent"] if opened else c["icon_hover" if hovered else "icon"]
             image = Image.new("RGBA", (side, side), (0, 0, 0, 0))
 
             if problem:
-                image = shapes.rounded(side, side, radius + RING, c["rail"], c["problem"], 2)
+                image.alpha_composite(shape(side, c["problem"]))
+                image.alpha_composite(shape(side - 4, c["rail"]), (2, 2))
 
-            image.alpha_composite(shapes.rounded(BADGE, BADGE, radius, fill), (RING, RING))
+            image.alpha_composite(shape(BADGE, fill), (RING, RING))
 
             if icon:
                 at = (side - GLYPH) // 2
@@ -307,13 +302,7 @@ class Rail(ttk.Frame):
 
             return image
 
-        return self._photo(("badge", icon, glyph, active, problem), draw)
-
-    def _marker(self, height: int) -> ImageTk.PhotoImage:
-        colour = self.colours["marker"]
-        return self._photo(
-            ("marker", height), lambda: shapes.rounded(2 * MARKER, height, MARKER, colour)
-        )
+        return self._photo(("badge", icon, glyph, state), draw)
 
     def _outline(self) -> ImageTk.PhotoImage:
         width = max(self.canvas.winfo_width() - 2 * OUTLINE, 1)
@@ -321,18 +310,18 @@ class Rail(ttk.Frame):
         c = self.colours
         return self._photo(
             ("outline", width),
-            lambda: shapes.rounded(width, height, theme.RADIUS, c["rail"], c["accent"], 2),
+            lambda: shapes.plate(width, height, theme.CUT, c["rail"], c["accent"], 2),
         )
 
-    # Only what lies outside the curve is painted, a row under it stays visible
+    # Only what the cut takes off is painted, a row under it stays visible
     def _corner(self, *, bottom: bool) -> ImageTk.PhotoImage:
         def draw() -> Image.Image:
-            side = 2 * RADIUS
-            top = RADIUS if bottom else 0
-            inside = shapes.rounded(side, side, RADIUS, self.colours["rail"])
+            side = 2 * CUT
+            top = CUT if bottom else 0
+            inside = shapes.plate(side, side, CUT, self.colours["rail"])
             image = Image.new("RGBA", (side, side), self.colours["background"])
             image.putalpha(ImageChops.invert(inside.getchannel("A")))
-            return image.crop((0, top, RADIUS, top + RADIUS))
+            return image.crop((0, top, CUT, top + CUT))
 
         return self._photo(("corner", bottom), draw)
 

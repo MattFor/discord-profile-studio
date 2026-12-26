@@ -5,12 +5,12 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner, Result
 
-from discord_profile_studio.cli import app, autostart as login
+from discord_profile_studio.cli import app
 from discord_profile_studio.cli.commands import config as config_cli, gui as gui_cli
 from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import AutostartError, ConfigError
 from discord_profile_studio.gui import app as gui_app
-from discord_profile_studio.system import launcher
+from discord_profile_studio.system import launcher, login
 from discord_profile_studio.system.autostart import factory
 from discord_profile_studio.system.autostart.linux import LinuxAutostart
 from tests.conftest import FakeAutostart

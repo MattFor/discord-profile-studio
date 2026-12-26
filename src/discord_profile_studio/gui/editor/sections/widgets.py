@@ -5,12 +5,13 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, ttk
 from typing import override
 
 from discord_profile_studio.auth.store import TokenStore
 from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.core.exceptions import StudioError, TokenNotFoundError, WidgetError
+from discord_profile_studio.gui.components import prompt
 from discord_profile_studio.gui.components.background import run_in_background
 from discord_profile_studio.gui.components.rail import Rail, RailItem
 from discord_profile_studio.gui.components.rail_form import RailForm
@@ -1038,15 +1039,12 @@ class WidgetsSection(EditorSection):
         self.tokens.store(done)
 
     def _ask_token(self, application_id: str, problem: str = "") -> Token | None:
-        prompt = f"Bot token of application {application_id}"
+        text = f"Bot token of application {application_id}"
 
         while True:
             with self.guard():
-                secret = simpledialog.askstring(
-                    "Bot token",
-                    f"{problem}\n\n{prompt}" if problem else prompt,
-                    show="*",
-                    parent=self,
+                secret = prompt.ask_secret(
+                    self, "Bot token", f"{problem}\n\n{text}" if problem else text
                 )
 
             secret = (secret or "").strip()

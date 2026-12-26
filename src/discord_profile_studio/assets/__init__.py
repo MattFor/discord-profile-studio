@@ -5,6 +5,10 @@ ROOT = Path(__file__).parent
 ICONS = ROOT / "icons"
 FONTS = ROOT / "fonts"
 
+# The build puts the guide in the package, a source checkout has it in docs
+_BUILT = ROOT / "guide.md"
+GUIDE = _BUILT if _BUILT.exists() else ROOT.parents[2] / "docs" / "window.md"
+
 # Drawn by tools/icons.py
 ICON = ICONS / "icon.png"
 ICON_SMALL = ICONS / "icon_small.png"
@@ -18,6 +22,7 @@ TRAY_IDLE = ICONS / f"tray_idle{_KIND}.png"
 
 __all__ = [
     "FONTS",
+    "GUIDE",
     "ICON",
     "ICONS",
     "ICON_MACOS",

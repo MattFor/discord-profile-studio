@@ -5,7 +5,7 @@ import pytest
 
 from discord_profile_studio.gui import theme
 from discord_profile_studio.gui.components.rail import RailItem
-from discord_profile_studio.gui.components.rail_form import RADIUS, RailForm
+from discord_profile_studio.gui.components.rail_form import CUT, RailForm
 
 pytestmark = pytest.mark.gui
 
@@ -31,7 +31,7 @@ def test_the_outer_corners_follow_the_theme(root: tk.Tk):
     theme.apply(root, "dark")
     body, _ = shown(root)
     root.deiconify()
-    last = RADIUS - 1
+    last = CUT - 1
 
     for name in ("dark", "light", "dark"):
         theme.apply(root, name)
@@ -52,11 +52,11 @@ def test_the_corners_stay_at_the_outer_edge_when_resized(root: tk.Tk):
         root.geometry(f"{width}x{height}")
         root.update()
         form = body.scroll
-        right = form.winfo_width() - RADIUS
+        right = form.winfo_width() - CUT
 
         assert [(corner.winfo_x(), corner.winfo_y()) for corner in labels(body)] == [
             (right, 0),
-            (right, form.winfo_height() - RADIUS),
+            (right, form.winfo_height() - CUT),
         ]
 
 
@@ -68,8 +68,8 @@ def test_the_scrollbar_ends_before_the_corners(root: tk.Tk):
     root.update()
     bar = body.scroll.scrollbar
 
-    assert bar.winfo_y() == RADIUS
-    assert bar.winfo_y() + bar.winfo_height() == body.scroll.winfo_height() - RADIUS
+    assert bar.winfo_y() == CUT
+    assert bar.winfo_y() + bar.winfo_height() == body.scroll.winfo_height() - CUT
 
 
 def test_the_rail_reports_the_chosen_item(root: tk.Tk):

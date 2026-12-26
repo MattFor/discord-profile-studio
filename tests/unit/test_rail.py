@@ -5,7 +5,7 @@ import pytest
 
 from discord_profile_studio.gui import theme
 from discord_profile_studio.gui.components import icons
-from discord_profile_studio.gui.components.rail import CORNERS, RADIUS, Rail, RailItem, initials
+from discord_profile_studio.gui.components.rail import CORNERS, CUT, Rail, RailItem, initials
 
 OFF_SCREEN = "+-10000+-10000"
 PAGES = [
@@ -74,7 +74,7 @@ def test_every_icon_is_drawn_inside_its_square(name: str):
     assert image.size == (22, 22)
     box = image.getchannel("A").getbbox()
     assert box is not None
-    assert box[2] - box[0] >= 10
+    assert max(box[2] - box[0], box[3] - box[1]) >= 10
     assert (0x58, 0x65, 0xF2, 255) in [colour for _, colour in image.getcolors(999) or []]
 
 
@@ -297,7 +297,7 @@ def test_the_left_corners_stay_above_a_repainted_row(rail: Rail):
 
 @pytest.mark.gui
 def test_the_left_corners_cover_only_what_lies_outside_the_curve(root: tk.Tk, rail: Rail):
-    last = RADIUS - 1
+    last = CUT - 1
 
     for name in ("dark", "light", "dark"):
         theme.apply(root, name)

@@ -19,7 +19,6 @@ import httpx
 import pytest
 
 from discord_profile_studio.auth.token import Token, TokenKind
-from discord_profile_studio.cli import autostart as login
 from discord_profile_studio.core.exceptions import TokenNotFoundError
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.models import (
@@ -36,6 +35,7 @@ from discord_profile_studio.models import (
     WidgetField,
 )
 from discord_profile_studio.rpc import ipc
+from discord_profile_studio.system import login
 from discord_profile_studio.system.autostart import AutostartBackend
 from discord_profile_studio.widgets.api import API, token_account
 

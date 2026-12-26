@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from discord_profile_studio.core import activity
 from discord_profile_studio.core.exceptions import RpcError
 from discord_profile_studio.rpc import control
 from discord_profile_studio.rpc.control import Message
@@ -73,6 +74,13 @@ class BackgroundPresence:
 
     # Hands the name to a running presence, or starts one in the background
     def show(self, name: str) -> Shown:
+        with activity.record("IPC", f"SET_ACTIVITY {name}") as call:
+            shown = self._show(name)
+            call.result = "waiting" if shown.warning else "sent"
+
+        return shown
+
+    def _show(self, name: str) -> Shown:
         reply = self.ask({"cmd": "apply", "name": name})
 
         if reply is not None:
@@ -116,14 +124,18 @@ class BackgroundPresence:
 
     # The name it showed, None when no presence was running
     def stop(self) -> str | None:
-        reply = self.ask({"cmd": "clear"})
-        self.reap()
+        with activity.record("IPC", "clear activity") as call:
+            reply = self.ask({"cmd": "clear"})
+            self.reap()
 
-        if reply is None:
-            return None
+            if reply is None:
+                call.result = "not running"
+                return None
 
-        if "error" in reply:
-            raise RpcError(str(reply["error"]))
+            if "error" in reply:
+                raise RpcError(str(reply["error"]))
+
+            call.result = "sent"
 
         return str(reply.get("name", ""))
 

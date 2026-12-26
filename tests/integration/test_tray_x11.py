@@ -2,7 +2,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -211,3 +211,22 @@ def test_the_left_button_opens_the_window_and_the_right_one_the_menu(
     panel.click(icon, 3)
     until(lambda: len(clicks) == 2)
     assert clicks[1] == (300, 20)
+
+
+# Another thread that is still sending makes Xlib return without a word
+def test_a_flush_goes_on_until_the_request_is_sent():
+    from discord_profile_studio.tray.backends._x11 import flush  # noqa: PLC0415
+
+    class Connection:
+        request_queue: ClassVar[list[str]] = ["close the window"]
+        busy: int = 3
+
+        def flush(self) -> None:
+            self.busy -= 1
+
+            if self.busy == 0:
+                self.request_queue.clear()
+
+    connection = Connection()
+    flush(connection)
+    assert connection.request_queue == []

@@ -1,12 +1,13 @@
 import tkinter as tk
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
-from tkinter import messagebox, simpledialog
+from tkinter import messagebox
 
 from discord_profile_studio.auth.encrypted_store import EncryptedFileStore
 from discord_profile_studio.auth.redaction import scrub
 from discord_profile_studio.auth.store import TokenStore, open_store
 from discord_profile_studio.core.exceptions import AuthError, StudioError
+from discord_profile_studio.gui.components import prompt
 from discord_profile_studio.gui.components.background import run_in_background
 from discord_profile_studio.gui.errors import unexpected
 
@@ -150,8 +151,8 @@ class TokenAccess:
         new = not store.initialized
 
         while True:
-            prompt = ASK_NEW.format(path=store.path) if new else ASK
-            first = self._prompt(f"{problem}\n\n{prompt}" if problem else prompt)
+            text = ASK_NEW.format(path=store.path) if new else ASK
+            first = self._prompt(f"{problem}\n\n{text}" if problem else text)
 
             if first is None:
                 return None
@@ -175,4 +176,4 @@ class TokenAccess:
 
     def _prompt(self, text: str) -> str | None:
         with self.guard():
-            return simpledialog.askstring(TITLE, text, show="*", parent=self.parent)
+            return prompt.ask_secret(self.parent, TITLE, text)

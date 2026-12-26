@@ -133,6 +133,46 @@ def test_held_opens_no_listener_and_writes_no_key(lock: Path, monkeypatch: pytes
     assert not probe.acquired
 
 
+@pytest.mark.windows
+def test_a_pipe_that_is_still_closing_is_waited_for(lock: Path, monkeypatch: pytest.MonkeyPatch):
+    real, tries = single_instance.Listener, []
+
+    def listen(address: str, backlog: int) -> single_instance.Listener:
+        tries.append(address)
+
+        if len(tries) < 3:
+            raise PermissionError(errno.EACCES, "Access is denied")
+
+        return real(address, backlog=backlog)
+
+    monkeypatch.setattr(single_instance, "Listener", listen)
+
+    with SingleInstance(lock) as guard:
+        assert guard.acquired
+
+    assert len(tries) == 3
+
+
+# On Linux and macOS a refusal is final
+@pytest.mark.posix
+def test_a_refused_socket_raises_at_once_and_frees_the_lock(
+    lock: Path, monkeypatch: pytest.MonkeyPatch
+):
+    tries: list[str] = []
+
+    def refuse(address: str, backlog: int) -> None:
+        tries.append(f"{address} {backlog}")
+        raise PermissionError(errno.EACCES, "denied")
+
+    monkeypatch.setattr(single_instance, "Listener", refuse)
+
+    with pytest.raises(PermissionError):
+        SingleInstance(lock).acquire()
+
+    assert len(tries) == 1
+    assert not SingleInstance(lock).held()
+
+
 def test_a_killed_holder_frees_the_lock(lock: Path):
     holder = subprocess.Popen(  # noqa: S603
         [sys.executable, "-c", HOLD, str(lock)],

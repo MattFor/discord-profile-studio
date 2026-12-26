@@ -6,7 +6,7 @@ import tkinter as tk
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, ttk
 from typing import Any
 
 import httpx
@@ -16,6 +16,7 @@ from pytest_mock import MockerFixture
 from discord_profile_studio.auth.store import TokenStore
 from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.gui import tokens as tokens_module
+from discord_profile_studio.gui.components import prompt
 from discord_profile_studio.gui.editor.fields import LabelledEntry
 from discord_profile_studio.gui.editor.sections.widgets import (
     NO_DATA,
@@ -623,7 +624,7 @@ def test_add_asks_for_a_missing_bot_token_and_stores_it(
     mocker: MockerFixture,
 ):
     tokens.tokens.clear()
-    mocker.patch.object(simpledialog, "askstring", return_value=" fresh-token ")
+    mocker.patch.object(prompt, "ask_secret", return_value=" fresh-token ")
     section.application.variable.set(WIDGET_APP)
     changes: list[None] = []
     section.tokens.watch(lambda: changes.append(None))
@@ -643,7 +644,7 @@ def test_add_without_a_token_given_does_nothing(
     mocker: MockerFixture,
 ):
     tokens.tokens.clear()
-    mocker.patch.object(simpledialog, "askstring", return_value=None)
+    mocker.patch.object(prompt, "ask_secret", return_value=None)
     section.application.variable.set(WIDGET_APP)
 
     section.fetch()
@@ -895,13 +896,13 @@ def test_a_stored_token_no_header_can_carry_is_replaced_without_being_shown(
     discord: FakeDiscord,
     mocker: MockerFixture,
 ):
-    ask = mocker.patch.object(simpledialog, "askstring", side_effect=[None, "new-token"])
+    ask = mocker.patch.object(prompt, "ask_secret", side_effect=[None, "new-token"])
 
     section.fetch(WIDGET_APP)
     settle(root, section)
 
-    assert "Discord does not accept the stored bot token" in ask.call_args.args[1]
-    assert UNSENDABLE_SECRET not in ask.call_args.args[1]
+    assert "Discord does not accept the stored bot token" in ask.call_args.args[2]
+    assert UNSENDABLE_SECRET not in ask.call_args.args[2]
     assert UNSENDABLE_SECRET not in section.status.get()
     assert discord.calls == []
 
@@ -939,13 +940,13 @@ def test_a_token_no_header_can_carry_is_asked_for_again_without_a_request(
     mocker: MockerFixture,
     secret: str,
 ):
-    ask = mocker.patch.object(simpledialog, "askstring", side_effect=[secret, None])
+    ask = mocker.patch.object(prompt, "ask_secret", side_effect=[secret, None])
 
     section.fetch("999")
     settle(root, section)
 
-    assert ask.call_args.args[1].startswith(UNUSABLE)
-    assert secret not in ask.call_args.args[1]
+    assert ask.call_args.args[2].startswith(UNUSABLE)
+    assert secret not in ask.call_args.args[2]
     assert discord.calls == []
 
 
@@ -968,7 +969,7 @@ def test_adding_with_a_revoked_token_asks_for_a_new_one_and_stores_it(
     tokens: MemoryStore,
     mocker: MockerFixture,
 ):
-    ask = mocker.patch.object(simpledialog, "askstring", return_value="new-token")
+    ask = mocker.patch.object(prompt, "ask_secret", return_value="new-token")
     state.current.widgets = []
     section.read()
     section.application.variable.set(WIDGET_APP)
@@ -977,7 +978,7 @@ def test_adding_with_a_revoked_token_asks_for_a_new_one_and_stores_it(
     settle(root, section)
 
     ask.assert_called_once()
-    assert "Discord does not accept the stored bot token" in ask.call_args.args[1]
+    assert "Discord does not accept the stored bot token" in ask.call_args.args[2]
     assert tokens.tokens[token_account(WIDGET_APP)].access_token == "new-token"
     assert [widget.name for widget in state.current.widgets] == ["Stats"]
 
@@ -989,7 +990,7 @@ def test_a_revoked_token_stays_stored_when_no_new_one_is_given(
     tokens: MemoryStore,
     mocker: MockerFixture,
 ):
-    mocker.patch.object(simpledialog, "askstring", return_value=None)
+    mocker.patch.object(prompt, "ask_secret", return_value=None)
 
     section.fetch(WIDGET_APP)
     settle(root, section)
@@ -1038,7 +1039,7 @@ def test_replace_token_checks_it_with_discord_then_stores_it(
     tokens: MemoryStore,
     mocker: MockerFixture,
 ):
-    mocker.patch.object(simpledialog, "askstring", return_value="new-token")
+    mocker.patch.object(prompt, "ask_secret", return_value="new-token")
 
     section.replace_token(0)
     settle(root, section)
@@ -1059,7 +1060,7 @@ def test_replace_token_refuses_one_from_another_application(
     tokens.tokens[token_account("999")] = old
     state.current.widgets = [Widget("999", "Other")]
     section.read()
-    mocker.patch.object(simpledialog, "askstring", return_value="new-token")
+    mocker.patch.object(prompt, "ask_secret", return_value="new-token")
 
     section.replace_token(0)
     settle(root, section)
@@ -1507,7 +1508,7 @@ def test_editing_a_value_keeps_the_layout_and_the_icon(section: WidgetsSection, 
     [
         ("askopenfilename", lambda section: section.add_file()),
         ("askyesno", lambda section: section.forget_token(0)),
-        ("askstring", lambda section: section.replace_token(0)),
+        ("ask_secret", lambda section: section.replace_token(0)),
     ],
 )
 def test_every_dialog_is_held_open_by_the_guard(
@@ -1533,7 +1534,7 @@ def test_every_dialog_is_held_open_by_the_guard(
     for module, name in (
         (filedialog, "askopenfilename"),
         (messagebox, "askyesno"),
-        (simpledialog, "askstring"),
+        (prompt, "ask_secret"),
     ):
         mocker.patch.object(module, name, side_effect=answer if name == dialog else AssertionError)
 

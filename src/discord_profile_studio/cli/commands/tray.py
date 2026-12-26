@@ -1,6 +1,5 @@
 import typer
 
-from discord_profile_studio.cli import autostart as login
 from discord_profile_studio.cli.commands import gui
 from discord_profile_studio.cli.console import console, fail, line, success, warning
 from discord_profile_studio.cli.options import Command
@@ -8,6 +7,7 @@ from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import StudioError
 from discord_profile_studio.core.paths import lock_file
 from discord_profile_studio.rpc.background import BackgroundPresence
+from discord_profile_studio.system import login
 from discord_profile_studio.system.single_instance import SingleInstance
 
 app = typer.Typer(

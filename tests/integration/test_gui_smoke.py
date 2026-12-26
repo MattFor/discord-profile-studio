@@ -17,7 +17,7 @@ from discord_profile_studio.core import config
 from discord_profile_studio.core.config import Settings
 from discord_profile_studio.core.exceptions import ConfigError
 from discord_profile_studio.gui import app as app_module, layout, theme
-from discord_profile_studio.gui.app import GUIDE_URL, ISSUES_URL, TITLE, Application, file_name
+from discord_profile_studio.gui.app import ISSUES_URL, TITLE, Application, file_name
 from discord_profile_studio.gui.components.accent_dialog import AccentDialog
 from discord_profile_studio.gui.controller import StudioController
 from discord_profile_studio.gui.editor import asset_picker
@@ -177,11 +177,15 @@ def listed(application: Application) -> list[tuple[str, bool]]:
     return [(item.favourite.name, item.selected) for item in application.favourites.items]
 
 
-def menu_labels(application: Application, index: int) -> list[str]:
-    menu = application.nametowidget(application.menubar.entrycget(index, "menu"))
+def menu_labels(application: Application, name: str) -> list[str]:
+    menu = application.header.menus[name]
     last = menu.index("end")
     assert last is not None
-    return [str(menu.entrycget(i, "label")) for i in range(last + 1) if menu.type(i) != "separator"]
+    labels = [
+        str(menu.entrycget(i, "label")) for i in range(last + 1) if menu.type(i) != "separator"
+    ]
+    # The lines between groups have none
+    return [label for label in labels if label]
 
 
 def test_window_opens_on_the_presence_tab_before_widgets_and_account(application: Application):
@@ -267,7 +271,7 @@ def test_the_bottom_row_holds_the_buttons_and_keeps_them_beside_a_long_message(
     message = application.status.message_label
     assert application.status.winfo_height() == height
     assert application.status.presence_label.winfo_ismapped()
-    labels = (message, application.status.presence_label, *buttons)
+    labels = (message.master, application.status.presence_label, *buttons)
     middles = [label.winfo_rooty() + label.winfo_height() / 2 for label in labels]
     assert max(middles) - min(middles) <= 1
     assert message.winfo_rootx() + message.winfo_width() <= buttons[0].winfo_rootx()
@@ -362,15 +366,20 @@ def test_the_preview_column_follows_the_theme(application: Application):
         )
 
 
-def test_the_menus_hold_file_view_and_presence(application: Application):
-    assert [application.menubar.entrycget(i, "label") for i in range(3)] == [
-        "File",
-        "View",
-        "Presence",
+def test_the_menus_hold_file_view_presence_and_help(application: Application):
+    names = [name for name in application.header.menus if name != "Window"]
+    assert names == ["File", "View", "Presence", "Help"]
+
+    if not application.aqua:
+        shown = [button.cget("text") for button in application.header.buttons]
+        assert shown == ["New favourite", *names]
+
+    file = menu_labels(application, "File")
+    assert file[:-1] == [
+        *("New", "Open", "Save", "Save as...", "Revert to saved..."),
+        *("Rename...", "Duplicate", "Delete...", "Import...", "Export...", "Settings"),
     ]
-    file = menu_labels(application, 0)
-    assert file[:5] == ["New", "Save", "Save as...", "Import CustomRP...", "Export..."]
-    assert menu_labels(application, 2) == ["Show", "Stop"]
+    assert menu_labels(application, "Presence") == ["Show", "Stop"]
 
     if sys.platform not in {"darwin", "win32"}:
         assert file[-1] == "Quit"
@@ -380,18 +389,20 @@ def test_the_help_menu_opens_the_guide_the_issues_and_ko_fi(
     application: Application, monkeypatch: pytest.MonkeyPatch
 ):
     opened: list[str] = []
-    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url) or len(opened) < 3)
-    menu = application.nametowidget(application.menubar.entrycget("Help", "menu"))
+    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url) or len(opened) < 2)
+    menu = application.header.menus["Help"]
 
     if application.aqua:
         application.tk.call("tk::mac::ShowHelp")
     else:
         menu.invoke("User guide")
 
+    assert application.guide is not None
+    assert application.guide.winfo_exists()
     menu.invoke("Report a problem")
     menu.invoke("Support MattFor on Ko-fi")
 
-    assert opened == [GUIDE_URL, ISSUES_URL, "https://ko-fi.com/mattfor"]
+    assert opened == [ISSUES_URL, "https://ko-fi.com/mattfor"]
     assert "https://ko-fi.com/mattfor" in application.status.message.get()
 
 
@@ -1180,7 +1191,7 @@ def test_import_customrp_adds_the_chosen_presets(
         filedialog, "askopenfilenames", return_value=(str(FIXTURES / "preset.crp"),)
     )
 
-    application.import_customrp()
+    application.import_files()
 
     assert len(application.favourites.items) == 1
     assert application.message.get().startswith("Imported ")
@@ -1196,11 +1207,11 @@ def test_an_import_called_off_or_of_a_broken_file_adds_nothing(
     broken.write_text("<Preset", encoding="utf-8")
     ask = mocker.patch.object(filedialog, "askopenfilenames", return_value=())
 
-    application.import_customrp()
+    application.import_files()
     assert application.message.get() == ""
 
     ask.return_value = (str(FIXTURES / "preset.crp"), str(broken))
-    application.import_customrp()
+    application.import_files()
 
     assert "not valid XML" in application.message.get()
     assert application.status.error
@@ -1215,7 +1226,7 @@ def test_saving_an_imported_preset_without_edits_changes_only_its_update_time(
     file: str,
 ):
     mocker.patch.object(filedialog, "askopenfilenames", return_value=(str(FIXTURES / file),))
-    application.import_customrp()
+    application.import_files()
     (imported,) = repository.all()
 
     application.load(imported.name)
@@ -1864,7 +1875,7 @@ def test_the_view_menu_opens_the_accent_dialog(
         dialog.destroy()
 
     monkeypatch.setattr(AccentDialog, "show", pick)
-    view = application.nametowidget(application.menubar.entrycget("View", "menu"))
+    view = application.header.menus["View"]
 
     view.invoke("Accent colour...")
 
@@ -1927,7 +1938,7 @@ def test_the_favourites_start_folded_and_a_button_brings_them_back(application: 
 def test_the_view_menu_folds_the_favourites_and_the_choice_stays(make: Callable[..., Application]):
     application = make()
     shown(application)
-    view = application.nametowidget(application.menubar.entrycget(1, "menu"))
+    view = application.header.menus["View"]
     assert view.entrycget(0, "label") == "Favourites"
 
     view.invoke(0)
@@ -2013,6 +2024,9 @@ def test_the_saved_layout_comes_back(
     )
 
     application = make()
+
+    if application.winfo_screenwidth() < 1400:
+        pytest.skip("needs a screen that the saved window fits on")
 
     assert application.wanted == (260, 420)
     application.deiconify()

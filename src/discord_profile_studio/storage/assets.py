@@ -7,6 +7,7 @@ from pathlib import Path
 
 import httpx
 
+from discord_profile_studio.core import activity
 from discord_profile_studio.core.exceptions import StorageError
 from discord_profile_studio.core.paths import write_private
 
@@ -93,13 +94,17 @@ class AssetCache:
         deadline = time.monotonic() + DEADLINE
 
         try:
-            with httpx.stream(
-                "GET",
-                url,
-                headers={"Accept-Encoding": "identity"},
-                timeout=TIMEOUT,
-                follow_redirects=True,
-            ) as response:
+            with (
+                activity.record("GET", url) as call,
+                httpx.stream(
+                    "GET",
+                    url,
+                    headers={"Accept-Encoding": "identity"},
+                    timeout=TIMEOUT,
+                    follow_redirects=True,
+                ) as response,
+            ):
+                call.result = str(response.status_code)
                 response.raise_for_status()
                 encoding = response.headers.get("Content-Encoding", "identity")
 

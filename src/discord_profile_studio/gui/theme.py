@@ -8,7 +8,8 @@ from PIL import Image, ImageDraw
 from discord_profile_studio.core.color import to_int
 from discord_profile_studio.core.exceptions import ValidationError
 from discord_profile_studio.core.logging import get
-from discord_profile_studio.gui import shapes
+from discord_profile_studio.gui import fonts, shapes
+from discord_profile_studio.gui.components import icons
 from discord_profile_studio.gui.components.scrollable import ScrollableFrame
 
 # Every platform ships clam, and its elements take colours where the native ones ignore them
@@ -18,102 +19,123 @@ DEFAULT: Final[str] = "dark"
 HEADING_FONT: Final[str] = "DpsHeadingFont"
 SMALL_FONT: Final[str] = "DpsSmallFont"
 TITLE_FONT: Final[str] = "DpsTitleFont"
+# What Tk's own widgets, menus and dialogs use
+TK_FONTS: Final[tuple[str, ...]] = (
+    "TkDefaultFont",
+    "TkTextFont",
+    "TkMenuFont",
+    "TkHeadingFont",
+    "TkCaptionFont",
+    "TkSmallCaptionFont",
+    "TkTooltipFont",
+)
 
-RADIUS: Final[int] = 10
-SMALL_RADIUS: Final[int] = 8
+# How much of a corner is cut off
+CUT: Final[int] = 6
+SMALL_CUT: Final[int] = 4
 ARROW: Final[tuple[int, int]] = (28, 12)
 # Side of a checkbox and the room between it and its text
 CHECK: Final[int] = 18
 CHECK_GAP: Final[int] = 8
+DIALOG_ICON: Final[int] = 44
 # The middle of an image is tiled, and a widget takes as long to draw as it takes tiles
 MIDDLE: Final[tuple[int, int]] = (256, 48)
 
 # What a style can sit on besides text-only surfaces, each one also a palette key
-SURFACES: Final[tuple[str, ...]] = ("Background", "Panel", "Sidebar")
+SURFACES: Final[tuple[str, ...]] = ("Background", "Panel", "Sidebar", "Header")
 
-# Fill, border and border width of a rounded box, for the listed widget states
+# Fill, border and border width of a plate, for the listed widget states
 type Look = tuple[str, str, int]
 type States[T] = list[tuple[tuple[str, ...], T]]
 
-# Surfaces go from the darkest list to the lightest form, blurple is the accent until one is chosen
+# The steel, the gear and the paint of the app's icon. The gear's blurple is the accent until one is
+# chosen, the paint marks the open tab whatever the accent is
 DARK: Final[dict[str, str]] = {
-    "background": "#1a1b1f",
-    "sidebar": "#141519",
-    "rail": "#1e1f22",
-    "panel": "#25272e",
-    "field": "#121317",
-    "border": "#2b2d34",
-    "text": "#eef0f3",
-    "muted": "#a1a7b3",
+    "background": "#161b26",
+    "header": "#0e121a",
+    "sidebar": "#10141d",
+    "rail": "#1b2130",
+    "panel": "#222a3b",
+    "field": "#111622",
+    "border": "#34405a",
+    "text": "#e9edf6",
+    "muted": "#a3aec6",
     "heading": "#ffffff",
-    "disabled": "#6b707c",
+    "disabled": "#6b7690",
     "accent": "#5865f2",
     "accent_hover": "#4752c4",
     "accent_pressed": "#3c45a5",
     "accent_text": "#ffffff",
-    "button": "#40434e",
-    "button_hover": "#4b4f5b",
-    "button_pressed": "#565a67",
-    "button_text": "#eef0f3",
-    "button_disabled": "#2c2e35",
-    "icon": "#313338",
-    "icon_text": "#dbdee1",
-    "marker": "#ffffff",
-    "hover": "#212329",
-    "selected": "#2c2e35",
-    "row_hover": "#212329",
-    "row_selected": "#2c2e35",
-    "row_selected_hover": "#33363e",
+    "paint": "#3dd68c",
+    "grid": "#29324a",
+    "link": "#9aa8ff",
+    "button": "#38445f",
+    "button_hover": "#445273",
+    "button_pressed": "#506087",
+    "button_text": "#e9edf6",
+    "button_disabled": "#273046",
+    "icon": "#2f3a52",
+    "icon_text": "#cfd7e8",
+    "icon_hover": "#46546f",
+    "hover": "#1f2635",
+    "selected": "#28324a",
+    "row_hover": "#1c2331",
+    "row_selected": "#263049",
+    "row_selected_hover": "#2d3956",
     "danger": "#c93437",
     "danger_hover": "#a12828",
     "error": "#ff9296",
     "problem": "#f23f43",
     "online": "#3ecf78",
-    "scrollbar": "#3a3d47",
-    "scrollbar_hover": "#4b4f5b",
-    "menu": "#121317",
-    "tooltip": "#0d0e11",
-    "tooltip_text": "#eef0f3",
+    "scrollbar": "#3a4764",
+    "scrollbar_hover": "#506087",
+    "menu": "#10141d",
+    "tooltip": "#080b11",
+    "tooltip_text": "#e9edf6",
 }
 
 LIGHT: Final[dict[str, str]] = {
-    "background": "#eceef2",
-    "sidebar": "#e0e3e9",
-    "rail": "#e5e8ed",
-    "panel": "#f9fafb",
+    "background": "#dfe4ee",
+    "header": "#eef1f7",
+    "sidebar": "#d0d8e6",
+    "rail": "#e8ecf4",
+    "panel": "#f8f9fc",
     "field": "#ffffff",
-    "border": "#c5c9d1",
-    "text": "#2b2d33",
-    "muted": "#505560",
-    "heading": "#0f1013",
-    "disabled": "#9a9fa9",
+    "border": "#a9b4c9",
+    "text": "#1f2738",
+    "muted": "#414c62",
+    "heading": "#0c111c",
+    "disabled": "#8d98ad",
     "accent": "#5865f2",
     "accent_hover": "#4752c4",
     "accent_pressed": "#3c45a5",
     "accent_text": "#ffffff",
-    "button": "#d7dae1",
-    "button_hover": "#cbcfd8",
-    "button_pressed": "#bec3ce",
-    "button_text": "#2b2d33",
-    "button_disabled": "#e6e8ec",
-    "icon": "#cfd3db",
-    "icon_text": "#3a3d45",
-    "marker": "#1a1b1f",
-    "hover": "#e2e5ea",
-    "selected": "#d5d9e0",
-    "row_hover": "#d6dae2",
-    "row_selected": "#cdd2db",
-    "row_selected_hover": "#c6cbd5",
+    "paint": "#116e41",
+    "grid": "#bcc6d8",
+    "link": "#3a45c4",
+    "button": "#c3cdde",
+    "button_hover": "#b4c0d5",
+    "button_pressed": "#a3b1c9",
+    "button_text": "#1f2738",
+    "button_disabled": "#dde3ed",
+    "icon": "#cdd5e4",
+    "icon_text": "#3a465e",
+    "icon_hover": "#b4bfd3",
+    "hover": "#d3dae8",
+    "selected": "#c6cfe0",
+    "row_hover": "#c7d0e0",
+    "row_selected": "#bac5d9",
+    "row_selected_hover": "#b0bcd2",
     "danger": "#c93437",
     "danger_hover": "#a12828",
     "error": "#b4232a",
     "problem": "#d22d39",
     "online": "#176b3a",
-    "scrollbar": "#bcc1cb",
-    "scrollbar_hover": "#a3a9b5",
+    "scrollbar": "#a9b5cb",
+    "scrollbar_hover": "#8f9db7",
     "menu": "#ffffff",
-    "tooltip": "#1a1b1f",
-    "tooltip_text": "#eef0f3",
+    "tooltip": "#161b26",
+    "tooltip_text": "#e9edf6",
 }
 
 # What an accent sits on, and the contrast that makes a shape visible there (WCAG 1.4.11)
@@ -262,6 +284,7 @@ def apply(root: tk.Misc, name: str, accent: str = "") -> str:
     _fonts(root)
     _styles(style, colours)
     _options(root, colours)
+    _dialog_icons(root, colours)
 
     for widget in (root, *_descendants(root)):
         _restyle(widget, colours)
@@ -283,15 +306,42 @@ def prepare(root: tk.Misc, name: str, accent: str = "") -> str:
     return theme
 
 
-# Derived from the platform's default font, so they follow its family and size
+# The studio's own fonts at the platform's size, or the platform's font where they did not load
 def _fonts(root: tk.Misc) -> None:
     default = tkfont.nametofont("TkDefaultFont", root=root)
+    own = _has(root, fonts.TEXT)
+
+    if own and str(default.cget("family")) != fonts.TEXT:
+        for name in TK_FONTS:
+            # Barlow is a little smaller than the platforms' fonts of the same size
+            size = _step(int(tkfont.nametofont(name, root=root).cget("size")), 1)
+            root.tk.call("font", "configure", name, "-family", fonts.TEXT, "-size", size)
+
     family, size = str(default.cget("family")), int(default.cget("size"))
-    # Negative sizes are pixels, one step smaller is one closer to zero
-    small = size - 1 if size > 0 else size + 1
-    _font(root, HEADING_FONT, family, size, "bold")
-    _font(root, SMALL_FONT, family, small, "normal")
-    _font(root, TITLE_FONT, family, size * 2, "bold")
+    strong = (fonts.STRONG, "normal") if own and _has(root, fonts.STRONG) else (family, "bold")
+    title = strong
+
+    if own and _has(root, fonts.TITLE):
+        title = (fonts.TITLE, "normal")
+    elif own and _has(root, fonts.TITLE_FAMILY):
+        title = (fonts.TITLE_FAMILY, "bold")
+
+    _font(root, HEADING_FONT, strong[0], size, strong[1])
+    _font(root, SMALL_FONT, family, _step(size, -1), "normal")
+    _font(root, TITLE_FONT, title[0], round(size * 1.8), title[1])
+
+
+# Negative sizes are pixels
+def _step(size: int, by: int) -> int:
+    return size + by if size > 0 else size - by
+
+
+# X11 answers with the family of the weight, Windows and macOS with another font altogether
+def _has(root: tk.Misc, family: str) -> bool:
+    found = str(root.tk.call("font", "actual", (family, 12), "-family"))
+    return found == family or found in {fonts.TEXT, fonts.TITLE_FAMILY} & {
+        family.removesuffix(" SemiBold")
+    }
 
 
 def _font(root: tk.Misc, name: str, family: str, size: int, weight: str) -> None:
@@ -328,21 +378,23 @@ def _elements(root: tk.Misc, theme: str, c: dict[str, str]) -> dict[str, Any]:
         rest: Look,
         states: States[Look],
         surfaces: tuple[str, ...],
-        radius: int = RADIUS,
+        cut: int = CUT,
     ) -> None:
-        side = 2 * radius + 2
-        width, height = (2 * radius + middle for middle in MIDDLE)
+        # The line along a cut ends a little after it
+        edge = cut + 1
+        side = 2 * edge + 2
+        width, height = (2 * edge + middle for middle in MIDDLE)
         drawn = [
-            shapes.rounded(side, side, radius, fill, border, line)
+            shapes.plate(side, side, cut, fill, border, line)
             for fill, border, line in (rest, *(look for _, look in states))
         ]
 
         for surface in surfaces:
             flat = Image.new("RGBA", (side, side), c[surface.lower()])
             blended = (Image.alpha_composite(flat, shape).convert("RGB") for shape in drawn)
-            first, *others = (shapes.stretched(image, width, height, radius) for image in blended)
+            first, *others = (shapes.stretched(image, width, height, edge) for image in blended)
             looks = [(state, image) for (state, _), image in zip(states, others, strict=True)]
-            add(f"{surface}.{name}", first, looks, radius, "nswe")
+            add(f"{surface}.{name}", first, looks, edge, "nswe")
 
     def button(
         name: str,
@@ -373,13 +425,13 @@ def _elements(root: tk.Misc, theme: str, c: dict[str, str]) -> dict[str, Any]:
     normal, accent, danger = c["button"], c["accent"], c["danger"]
     plain = (c["button_hover"], c["button_pressed"])
     alarm = (danger, c["danger_hover"])
-    button("Button.box", (normal, normal, 1), plain, c["text"], ("Background", "Panel"))
+    button("Button.box", (normal, normal, 1), plain, c["text"], ("Background", "Panel", "Header"))
     button(
         "Accent.Button.box",
         (accent, accent, 1),
         (c["accent_hover"], c["accent_pressed"]),
         c["text"],
-        ("Background", "Panel"),
+        ("Background", "Panel", "Header"),
     )
     # Only an outline until the pointer reaches it, the form's main button stays the loudest
     button("Danger.Button.box", (c["panel"], danger, 1), alarm, c["text"], ("Panel",))
@@ -398,18 +450,7 @@ def _elements(root: tk.Misc, theme: str, c: dict[str, str]) -> dict[str, Any]:
         SURFACES,
     )
 
-    rest, chosen, hover = c["background"], c["selected"], c["hover"]
-    box(
-        "Tab.box",
-        (rest, rest, 1),
-        [
-            (("selected", "focus"), (chosen, accent, 2)),
-            (("selected",), (chosen, chosen, 1)),
-            (("active",), (hover, hover, 1)),
-        ],
-        ("Background",),
-        SMALL_RADIUS,
-    )
+    made["Background.Tab.box"] = _tab(root, theme, c)
 
     rest, chosen, hover = c["sidebar"], c["row_selected"], c["row_hover"]
     box(
@@ -418,12 +459,14 @@ def _elements(root: tk.Misc, theme: str, c: dict[str, str]) -> dict[str, Any]:
         [
             (("disabled",), (rest, rest, 1)),
             (("pressed",), (chosen, chosen, 1)),
+            (("selected", "focus"), (chosen, accent, 2)),
+            (("selected",), (chosen, chosen, 1)),
             (("active", "focus"), (hover, accent, 2)),
             (("focus",), (rest, accent, 2)),
             (("active",), (hover, hover, 1)),
         ],
         ("Sidebar",),
-        SMALL_RADIUS,
+        SMALL_CUT,
     )
 
     over = c["row_selected_hover"]
@@ -438,7 +481,7 @@ def _elements(root: tk.Misc, theme: str, c: dict[str, str]) -> dict[str, Any]:
             (("active",), (hover, hover, 1)),
         ],
         ("Sidebar",),
-        SMALL_RADIUS,
+        SMALL_CUT,
     )
 
     mark, idle = c["accent_text"], c["button_disabled"]
@@ -468,11 +511,44 @@ def _elements(root: tk.Misc, theme: str, c: dict[str, str]) -> dict[str, Any]:
     return made
 
 
+# The open tab has a brush stroke under its name instead of a box
+def _tab(root: tk.Misc, theme: str, c: dict[str, str]) -> dict[str, Any]:
+    left, right, bottom = shapes.STROKE_START + 4, shapes.STROKE_END + 4, shapes.STROKE + 2
+    width, height = left + MIDDLE[0] + right, SMALL_CUT + MIDDLE[1] + bottom
+    rest = Image.new("RGBA", (width, height), c["background"])
+
+    def look(name: str, fill: str, border: str, *, painted: bool) -> str:
+        image = rest.copy()
+        image.alpha_composite(shapes.plate(width, height, SMALL_CUT, fill, border, 2))
+
+        if painted:
+            paint = shapes.stroke(width - 8, c["paint"])
+            image.alpha_composite(paint, (4, height - bottom))
+
+        return _image(root, f"{theme}-tab-{name}", image.convert("RGB"))
+
+    flat, hover = c["background"], c["hover"]
+    looks = [
+        ("selected", "focus", look("focus", flat, c["accent"], painted=True)),
+        ("selected", look("open", flat, flat, painted=True)),
+        ("active", look("hover", hover, hover, painted=False)),
+    ]
+    options = {
+        "border": (left, SMALL_CUT, right, bottom),
+        "padding": 0,
+        "width": left + right,
+        "height": SMALL_CUT + bottom,
+        "sticky": "nswe",
+    }
+    image = look("rest", flat, flat, painted=False)
+    return {"element create": ("image", image, *looks, options)}
+
+
 # With a tick in the given colour, the gap to the text is part of the image
 def _checkbox(look: Look, tick: str | None = None) -> Image.Image:
     fill, border, line = look
     image = Image.new("RGBA", (CHECK + CHECK_GAP, CHECK), (0, 0, 0, 0))
-    image.paste(shapes.rounded(CHECK, CHECK, 5, fill, border, line))
+    image.paste(shapes.plate(CHECK, CHECK, SMALL_CUT, fill, border, line))
 
     if tick is not None:
         scale = shapes.SCALE
@@ -482,6 +558,23 @@ def _checkbox(look: Look, tick: str | None = None) -> Image.Image:
         image.alpha_composite(sheet.resize(image.size, Image.Resampling.BOX))
 
     return image
+
+
+# Tk builds its question boxes on X11 itself, with these pictures: the gear with a sign on it
+def _dialog_icons(root: tk.Misc, c: dict[str, str]) -> None:
+    if root.tk.call("tk", "windowingsystem") != "x11":
+        return
+
+    for name, sign, fill, ink in (
+        ("warning", icons.ALERT, c["accent"], c["accent_text"]),
+        ("question", icons.QUESTION, c["accent"], c["accent_text"]),
+        ("information", icons.INFORMATION, c["accent"], c["accent_text"]),
+        ("error", icons.ALERT, c["danger"], "#ffffff"),
+    ):
+        picture = shapes.gear(DIALOG_ICON, fill)
+        glyph = icons.draw(sign, DIALOG_ICON // 2, ink)
+        picture.alpha_composite(glyph, (DIALOG_ICON // 4, DIALOG_ICON // 4))
+        _image(root, f"::tk::icons::{name}", picture)
 
 
 # Made in Tcl like the fonts, so an image lives as long as its window without a Python reference
@@ -512,12 +605,16 @@ def _layouts(style: ttk.Style) -> None:
     for kind in ("", "Accent.", "Danger."):
         style.layout(f"Panel.{kind}TButton", _node(f"Panel.{kind}Button.box", label))
 
+    for kind in ("", "Accent."):
+        style.layout(f"Header.{kind}TButton", _node(f"Header.{kind}Button.box", label))
+
     # Tk's own file dialog on X11 is built with menubuttons
     arrow = ("Button.arrow", {"side": "right", "sticky": ""})
     label = _node("Menubutton.padding", _node("Menubutton.label"))
     style.layout("TMenubutton", _node("Background.Button.box", [arrow, *label]))
     label = _node("Toolbutton.padding", _node("Toolbutton.label"))
     style.layout("Sidebar.Toolbutton", _node("Sidebar.Tool.box", label))
+    style.layout("Topic.Toolbutton", _node("Sidebar.Tool.box", label))
     label = _node("Notebook.padding", _node("Notebook.label"))
     style.layout("TNotebook.Tab", _node("Background.Tab.box", label))
 
@@ -644,6 +741,16 @@ def _buttons(style: ttk.Style, c: dict[str, str]) -> None:
         anchor="center",
     )
     style.map("Sidebar.Toolbutton", background=flat)
+    # The guide's list of topics
+    style.configure(
+        "Topic.Toolbutton", background=rest, foreground=c["muted"], padding=(24, 4), anchor="w"
+    )
+    style.configure(
+        "Section.Topic.Toolbutton", foreground=c["text"], font=HEADING_FONT, padding=(10, 6)
+    )
+    chosen = [("selected", c["row_selected"]), *flat]
+    ink = [("selected", c["heading"]), ("active", c["text"])]
+    style.map("Topic.Toolbutton", background=chosen, foreground=ink)
 
     style.configure(
         "TCheckbutton", background=c["background"], foreground=c["text"], padding=(2, 5)
@@ -708,11 +815,12 @@ def _containers(style: ttk.Style, c: dict[str, str]) -> None:
         "TNotebook.Tab",
         background=c["background"],
         foreground=c["muted"],
-        padding=(14, 7),
+        padding=(16, 6, 16, 11),
+        font=HEADING_FONT,
     )
     style.map(
         "TNotebook.Tab",
-        background=[("selected", c["selected"]), ("active", c["hover"])],
+        background=[("selected", c["background"]), ("active", c["hover"])],
         foreground=[("selected", c["heading"]), ("active", c["text"])],
         # Clam raises the selected tab with these two
         padding=[],
@@ -778,7 +886,7 @@ def _favourites(style: ttk.Style, c: dict[str, str]) -> None:
     ]
     rest = c["sidebar"]
     style.configure("Favourite.TFrame", background=rest)
-    # Fills the inside of the rounded row
+    # Fills the inside of the row
     style.configure("FavouriteBody.TFrame", background=rest)
     style.map("FavouriteBody.TFrame", background=row)
     style.configure("Favourite.TLabel", background=rest, foreground=c["text"])
@@ -795,11 +903,18 @@ def _surfaces(style: ttk.Style, c: dict[str, str]) -> None:
     for prefix, kinds in (
         ("Panel", ("TFrame", "TLabel", "Muted.TLabel", "Error.TLabel", "Title.TLabel")),
         ("Rail", ("TFrame",)),
+        ("Header", ("TFrame", "TLabel")),
         ("Sidebar", ("TFrame", "Muted.TLabel", "Heading.TLabel")),
     ):
         for kind in kinds:
             style.configure(f"{prefix}.{kind}", background=c[prefix.lower()])
 
+    style.configure("Header.TLabel", foreground=c["muted"])
+    style.configure("Message.TLabel", background=c["header"], foreground=c["text"])
+    style.configure("Message.Error.TLabel", background=c["header"], foreground=c["error"])
+    style.configure(
+        "Console.TLabel", background=c["header"], foreground=c["muted"], font=SMALL_FONT
+    )
     style.configure("Panel.Title.TLabel", foreground=c["heading"], font=TITLE_FONT)
     panel = c["panel"]
 
@@ -811,7 +926,7 @@ def _surfaces(style: ttk.Style, c: dict[str, str]) -> None:
 
 
 def _options(root: tk.Misc, c: dict[str, str]) -> None:
-    # Plain tk widgets: menus, the canvas behind scrolled frames, simpledialog prompts
+    # Plain tk widgets: menus, the canvas behind scrolled frames, the dialogs of Tk on X11
     options = {
         "*Menu.background": c["menu"],
         "*Menu.foreground": c["text"],

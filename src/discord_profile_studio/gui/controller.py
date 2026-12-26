@@ -16,7 +16,7 @@ from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.importers.customrp import load_all, load_preset, load_settings
 from discord_profile_studio.models.favourite import Favourite
 from discord_profile_studio.rpc.background import BackgroundPresence, Shown, Status
-from discord_profile_studio.storage.document import free_name, to_text
+from discord_profile_studio.storage.document import free_name, from_text, to_text
 from discord_profile_studio.storage.repository import FavouriteRepository
 
 # What a save writes, compared part by part with the stored copy
@@ -62,6 +62,18 @@ def read_customrp(path: Path) -> list[Favourite]:
         return [load_preset(path)]
 
     return [load_settings(path)]
+
+
+# What export writes, or a whole favourites file
+def read_export(path: Path) -> list[Favourite]:
+    try:
+        return from_text(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError) as e:
+        msg = f"cannot read {path}: {e}"
+        raise StorageError(msg) from e
+    except StorageError as e:
+        msg = f"{path.name}: {e}"
+        raise StorageError(msg) from e
 
 
 class StudioController:
@@ -165,9 +177,22 @@ class StudioController:
         self.new()
         return True
 
-    # Every file is read before any is added, so a broken one imports nothing
+    # By its ending: the studio's own exports are JSON, anything else comes from CustomRP
+    def import_files(self, paths: Sequence[Path]) -> list[str]:
+        def read(path: Path) -> list[Favourite]:
+            return read_export(path) if path.suffix.lower() == ".json" else read_customrp(path)
+
+        return self._import(paths, read)
+
     def import_customrp(self, paths: Sequence[Path]) -> list[str]:
-        found = [favourite for path in paths for favourite in read_customrp(path)]
+        return self._import(paths, read_customrp)
+
+    def import_exports(self, paths: Sequence[Path]) -> list[str]:
+        return self._import(paths, read_export)
+
+    # Every file is read before any is added, so a broken one imports nothing
+    def _import(self, paths: Sequence[Path], read: Callable[[Path], list[Favourite]]) -> list[str]:
+        found = [favourite for path in paths for favourite in read(path)]
 
         if not found:
             msg = f"no favourites found in {', '.join(path.name for path in paths)}"
