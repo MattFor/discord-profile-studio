@@ -18,7 +18,7 @@ log = get(__name__)
 
 
 # Native messaging: a length in the byte order of the machine, then that much JSON
-def read(stream: BinaryIO) -> Iterator[object]:
+def read(stream: BinaryIO) -> Iterator[bytes]:
     while len(header := stream.read(LENGTH.size)) == LENGTH.size:
         (length,) = LENGTH.unpack(header)
 
@@ -31,11 +31,7 @@ def read(stream: BinaryIO) -> Iterator[object]:
         if len(body) < length:
             return
 
-        try:
-            yield json.loads(body)
-        except ValueError as e:
-            log.error("the browser sent a broken message, stopping: %s", e)  # noqa: TRY400
-            return
+        yield body
 
 
 def write(stream: BinaryIO, message: Message) -> None:
@@ -49,5 +45,5 @@ def main() -> None:
     setup(verbose=0)
 
     with closing(PresenceSource(FavouriteRepository(favourites_file()))) as source:
-        for request in read(sys.stdin.buffer):
-            write(sys.stdout.buffer, source.answer(request))
+        for text in read(sys.stdin.buffer):
+            write(sys.stdout.buffer, source.answer_text(text))

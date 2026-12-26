@@ -2,6 +2,7 @@ import asyncio
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -60,10 +61,11 @@ def test_an_agent_reads_why_a_presence_was_refused(source: PresenceSource, clien
     assert client.sent == []
 
 
-def test_mcp_names_the_missing_extra(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setitem(sys.modules, "mcp", None)
+@pytest.mark.parametrize("found", [None, ModuleType("mcp.server")], ids=["none", "version-1"])
+def test_mcp_names_the_version_it_needs(monkeypatch: pytest.MonkeyPatch, found: ModuleType | None):
+    monkeypatch.setitem(sys.modules, "mcp.server", found)
 
     result = CliRunner().invoke(app, ["mcp"])
 
     assert result.exit_code == 1
-    assert "discord-profile-studio[mcp]" in result.output
+    assert "mcp>=2.0" in result.output

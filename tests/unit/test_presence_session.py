@@ -69,6 +69,29 @@ def test_a_rejected_presence_keeps_the_previous_one(client: FakeClient, session:
     assert session.current is shown
 
 
+def test_a_refused_client_id_puts_the_previous_presence_back_at_once(
+    client: FakeClient, session: PresenceSession, monkeypatch: pytest.MonkeyPatch
+):
+    connect = client.connect
+
+    def refuse_two() -> None:
+        connect()
+
+        if client.client_id == "2":
+            client.close()
+            msg = "Invalid Client ID"
+            raise RpcError(msg)
+
+    session.apply(Presence(client_id="1", details="Coding"))
+    monkeypatch.setattr(client, "connect", refuse_two)
+
+    with pytest.raises(RpcError, match="Invalid Client ID"):
+        session.apply(Presence(client_id="2"))
+
+    assert client.handshakes == ["1", "2", "1"]
+    assert client.sent == [{"type": 0, "details": "Coding"}] * 2
+
+
 def test_without_discord_the_presence_waits_for_a_refresh(
     client: FakeClient,
     session: PresenceSession,

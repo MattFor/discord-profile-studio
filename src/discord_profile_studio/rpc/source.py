@@ -1,3 +1,5 @@
+import json
+import math
 from dataclasses import replace
 from threading import Event, Lock, Thread
 from typing import Any, cast
@@ -10,7 +12,7 @@ from discord_profile_studio.core.exceptions import (
 from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.validation import validate_presence
 from discord_profile_studio.rpc.client import PresenceClient
-from discord_profile_studio.rpc.session import PresenceSession
+from discord_profile_studio.rpc.session import CHANGES, PERIOD, PresenceSession
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.storage.serializers import presence_from_dict
 
@@ -28,14 +30,25 @@ class PresenceSource:
         self.repository: FavouriteRepository = repository
         self.session: PresenceSession = session or PresenceSession(PresenceClient(""))
         self._lock: Lock = Lock()
-        self._stopped: Event = Event()
+        self._wake: Event = Event()
+        self._stopped: bool = False
+        # The current presence waits until Discord takes another change
+        self._held: bool = False
         Thread(target=self._keep, daemon=True, name="dps-source").start()
+
+    def answer_text(self, text: bytes) -> Message:
+        try:
+            request: object = json.loads(text)
+        except (ValueError, RecursionError) as e:
+            return {"error": f"not valid JSON: {e}"}
+
+        return self.answer(request)
 
     # One JSON request, one JSON reply: the protocol in docs/sources.md
     def answer(self, request: object) -> Message:
         try:
             return self._answer(request)
-        except StudioError as e:
+        except (StudioError, RecursionError) as e:
             return {"error": str(e)}
 
     # The favourite gives the client ID and the look, changes replaces whole fields of it
@@ -57,9 +70,20 @@ class PresenceSource:
             raise ValidationError("; ".join(problems))
 
         with self._lock:
+            shown = self.session.client.connected and not self._held
+
             # Sent again it would restart a "since update" timer
-            if presence == self.session.current and self.session.client.connected:
+            if shown and presence == self.session.current:
                 return {"shown": True}
+
+            if delay := self.session.delay():
+                self.session.hold(presence)
+                self._held = True
+                self._wake.set()
+                limit = f"Discord takes {CHANGES} changes in {PERIOD:.0f} seconds"
+                return {"shown": False, "warning": f"{limit}; it shows in {math.ceil(delay)} s"}
+
+            self._held = False
 
             try:
                 self.session.apply(presence)
@@ -70,10 +94,12 @@ class PresenceSource:
 
     def clear(self) -> None:
         with self._lock:
+            self._held = False
             self.session.stop()
 
     def close(self) -> None:
-        self._stopped.set()
+        self._stopped = True
+        self._wake.set()
         self.clear()
 
     def _answer(self, request: object) -> Message:
@@ -85,7 +111,10 @@ class PresenceSource:
 
         match message.get("cmd"):
             case "show":
-                favourite, changes = message.get("favourite"), message.get("presence", {})
+                favourite, changes = message.get("favourite"), message.get("presence")
+
+                if changes is None:
+                    changes = {}
 
                 if not isinstance(favourite, str | None) or not isinstance(changes, dict):
                     msg = "favourite must be a string and presence an object"
@@ -103,8 +132,21 @@ class PresenceSource:
 
     # Resending notices a restarted Discord and shows the presence there again
     def _keep(self) -> None:
-        while not self._stopped.wait(self.session.interval):
+        while not self._stopped:
             with self._lock:
+                pause = self.session.delay() if self._held else self.session.interval
+
+            # Awake early when a presence is held: the pause is another one then
+            if self._wake.wait(pause):
+                self._wake.clear()
+                continue
+
+            with self._lock:
+                if self.session.delay():
+                    continue
+
+                self._held = False
+
                 try:
                     self.session.refresh()
                 except StudioError as e:

@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 app = typer.Typer(
     invoke_without_command=True,
-    help="Serve MCP on stdin and stdout, so an AI agent can show a presence.",
+    help="Let an AI agent show a presence.\n\nAn MCP server on stdin and stdout.",
 )
 
 INSTRUCTIONS = (
@@ -63,10 +63,10 @@ def build(source: PresenceSource) -> "MCPServer":
 
 @app.callback()
 def serve() -> None:
-    try:
-        import mcp  # noqa: F401, PLC0415
-    except ImportError:
-        fail("MCP support is not installed, add it with: pip install 'discord-profile-studio[mcp]'")
-
     with closing(PresenceSource(FavouriteRepository(favourites_file()))) as source:
-        build(source).run()
+        try:
+            server = build(source)
+        except ImportError:  # Version 1 has no MCPServer
+            fail("dps mcp needs the Python package mcp 2 or newer: pip install 'mcp>=2.0'")
+
+        server.run()

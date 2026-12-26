@@ -1,12 +1,13 @@
+import json
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
 from discord_profile_studio.core.exceptions import RpcError
 from discord_profile_studio.models import Favourite
-from discord_profile_studio.rpc import PresenceSession
+from discord_profile_studio.rpc import PresenceSession, session as rpc_session
 from discord_profile_studio.rpc.source import PresenceSource
 from discord_profile_studio.storage.repository import FavouriteRepository
 from tests.unit.test_presence_session import FakeClient
@@ -27,6 +28,15 @@ def source(store: Path, favourite: Favourite, client: FakeClient) -> Iterator[Pr
     source = PresenceSource(repository, PresenceSession(client, interval=0.02))
     yield source
     source.close()
+
+
+def wait_for(done: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 5
+
+    while not done() and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+    assert done()
 
 
 def test_a_favourite_gives_the_look_and_the_program_replaces_whole_fields(
@@ -64,6 +74,11 @@ def test_a_presence_needs_no_favourite(source: PresenceSource, client: FakeClien
     assert client.sent[0] == {"type": 0, "details": "Alone"}
 
 
+def test_a_presence_of_null_changes_nothing(source: PresenceSource, client: FakeClient):
+    assert source.answer({"cmd": "show", "favourite": "Coding", "presence": None})["shown"]
+    assert client.sent[0]["details"] == "Writing tests"
+
+
 def test_the_same_presence_again_keeps_its_start(source: PresenceSource):
     request = {"cmd": "show", "favourite": "Coding"}
     source.answer(request)
@@ -82,10 +97,7 @@ def test_a_presence_waits_for_discord(source: PresenceSource, client: FakeClient
     }
 
     client.reachable = True
-    deadline = time.monotonic() + 5
-
-    while not client.sent and time.monotonic() < deadline:
-        time.sleep(0.01)
+    wait_for(lambda: bool(client.sent))
 
     assert client.sent[0]["details"] == "Writing tests"
 
@@ -107,6 +119,51 @@ def test_a_refused_presence_is_reported(source: PresenceSource, client: FakeClie
     assert source.answer({"cmd": "show", "favourite": "Coding"}) == {
         "error": "Discord rejected the presence"
     }
+
+
+def test_too_many_changes_wait_and_only_the_last_one_shows(
+    source: PresenceSource, client: FakeClient, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(rpc_session, "PERIOD", 0.5)
+    source.session.interval = 60
+    shows = [
+        source.answer({"cmd": "show", "favourite": "Coding", "presence": {"details": f"Song {n}"}})
+        for n in range(8)
+    ]
+
+    assert [reply["shown"] for reply in shows] == [True] * 5 + [False] * 3
+    assert "Discord takes 5 changes in 20 seconds; it shows in 1 s" in shows[-1]["warning"]
+    assert len(client.sent) == 5
+
+    wait_for(lambda: len(client.sent) == 6)
+    assert client.sent[-1]["details"] == "Song 7"
+
+
+def test_clear_drops_a_change_that_waits(
+    source: PresenceSource, client: FakeClient, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(rpc_session, "PERIOD", 0.2)
+
+    for n in range(6):
+        source.answer({"cmd": "show", "favourite": "Coding", "presence": {"details": f"Song {n}"}})
+
+    source.answer({"cmd": "clear"})
+    time.sleep(0.3)
+
+    assert len(client.sent) == 5
+
+
+@pytest.mark.parametrize("text", [b"{oops", b"\xff", b"[" * 100_000])
+def test_text_that_is_not_json_is_an_error(source: PresenceSource, text: bytes):
+    assert "not valid JSON" in source.answer_text(text)["error"]
+
+
+@pytest.mark.parametrize("depth", [100, 1_000, 5_000, 20_000])
+def test_a_deeply_nested_request_is_an_error(source: PresenceSource, depth: int):
+    text = json.dumps({"cmd": "X"}).replace('"X"', "[" * depth + "]" * depth)
+
+    assert source.answer_text(text.encode())["error"]
+    assert source.answer({"cmd": "clear"}) == {"shown": False}
 
 
 def test_favourites_are_listed_by_name(source: PresenceSource):

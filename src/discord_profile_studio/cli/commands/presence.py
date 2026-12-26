@@ -173,15 +173,8 @@ def pipe() -> None:
     with closing(PresenceSource(FavouriteRepository(favourites_file()))) as source:
         # Bytes, so the text is UTF-8 on Windows too
         for text in sys.stdin.buffer:
-            if not text.strip():
-                continue
-
-            try:
-                request: object = json.loads(text)
-            except ValueError as e:
-                typer.echo(json.dumps({"error": f"not valid JSON: {e}"}))
-            else:
-                typer.echo(json.dumps(source.answer(request)))
+            if text.strip():
+                typer.echo(json.dumps(source.answer_text(text)))
 
 
 @app.command(cls=Command, help="Stop the running presence and clear it from your profile.")
