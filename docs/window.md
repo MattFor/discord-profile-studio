@@ -89,7 +89,8 @@ changes shows a `*` before its name in the title (a dot in the close button on m
 The tab edits the presence of the favourite. The preview shows it as a presence card with the large and small images.
 The rail has six pages and shows a summary of each one. Each field is checked as you type. A problem shows under the
 field, and the rail counts the fields to fix on each page. A field that does not parse keeps its saved value when you
-save.
+save. If the rest of its party or time does not fit that saved value, the rest keeps its saved values too. The message
+names every field that was not saved.
 
 | Page        | Field                        | Check                                                                                                        |
 |-------------|------------------------------|--------------------------------------------------------------------------------------------------------------|
@@ -186,6 +187,8 @@ With the tray on, the window keeps an icon in the system tray. The menu has thre
 | Show                | Bring the window back. It is the default entry of the icon. |
 | Start/stop presence | Show the current favourite, or stop the running presence.   |
 | Quit                | Close the studio. It asks about unsaved changes first.      |
+
+A click on Start/stop presence while the presence starts or stops waits until that is done.
 
 While the window is hidden or in the back, the studio sends a desktop notification for the result of a presence
 action. Notifications work on Linux (`notify-send` or `gdbus`) and macOS. Windows shows none.
