@@ -84,6 +84,7 @@ include = [
     "/src",
     "/tests",
     "/extension",
+    "/tools/extension.py",
     "/docs/window.md",
     "/README.md",
     "/LICENSE",

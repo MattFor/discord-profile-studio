@@ -20,9 +20,7 @@ build:
 	python -m build
 
 extension:
-	mkdir -p dist
-	rm -f dist/discord-profile-studio.xpi
-	cd extension && python -m zipfile -c ../dist/discord-profile-studio.xpi *
+	python tools/extension.py
 
 # Needs cairosvg, which is not in the dev extra
 icons:

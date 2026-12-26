@@ -14,14 +14,16 @@ const event = () => {
 };
 const settle = () => new Promise((done) => setImmediate(done));
 
-async function browserWith(sites) {
+const song = { details: 'Song' };
+
+async function browserWith(sites, { problems = {}, wokenBy } = {}) {
     const hosts = [];
     const timers = new Map();
     const allowed = new Set(Object.keys(sites).map((site) => `https://${site}/*`));
-    const browser = {
+    const pages = { registered: [], injected: [] };
+    const chrome = {
         runtime: {
             onConnect: event(),
-            onMessage: event(),
             connectNative: () => {
                 const host = { sent: [], open: true, onMessage: event(), onDisconnect: event() };
                 host.postMessage = (message) => host.sent.push(message);
@@ -30,32 +32,51 @@ async function browserWith(sites) {
                 return host;
             }
         },
-        storage: { local: { get: async () => ({ sites }) }, onChanged: event() },
+        storage: {
+            local: { get: async () => ({ sites }), onChanged: event() },
+            session: {
+                set: async (values) => Object.assign(problems, values),
+                clear: async () => Object.keys(problems).forEach((site) => delete problems[site])
+            }
+        },
         permissions: {
             contains: async ({ origins }) => allowed.has(origins[0]),
             onAdded: event(),
             onRemoved: event()
         },
-        contentScripts: { register: async () => ({ unregister: async () => {} }) },
-        tabs: { query: async () => [], executeScript: async () => {} }
+        scripting: {
+            unregisterContentScripts: async () => (pages.registered = []),
+            registerContentScripts: async (scripts) => pages.registered.push(...scripts),
+            // A page that never finishes loading
+            executeScript: (injection) => pages.injected.push(injection) && new Promise(() => {})
+        },
+        tabs: { query: async () => [{ id: 7 }] }
     };
     let last = 0;
     const context = {
-        browser,
+        chrome,
         URL,
         setTimeout: (run, delay) => timers.set(++last, { run, delay }) && last,
         clearTimeout: (id) => timers.delete(id)
     };
+    const open = (url) => {
+        const port = { sender: { url }, onMessage: event(), onDisconnect: event() };
+        chrome.runtime.onConnect.fire(port);
+        return port;
+    };
     vm.runInNewContext(code, context);
+
+    if (wokenBy) {
+        open(wokenBy).onMessage.fire(song);
+    }
+
     await settle();
 
     return {
         hosts,
-        open: (url) => {
-            const port = { sender: { url }, onMessage: event(), onDisconnect: event() };
-            browser.runtime.onConnect.fire(port);
-            return port;
-        },
+        pages,
+        open,
+        runtime: chrome.runtime,
         wait: () => {
             const [[id, { run, delay }]] = timers;
             timers.delete(id);
@@ -65,14 +86,12 @@ async function browserWith(sites) {
         waiting: () => timers.size,
         revoke: async (site) => {
             allowed.delete(`https://${site}/*`);
-            browser.permissions.onRemoved.fire();
+            chrome.permissions.onRemoved.fire();
             await settle();
         },
-        problem: (site) => browser.runtime.onMessage.fire(site)[0]
+        problem: (site) => problems[site]
     };
 }
-
-const song = { details: 'Song' };
 
 test('a page that plays is shown with the favourite of its site', async () => {
     const studio = await browserWith({ 'music.example': 'Listening' });
@@ -111,14 +130,54 @@ test('a site without access any more is not shown', async () => {
     assert.equal(studio.hosts.length, 1);
 });
 
+test('the scripts run on the allowed sites, also in a page that is open already', async () => {
+    const studio = await browserWith({ 'music.example': 'Listening', 'film.example': 'Watching' });
+    const js = ['describe.js', 'player.js'];
+    const plain = (value) => JSON.parse(JSON.stringify(value));
+
+    assert.deepEqual(plain(studio.pages), {
+        registered: [{ id: 'player', matches: ['https://music.example/*', 'https://film.example/*'], js }],
+        injected: [{ target: { tabId: 7 }, files: js }]
+    });
+
+    await studio.revoke('music.example');
+    assert.deepEqual(plain(studio.pages.registered[0].matches), ['https://film.example/*']);
+
+    await studio.revoke('film.example');
+    assert.equal(studio.pages.registered.length, 0);
+    assert.equal(studio.pages.injected.length, 2);
+});
+
+test('a page that wakes the script is shown once the sites are read', async () => {
+    const wokenBy = 'https://music.example/1';
+    const studio = await browserWith({ 'music.example': 'Listening' }, { wokenBy });
+
+    assert.equal(studio.hosts[0].sent.length, 1);
+    assert.equal(studio.hosts[0].sent[0].presence, song);
+    assert.equal(studio.waiting(), 0);
+});
+
 test('a studio that stops is started again with what plays', async () => {
     const studio = await browserWith({ 'music.example': 'Listening' });
     studio.open('https://music.example/1').onMessage.fire(song);
     studio.hosts[0].onDisconnect.fire();
 
-    assert.equal(await studio.problem('music.example'), 'The studio stopped');
+    assert.equal(studio.problem('music.example'), 'The studio stopped');
     assert.equal(studio.wait(), 15_000);
     assert.equal(studio.hosts[1].sent[0].presence, song);
+});
+
+test('the reason of a stop comes from the port in Firefox and from lastError in Chrome', async () => {
+    const studio = await browserWith({ 'music.example': 'Listening' });
+    studio.open('https://music.example/1').onMessage.fire(song);
+    studio.hosts[0].error = { message: 'No such native application' };
+    studio.hosts[0].onDisconnect.fire();
+    assert.equal(studio.problem('music.example'), 'No such native application');
+
+    studio.wait();
+    studio.runtime.lastError = { message: 'Specified native messaging host not found.' };
+    studio.hosts[1].onDisconnect.fire();
+    assert.equal(studio.problem('music.example'), 'Specified native messaging host not found.');
 });
 
 test('each site has its own last problem', async () => {
@@ -128,6 +187,15 @@ test('each site has its own last problem', async () => {
     studio.hosts[0].onMessage.fire({ error: 'no favourite' });
     studio.hosts[0].onMessage.fire({ shown: true });
 
-    assert.equal(await studio.problem('music.example'), 'no favourite');
-    assert.equal(await studio.problem('film.example'), '');
+    assert.equal(studio.problem('music.example'), 'no favourite');
+    assert.equal(studio.problem('film.example'), '');
+});
+
+test('a problem outlasts the end of the script, but not a change of the sites', async () => {
+    const problems = { 'music.example': 'old' };
+    const studio = await browserWith({ 'music.example': 'Listening' }, { problems });
+    assert.equal(studio.problem('music.example'), 'old');
+
+    await studio.revoke('other.example');
+    assert.equal(studio.problem('music.example'), undefined);
 });

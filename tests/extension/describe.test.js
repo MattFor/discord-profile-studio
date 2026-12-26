@@ -53,6 +53,10 @@ test('a long title is cut between characters, a short one is left out', () => {
     assert.equal(describe(song, { title: '🎵' }, 'Radio', 0).details, 'Radio');
 });
 
+test('an open page can get the file again', () => {
+    assert.doesNotThrow(() => vm.runInContext(code, page));
+});
+
 test('only a real change is sent again', () => {
     const at = (time, now) => describe({ ...song, currentTime: time }, null, 'Tab', now);
 

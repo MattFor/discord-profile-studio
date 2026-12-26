@@ -1,7 +1,8 @@
 // Limits of Discord Profile Studio, in characters
-const MAX_TEXT = 128;
-const MIN_TEXT = 2;
-const MAX_URL = 256;
+// var, because an open page can get this file again
+var MAX_TEXT = 128;
+var MIN_TEXT = 2;
+var MAX_URL = 256;
 
 function clip(text) {
     const kept = [...(text ?? '').trim()].slice(0, MAX_TEXT).join('').trim();

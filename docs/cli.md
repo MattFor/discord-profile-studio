@@ -151,16 +151,18 @@ $ dps auth store encrypted-file
 
 ## dps browser
 
-Let the [browser extension](sources.md#the-browser-extension) show what a site plays. Firefox and its forks only.
+Let the [browser extension](sources.md#the-browser-extension) show what a site plays. For Firefox, Chrome and their
+forks.
 
 ### dps browser install
 
-Allow the extension to start `dps` for this user. The command prints the file it wrote. Run it again after a move of
-the Python environment that holds `dps`.
+Allow the extension to start `dps` for this user, in Firefox and in each installed browser of Chrome, Chromium, Edge,
+Brave, Vivaldi and Opera. The command prints the files it wrote. Run it again after the installation of another browser,
+or after a move of the Python environment that holds `dps`.
 
 ### dps browser remove
 
-Take that permission back.
+Take that permission back in every browser.
 
 ## dps config
 
