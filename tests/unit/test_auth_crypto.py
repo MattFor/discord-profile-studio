@@ -2,6 +2,7 @@ import pytest
 
 from discord_profile_studio.auth.crypto import (
     KEY_BYTES,
+    MAX_ITERATIONS,
     NONCE_BYTES,
     SALT_BYTES,
     decrypt,
@@ -63,6 +64,11 @@ def test_derive_key_rejects_an_empty_passphrase(salt: bytes):
 def test_derive_key_rejects_a_wrong_salt_size(size: int):
     with pytest.raises(AuthError):
         derive_key(PASSPHRASE, b"0" * size, ITERATIONS)
+
+
+def test_derive_key_refuses_an_iteration_count_that_would_never_finish(salt: bytes):
+    with pytest.raises(AuthError, match="at most"):
+        derive_key(PASSPHRASE, salt, MAX_ITERATIONS + 1)
 
 
 def test_derive_key_rejects_a_useless_iteration_count(salt: bytes):

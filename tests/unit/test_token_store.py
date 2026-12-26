@@ -314,6 +314,20 @@ def test_encrypted_store_rejects_a_binary_file(file_store: EncryptedFileStore, t
         file_store.accounts()
 
 
+@pytest.mark.parametrize("iterations", ["1e3", "1e999", '"1000"', "true", "null"])
+def test_encrypted_store_rejects_an_iteration_count_that_is_no_integer(
+    file_store: EncryptedFileStore, token_path: Path, iterations: str
+):
+    file_store.set("main", make_token())
+    written = token_path.read_text(encoding="utf-8")
+    token_path.write_text(
+        written.replace('"iterations": 1000', f'"iterations": {iterations}'), encoding="utf-8"
+    )
+
+    with pytest.raises(AuthError, match="malformed"):
+        EncryptedFileStore(token_path, PASSPHRASE).accounts()
+
+
 def test_locked_store_raises(token_path: Path):
     locked = EncryptedFileStore(token_path)
 

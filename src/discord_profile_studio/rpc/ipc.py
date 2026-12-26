@@ -83,6 +83,11 @@ def _open(path: str) -> RawIOBase:
     if sys.platform == "win32":
         return TimedPipe(path, _waiting)
 
+    # The temp folder is shared: another user could wait there, or leave a link
+    if os.lstat(path).st_uid != os.getuid():
+        msg = f"{path} belongs to another user"
+        raise PermissionError(msg)
+
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
         sock.settimeout(TIMEOUT)
         sock.connect(path)

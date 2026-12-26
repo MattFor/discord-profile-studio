@@ -17,6 +17,8 @@ Derived using PBKDF2 with SHA256
 
 SALT_BYTES = 16
 KDF_ITERATIONS = 600_000
+# The count comes from the store file, a huge one would keep the unlock busy for hours
+MAX_ITERATIONS = 10 * KDF_ITERATIONS
 KEY_BYTES = 32
 NONCE_BYTES = 12
 KDF_NAME = "pbkdf2-sha256"
@@ -46,6 +48,10 @@ def derive_key(passphrase: str, salt: bytes, iterations: int = KDF_ITERATIONS) -
 
     if iterations < 1:
         msg = f"Iteration count must be positive, got {iterations}"
+        raise AuthError(msg)
+
+    if iterations > MAX_ITERATIONS:
+        msg = f"Iteration count must be at most {MAX_ITERATIONS}, got {iterations}"
         raise AuthError(msg)
 
     kdf = PBKDF2HMAC(

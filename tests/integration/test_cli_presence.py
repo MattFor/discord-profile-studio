@@ -149,6 +149,25 @@ def test_run_fails_on_a_favourite_without_a_client_id(repository: FavouriteRepos
     assert control.ask({"cmd": "status"}) is None
 
 
+@pytest.mark.posix
+def test_pipe_answers_each_line_and_ends_with_the_input(
+    repository: FavouriteRepository, favourite: Favourite, discord_ipc: DiscordIpc
+):
+    favourite.presence.client_id = "123456789012345678"
+    repository.add(favourite)
+    show = {"cmd": "show", "favourite": "Coding", "presence": {"state": "日本語"}}
+    lines = [json.dumps(show, ensure_ascii=False), "", "{oops", '{"cmd": "clear"}']
+
+    result = runner.invoke(app, ["presence", "pipe"], input="\n".join(lines).encode())
+
+    assert result.exit_code == 0, result.output
+    replies = [json.loads(line) for line in result.stdout.splitlines()]
+    assert replies[0] == {"shown": True}
+    assert replies[1]["error"].startswith("not valid JSON")
+    assert replies[2:] == [{"shown": False}]
+    assert discord_ipc.activities[-1]["state"] == "日本語"
+
+
 @pytest.mark.usefixtures("channel")
 def test_run_refuses_a_second_runner_without_breaking_the_first():
     listener = control.listen(lambda _: {"name": "Coding", "connected": True})

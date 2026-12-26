@@ -132,6 +132,19 @@ command uses from now on: `keyring`, `encrypted-file`, or `auto` (the keyring wh
 $ dps auth store encrypted-file
 ```
 
+## dps browser
+
+Let the [browser extension](sources.md#the-browser-extension) show what a site plays. Firefox and its forks only.
+
+### dps browser install
+
+Allow the extension to start `dps` for this user. The command prints the file it wrote. Run it again after you move
+the Python environment that holds `dps`.
+
+### dps browser remove
+
+Take that permission back.
+
 ## dps config
 
 ### dps config show
@@ -279,6 +292,11 @@ Open the studio window, or bring a running one to the front. See [the window gui
 $ dps gui --favourite Coding --minimized
 ```
 
+## dps mcp
+
+Serve MCP on stdin and stdout, so an [AI agent](sources.md#ai-agents-mcp) can show a presence. It needs the `mcp`
+extra.
+
 ## dps presence
 
 Show a favourite as your Rich Presence. The Discord desktop app must run on the same computer. The favourite needs a
@@ -298,6 +316,18 @@ Show the favourite from a background process. A presence that already runs switc
 
 ```console
 $ dps presence apply Coding
+```
+
+### dps presence pipe
+
+`dps presence pipe`
+
+Show presences that a program writes to stdin, one JSON request on each line. See
+[Presences from other programs](sources.md#your-own-program).
+
+```console
+$ echo '{"cmd": "favourites"}' | dps presence pipe
+{"favourites": ["Coding"]}
 ```
 
 ### dps presence clear
