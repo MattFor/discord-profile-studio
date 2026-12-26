@@ -398,20 +398,48 @@ def test_an_invalid_time_is_marked_and_the_last_valid_one_stays(section: RpcSect
 
 def test_only_edited_texts_that_are_no_values_are_left_out(section: RpcSection):
     party = Party(10**20, 10**20)
-    section.from_model(
-        Presence(party=party, timestamps=Timestamps(TimestampMode.CUSTOM, MILLISECONDS))
-    )
-    assert not section.left_out()
+    stored = Presence(party=party, timestamps=Timestamps(TimestampMode.CUSTOM, MILLISECONDS))
+    section.from_model(stored)
+    assert section.to_save(stored) == (stored, {})
 
     put(section, "party.size", "12a")
     put(section, "timestamps.end", "2027-")
-    assert section.left_out() == {
+    assert section.to_save(stored)[1] == {
         section.fields["party.size"]: "12a",
         section.fields["timestamps.end"]: "2027-",
     }
 
     put(section, "timestamps.mode", MODES[TimestampMode.NONE])
-    assert section.left_out() == {section.fields["party.size"]: "12a"}
+    assert section.to_save(stored)[1] == {section.fields["party.size"]: "12a"}
+
+
+def test_a_value_that_does_not_fit_a_stored_one_beside_it_is_left_out_too(section: RpcSection):
+    stored = Presence(party=Party(4, 8))
+    section.from_model(stored)
+    put(section, "party.size", "1")
+    put(section, "party.size", "1x")
+    put(section, "party.maximum", "2")
+
+    assert section.to_save(stored) == (
+        stored,
+        {section.fields["party.size"]: "1x", section.fields["party.maximum"]: "2"},
+    )
+
+    put(section, "party.maximum", "6")
+    saved, left_out = section.to_save(stored)
+    assert saved.party == Party(4, 6)
+    assert left_out == {section.fields["party.size"]: "1x"}
+
+
+def test_a_half_typed_time_is_not_saved_when_the_mode_does_not_use_it(section: RpcSection):
+    stored = Presence()
+    section.from_model(stored)
+    put(section, "timestamps.mode", MODES[TimestampMode.CUSTOM])
+    put(section, "timestamps.start", "2027-01-31 18:30:45")
+    put(section, "timestamps.start", "2027-01-31 18:30:4")
+    put(section, "timestamps.mode", MODES[TimestampMode.NONE])
+
+    assert section.to_save(stored) == (stored, {})
 
 
 def test_typing_back_a_loaded_number_too_long_to_edit_restores_it(section: RpcSection):

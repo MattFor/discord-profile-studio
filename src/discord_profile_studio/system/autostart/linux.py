@@ -6,6 +6,7 @@ from pathlib import Path
 from platformdirs import user_config_path
 
 from discord_profile_studio.core.exceptions import AutostartError
+from discord_profile_studio.core.paths import write_atomic
 from discord_profile_studio.system.autostart.base import (
     APP_NAME,
     MODULE_COMMAND,
@@ -51,9 +52,7 @@ class LinuxAutostart(AutostartBackend):
     def enable(self, *, minimized: bool = True) -> None:
         try:
             self._dir().mkdir(parents=True, exist_ok=True)
-            self._path().write_text(
-                self.render_desktop_entry(minimized=minimized), encoding="utf-8"
-            )
+            write_atomic(self._path(), self.render_desktop_entry(minimized=minimized))
         except OSError as e:
             msg = f"Failed to enable autostart: {e}"
             raise AutostartError(msg) from e
@@ -79,7 +78,7 @@ class LinuxAutostart(AutostartBackend):
         def restore() -> None:
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(content)
+                write_atomic(path, content)
             except OSError as e:
                 msg = f"Failed to restore autostart: {e}"
                 raise AutostartError(msg) from e

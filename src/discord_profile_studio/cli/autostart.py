@@ -1,4 +1,3 @@
-import contextlib
 from collections.abc import Callable
 
 from discord_profile_studio.core.exceptions import AutostartError, StudioError
@@ -12,7 +11,7 @@ def _set(target: AutostartBackend, *, enabled: bool) -> None:
         target.disable()
 
 
-# The login entry changes first; if storing the setting then fails, the entry goes back as it was
+# The login entry changes first; if that or storing the setting fails, it goes back as it was
 def apply(enabled: bool, store: Callable[[], None]) -> None:
     # Without a backend there is no entry to remove, so switching off only stores the setting
     if not enabled and not supported():
@@ -20,26 +19,38 @@ def apply(enabled: bool, store: Callable[[], None]) -> None:
         return
 
     target = backend()
-    restore: Callable[[], None] | None
 
     try:
         restore = target.snapshot()
     except AutostartError:
-        # An entry that cannot be read can still be removed, there is just nothing to put back
         if enabled:
             raise
 
-        restore = None
+        _remove_unread(target, store)
+        return
 
-    _set(target, enabled=enabled)
+    try:
+        _set(target, enabled=enabled)
+        store()
+    except StudioError as e:
+        try:
+            restore()
+        except StudioError as failed:
+            msg = f"{e}; {failed}"
+            raise AutostartError(msg) from failed
+
+        raise
+
+
+# An entry that cannot be read can still be removed, there is just nothing to put back
+def _remove_unread(target: AutostartBackend, store: Callable[[], None]) -> None:
+    target.disable()
 
     try:
         store()
-    except StudioError:
-        if restore is not None:
-            with contextlib.suppress(StudioError):
-                restore()
-        raise
+    except StudioError as e:
+        msg = f"{e}; the login entry could not be read and is already removed"
+        raise AutostartError(msg) from e
 
 
 def registered() -> bool:

@@ -419,6 +419,7 @@ def test_a_tray_click_makes_no_tk_call_until_the_window_polls(
 
     def drive(poll: Callable[[], None]) -> None:
         root.reset_mock()
+        root.presence_busy = False
         clickable[0].click(label)
         assert root.mock_calls == []
         poll()

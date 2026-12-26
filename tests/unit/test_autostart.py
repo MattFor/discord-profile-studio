@@ -105,6 +105,23 @@ def test_linux_enable_creates_missing_directory(tmp_path: Path):
     assert (directory / DESKTOP_FILE).exists()
 
 
+def test_linux_enable_keeps_the_old_entry_when_the_write_fails(
+    linux_backend: LinuxAutostart, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def full_disk(path: Path, *_: object, **_options: object) -> None:
+        path.write_bytes(b"[Desk")
+        msg = "No space left on device"
+        raise OSError(msg)
+
+    (tmp_path / DESKTOP_FILE).write_bytes(USER_ENTRY)
+    monkeypatch.setattr(type(tmp_path), "write_text", full_disk)
+
+    with pytest.raises(AutostartError, match="No space left"):
+        linux_backend.enable(minimized=True)
+
+    assert [path.read_bytes() for path in tmp_path.iterdir()] == [USER_ENTRY]
+
+
 def test_linux_disable_removes_desktop_file(linux_backend: LinuxAutostart, tmp_path: Path):
     linux_backend.enable(minimized=True)
     linux_backend.disable()
@@ -176,6 +193,24 @@ def test_apply_off_removes_an_entry_that_cannot_be_read(
     assert not entry.exists()
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+    reason="needs a file that its owner cannot read",
+)
+def test_apply_off_says_that_an_unreadable_entry_is_gone_when_the_setting_cannot_be_stored(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    monkeypatch.setattr(login, "backend", lambda: LinuxAutostart(autostart_dir=tmp_path))
+    entry = tmp_path / DESKTOP_FILE
+    entry.write_bytes(USER_ENTRY)
+    entry.chmod(0)
+
+    with pytest.raises(AutostartError, match=r"Could not write the settings; .* already removed"):
+        login.apply(False, failing_store)  # noqa: FBT003
+
+    assert not entry.exists()
+
+
 @pytest.mark.parametrize("enabled", [True, False])
 def test_apply_puts_back_a_user_entry_when_the_setting_cannot_be_stored(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, enabled: bool
@@ -187,6 +222,41 @@ def test_apply_puts_back_a_user_entry_when_the_setting_cannot_be_stored(
         login.apply(enabled, failing_store)
 
     assert (tmp_path / DESKTOP_FILE).read_bytes() == USER_ENTRY
+
+
+def test_apply_puts_back_a_user_entry_when_the_login_entry_cannot_be_changed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    class Truncating(LinuxAutostart):
+        def enable(self, *, minimized: bool = True) -> None:
+            assert minimized
+            (tmp_path / DESKTOP_FILE).write_bytes(b"[Desk")
+            msg = "Failed to enable autostart: disk full"
+            raise AutostartError(msg)
+
+    monkeypatch.setattr(login, "backend", lambda: Truncating(autostart_dir=tmp_path))
+    (tmp_path / DESKTOP_FILE).write_bytes(USER_ENTRY)
+
+    with pytest.raises(AutostartError, match="disk full"):
+        login.apply(True, lambda: None)  # noqa: FBT003
+
+    assert (tmp_path / DESKTOP_FILE).read_bytes() == USER_ENTRY
+
+
+def test_apply_reports_a_failed_restore_with_the_error_before_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    monkeypatch.setattr(login, "backend", lambda: LinuxAutostart(autostart_dir=tmp_path))
+    (tmp_path / DESKTOP_FILE).write_bytes(USER_ENTRY)
+
+    def store() -> None:
+        (tmp_path / DESKTOP_FILE).mkdir()
+        failing_store()
+
+    with pytest.raises(
+        AutostartError, match="Could not write the settings; Failed to restore autostart"
+    ):
+        login.apply(False, store)  # noqa: FBT003
 
 
 def test_apply_removes_a_new_entry_when_the_setting_cannot_be_stored(
@@ -271,6 +341,23 @@ def test_windows_snapshot_puts_back_the_exact_value_and_type(windows_backend: Wi
 
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_READ) as key:
         assert winreg.QueryValueEx(key, TEST_VALUE_NAME) == (edited, winreg.REG_EXPAND_SZ)
+
+
+@pytest.mark.windows
+def test_windows_snapshot_names_the_os_error(
+    windows_backend: WindowsAutostart, monkeypatch: pytest.MonkeyPatch
+):
+    import winreg  # noqa: PLC0415
+
+    def denied(**_: object) -> None:
+        msg = "Access is denied"
+        raise PermissionError(msg)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(winreg, "OpenKey", denied)
+
+        with pytest.raises(AutostartError, match="Access is denied"):
+            windows_backend.snapshot()
 
 
 @pytest.mark.windows

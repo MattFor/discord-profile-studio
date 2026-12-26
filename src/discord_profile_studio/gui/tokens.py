@@ -36,6 +36,9 @@ class TokenAccess:
         self._store: TokenStore | None = None
         # Who waits for the open that runs, None while none runs
         self._waiting: list[Opened] | None = None
+        # While those who waited are answered: a cancelled prompt counts for all of them
+        self._answering: bool = False
+        self._cancelled: bool = False
         # Raised by forget, so an open that started before it is not kept
         self._generation: int = 0
         self._watchers: list[Callable[[], None]] = []
@@ -84,6 +87,7 @@ class TokenAccess:
             if not isinstance(result, Exception):
                 self._store = result
 
+            self._answering, self._cancelled = True, False
             # Every waiter runs, or a tab that waits for the store stays busy for good
             first: Exception | None = None
 
@@ -92,6 +96,11 @@ class TokenAccess:
                     done(result)
                 except Exception as e:
                     first = first or e
+
+            self._answering = False
+
+            if self._cancelled:
+                self._store = None
 
             if first is not None:
                 raise first
@@ -105,9 +114,16 @@ class TokenAccess:
 
             return None
 
-        if isinstance(result, EncryptedFileStore) and result.locked and not self._unlock(result):
+        if not isinstance(result, EncryptedFileStore) or not result.locked:
+            return result
+
+        if (self._answering and self._cancelled) or not self._unlock(result):
+            self._cancelled = True
+
             # Nothing kept, so the next use opens the store and asks again
-            self._store = None
+            if not self._answering:
+                self._store = None
+
             return None
 
         return result

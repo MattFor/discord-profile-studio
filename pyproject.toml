@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "discord-profile-studio"
-version = "1.0.0"
+dynamic = ["version"]
 description = "CLI and Tkinter studio for designing Discord Rich Presence and profile widgets."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -62,6 +62,9 @@ Homepage = "https://github.com/MattFor/discord-profile-studio"
 Repository = "https://github.com/MattFor/discord-profile-studio"
 Issues = "https://github.com/MattFor/discord-profile-studio/issues"
 Changelog = "https://github.com/MattFor/discord-profile-studio/blob/master/CHANGELOG.md"
+
+[tool.hatch.version]
+path = "src/discord_profile_studio/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/discord_profile_studio"]

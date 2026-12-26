@@ -14,6 +14,7 @@ def root(mocker: MockerFixture) -> Any:
     window.state.return_value = "normal"
     window.after.return_value = "job"
     window.presence_running = False
+    window.presence_busy = False
     return window
 
 
@@ -102,6 +103,26 @@ def test_toggle_stops_a_running_presence(root: Any):
     root.presence_running = True
 
     bridge_for(root).toggle_presence()
+
+    root.stop_presence.assert_called_once_with()
+    root.show_presence.assert_not_called()
+
+
+def test_a_toggle_while_the_presence_is_busy_runs_once_it_is_done(root: Any):
+    bridge = bridge_for(root)
+    root.presence_busy = True
+    bridge.enqueue(bridge.toggle_presence)
+
+    bridge.poll()
+    bridge.poll()
+
+    root.show_presence.assert_not_called()
+    root.stop_presence.assert_not_called()
+
+    root.presence_busy = False
+    root.presence_running = True
+    bridge.poll()
+    bridge.poll()
 
     root.stop_presence.assert_called_once_with()
     root.show_presence.assert_not_called()

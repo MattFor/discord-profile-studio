@@ -22,7 +22,7 @@ from discord_profile_studio.gui.controller import (
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.models import Favourite, Presence, Widget
 from discord_profile_studio.rpc import background
-from discord_profile_studio.rpc.background import BackgroundPresence, Shown, Status
+from discord_profile_studio.rpc.background import WAITING, BackgroundPresence, Shown, Status
 from discord_profile_studio.rpc.control import Message
 from discord_profile_studio.storage.document import from_text
 from discord_profile_studio.storage.repository import FavouriteRepository
@@ -541,6 +541,15 @@ def test_show_starts_a_runner_when_none_is_running(
     assert shown == Shown("Coding", started=True)
     assert runner.started == ["Coding"]
     assert presence.children == runner.children
+
+
+def test_show_warns_when_a_new_runner_waits_for_discord(
+    controller: StudioController,
+    runner: FakeRunner,
+):
+    runner.replies["status"] = {"name": "Coding", "connected": False}
+
+    assert controller.show("Coding") == Shown("Coding", WAITING, started=True)
 
 
 def test_a_runner_that_stops_at_once_is_an_error(
