@@ -104,10 +104,16 @@ class EncryptedFileStore:
             msg = f"Unsupported key derivation {raw.get('kdf')!r}, expected {KDF_NAME!r}"
             raise AuthError(msg)
 
+        iterations = raw.get("iterations")
+
+        if type(iterations) is not int:
+            msg = f"The token store at {self.path} is malformed"
+            raise AuthError(msg)
+
         try:
             return Envelope(
                 salt=_decode(str(raw["salt"])),
-                iterations=int(raw["iterations"]),
+                iterations=iterations,
                 payload=_decode(str(raw["payload"])),
             )
         except (KeyError, TypeError, ValueError) as e:
