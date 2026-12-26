@@ -385,6 +385,9 @@ class ClickableTray:
     def notify(self, title: str, message: str) -> bool:
         return bool(title and message)
 
+    def on_popup(self, callback: object) -> None:
+        pass
+
     def start(self) -> None:
         self.running = True
 
