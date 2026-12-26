@@ -463,8 +463,13 @@ def test_a_socket_left_by_a_crash_is_replaced(lock: Path):
     with socket.socket(socket.AF_UNIX) as dead:
         dead.bind(guard.address)
 
+    # A busy computer can take a while to connect
+    def answer() -> None:
+        while not guard.take_all():
+            time.sleep(0.01)
+
     with guard:
-        threading.Timer(0.05, guard.take_all).start()
+        threading.Thread(target=answer, daemon=True).start()
         assert SingleInstance(lock).notify_existing({"favourite": None})
 
 

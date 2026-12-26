@@ -31,6 +31,14 @@ def open_files(parent: tk.Misc, title: str, kinds: Kinds, *, several: bool = Tru
     )
 
 
+def open_folder(parent: tk.Misc, title: str) -> Path | None:
+    def stock() -> Iterable[str]:
+        return [filedialog.askdirectory(parent=parent, title=title)]
+
+    picked = _choose(parent, "OpenFile", title, {"directory": ("b", True)}, stock)
+    return picked[0] if picked else None
+
+
 def save_file(parent: tk.Misc, title: str, name: str, kinds: Kinds) -> Path | None:
     def stock() -> Iterable[str]:
         return [

@@ -8,6 +8,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
 from tkinter import messagebox, ttk
+from typing import TYPE_CHECKING
 
 from PIL import ImageTk
 
@@ -98,6 +99,9 @@ SUPPORT_URL = "https://ko-fi.com/mattfor"
 
 type Notify = Callable[[str, str], bool]
 
+if TYPE_CHECKING:
+    from discord_profile_studio.gui.gif_window import GifWindow
+
 TURN_MINUTES = (1, 5, 10, 30, 60)
 # To take the music off the profile before the studio ends
 MUSIC_STOP_S = 1.0
@@ -181,6 +185,7 @@ class Application(tk.Tk):
         )
         self.normal = WindowLayout()
         # The next window opens right after this one
+        self.gifs: GifWindow | None = None
         self.again: bool = False
         self.switching = tk.BooleanVar(self)
         self.switch_busy: bool = False
@@ -608,6 +613,7 @@ class Application(tk.Tk):
             command=lambda: self.fold(folded=self.folded.get()),
             underline=0,
         )
+        view.add_command(label=tr("Favourite GIFs..."), command=self.show_gifs)
         themes = tk.Menu(view, tearoff=False)
 
         for name in theme.THEMES:
@@ -807,6 +813,16 @@ class Application(tk.Tk):
             self.guide.build()
 
         self.guide.reveal()
+
+    def show_gifs(self) -> None:
+        # Its downloader takes a while to import, and most starts do without
+        from discord_profile_studio.gui.gif_window import GifWindow  # noqa: PLC0415
+
+        if self.gifs is None or not self.gifs.winfo_exists():
+            self.gifs = GifWindow(self, self.browse)
+            self.gifs.build()
+
+        self.gifs.reveal()
 
     # The quick guide comes by itself once, when the window is first seen
     def greet(self) -> None:

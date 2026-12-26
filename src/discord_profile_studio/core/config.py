@@ -29,6 +29,8 @@ class Settings:
     close_to_tray: bool = True
     token_backend: str = "keyring"
     hover_preview_delay_ms: int = 120
+    # Where the favourite GIFs go, empty for discord-gifs in the folder of the pictures
+    gif_folder: str = ""
 
 
 def defaults() -> Settings:

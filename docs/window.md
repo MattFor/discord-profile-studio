@@ -368,6 +368,20 @@ after the window closes. `dps presence status` and `dps presence clear` control 
 The favourite must be saved, without unsaved changes, and have a valid client ID. Otherwise the window tells what to
 fix. If something else stops the presence, the window reports it.
 
+## Favourite GIFs
+
+View > Favourite GIFs... shows the favourite GIFs of a Discord account. Discord keeps them as links only, so it needs a
+list first. Discord in a browser gives one, in the way that
+[Download Favourite Discord GIFs](https://github.com/MattFor/download-favourite-discord-gifs#readme) describes. Open
+that file with Open list... It stays on the computer.
+
+- Click a GIF to play it. Find searches the names, and Page Up and Page Down turn the pages.
+- Save stores the GIF that plays, and Save all stores every GIF with a working link. Stop ends that after the current
+  files. The files go to `discord-gifs` in the pictures folder. Folder... changes that.
+- GIFs that were sent as a file have a link that ends after a day. They are last, as Link expired. A new list has fresh
+  links for them.
+- Some GIFs are videos on the internet. [FFmpeg](https://ffmpeg.org) is needed to play them here.
+
 ## The tray
 
 With the tray on, the window keeps an icon in the system tray, which is the menu bar on macOS. The dot in the icon is
