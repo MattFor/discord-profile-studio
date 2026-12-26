@@ -401,6 +401,36 @@ def test_pull_before_the_first_push_changes_nothing(
     assert values(repository)["rank"] == "Gold"
 
 
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (b"{", "not valid JSON"),
+        (b"\xff\xfe\x00", "cannot read"),
+        (b"{}", "expected a copied widget config or sample data"),
+    ],
+)
+def test_add_names_a_file_it_cannot_use(
+    repository: FavouriteRepository, tmp_path: Path, content: bytes, message: str
+):
+    path = tmp_path / "widget.json"
+    path.write_bytes(content)
+
+    result = dps("add", "Coding", WIDGET_APP, "--config", str(path))
+
+    assert result.exit_code == 1
+    assert message in result.output
+    assert repository.get("Coding").widgets == []
+
+
+@pytest.mark.parametrize("command", ["list", "push"])
+def test_a_favourite_without_widgets_says_how_to_add_one(command: str, discord: FakeDiscord):
+    result = dps(command, "Coding")
+
+    assert result.exit_code == (command == "push")
+    assert "add one with: dps widget add" in result.output
+    assert discord.calls == []
+
+
 def test_pull_needs_the_widget_in_the_favourite(discord: FakeDiscord):
     result = dps("pull", "Coding", WIDGET_APP)
 

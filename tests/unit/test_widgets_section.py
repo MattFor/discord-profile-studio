@@ -1402,6 +1402,51 @@ def test_an_optional_field_says_so_and_may_stay_empty(section: WidgetsSection, s
     ]
 
 
+def test_a_push_without_widgets_says_what_to_do(section: WidgetsSection, state: AppState):
+    state.current.widgets = []
+    section.read()
+
+    section.push()
+
+    assert section.status.get() == "Add a widget first"
+    assert not section.busy
+
+
+@pytest.mark.parametrize("typed", ["", "abc", "12 34"])
+def test_a_file_needs_an_application_id_first(
+    section: WidgetsSection, mocker: MockerFixture, typed: str
+):
+    dialog = mocker.patch.object(filedialog, "askopenfilename")
+    section.application.variable.set(typed)
+
+    section.add_file()
+
+    assert section.status.get() == "Enter the numeric ID of the widget's application"
+    dialog.assert_not_called()
+
+
+# Buttons are off meanwhile, keys and other callers are not
+def test_nothing_starts_while_a_call_to_discord_runs(
+    root: tk.Tk, section: WidgetsSection, state: AppState, discord: FakeDiscord
+):
+    filled(state)
+    section.read()
+    before = list(state.current.widgets)
+    section.pull(0)
+    assert section.busy
+
+    section.push()
+    section.pull(0)
+    section.replace_token(0)
+    section.forget_token(0)
+    section.add_file()
+    section.fetch()
+    settle(root, section)
+
+    assert state.current.widgets == before
+    assert all(method != "PATCH" for method, *_ in discord.calls)
+
+
 def test_editing_a_value_keeps_the_layout_and_the_icon(section: WidgetsSection, state: AppState):
     surfaces = read_config(WIDGET_CONFIG).surfaces
     state.current.widgets[0].surfaces = surfaces

@@ -501,6 +501,47 @@ def test_a_loaded_picture_takes_the_place_of_its_tile(
     assert after == before
 
 
+def test_every_small_picture_is_drawn_once_it_is_there(
+    root: tk.Tk, canvas: tk.Canvas, images: ImageStore
+):
+    cached(images, png())
+    icons = Surface(
+        "widget_bottom_stats",
+        {
+            "stat_1.value": field("player"),
+            "stat_1.icon": field("hero", FieldType.IMAGE),
+            # A layout file can hold any text as the name of an asset
+            "stat_2.icon": Slot(Source.ASSET, FieldType.IMAGE, "https://["),
+        },
+    )
+    card = WidgetCard(canvas, images)
+    card.draw(designed(PLAYER, widget_bottom=icons), 0, 0)
+    settle(root, images)
+    card.clear()
+
+    card.draw(designed(PLAYER, widget_bottom=icons), 0, 0)
+
+    assert len(image_items(canvas)) == 1
+
+
+def test_an_asset_with_a_broken_address_is_named_on_its_tile(canvas: tk.Canvas, images: ImageStore):
+    top = Surface(
+        "widget_top_hero", {"hero_image.image": Slot(Source.ASSET, FieldType.IMAGE, "https://[")}
+    )
+
+    WidgetCard(canvas, images).draw(designed({}, widget_top=top), 0, 0)
+
+    assert texts(canvas)[0] == "Colossus"
+
+
+def test_a_goal_without_a_bar_has_only_its_text(canvas: tk.Canvas, images: ImageStore):
+    bottom = Surface("widget_bottom_progress", {"objective.name": Slot(value="Dune Messiah")})
+
+    WidgetCard(canvas, images).draw(designed({}, widget_bottom=bottom), 0, 0)
+
+    assert texts(canvas) == ["Colossus", "Dune Messiah"]
+
+
 def test_a_layout_without_content_falls_back_to_the_list(canvas: tk.Canvas, images: ImageStore):
     widget = designed({"rank": (FieldType.TEXT, "Gold")}, widget_top=Surface("widget_top_hero"))
 

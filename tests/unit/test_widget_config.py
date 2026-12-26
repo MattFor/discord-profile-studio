@@ -62,7 +62,15 @@ def test_an_unknown_presentation_raises(presentation: object):
 # A draft is saved with whatever its designer has filled in so far
 @pytest.mark.parametrize(
     "entry",
-    [data(""), data("  "), data(None), {}, {"value_type": "application_localized_string"}],
+    [
+        data(""),
+        data("  "),
+        data(None),
+        {},
+        # Its text is in the application's translations, which a config does not hold
+        {"value_type": "application_localized_string", "value": "7", "presentation_type": "text"},
+        {"value_type": ["data"], "value": "rank", "presentation_type": "text"},
+    ],
 )
 def test_a_part_without_content_is_left_out(entry: dict[str, Any]):
     assert slot_of(entry) is None
