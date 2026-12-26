@@ -40,6 +40,7 @@ ACK = b"taken"
 # Seconds between accepts while the listener fails, so a broken one never spins, and between
 # looks at a silent client, so a release ends its session soon
 RETRY = 0.05
+PIPE_WAIT = 2.0
 # Seconds a connecting client gets for the whole key check and its message
 READ_TIMEOUT = TIMEOUT
 # Sessions at once; one more is closed right away and its launch tries again
@@ -221,7 +222,7 @@ class SingleInstance:
                 Path(self.address).unlink(missing_ok=True)
 
             # Without a key here: _session runs the key check with a timeout
-            listener = Listener(self.address, backlog=BACKLOG)
+            listener = self._listen()
             write_private(self.key_path, key)
         except BaseException:
             if listener is not None:
@@ -244,6 +245,19 @@ class SingleInstance:
         self._thread.start()
         self.acquired = True
         return True
+
+    # Windows frees the lock of a killed process a moment before its pipe
+    def _listen(self) -> Listener:
+        deadline = time.monotonic() + PIPE_WAIT
+
+        while True:
+            try:
+                return Listener(self.address, backlog=BACKLOG)
+            except PermissionError:
+                if sys.platform != "win32" or time.monotonic() >= deadline:
+                    raise
+
+            time.sleep(RETRY)
 
     # Tests the lock alone: with no listener, no launch can hand this process a request
     def held(self) -> bool:

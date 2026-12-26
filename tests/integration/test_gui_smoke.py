@@ -2025,6 +2025,9 @@ def test_the_saved_layout_comes_back(
 
     application = make()
 
+    if application.winfo_screenwidth() < 1400:
+        pytest.skip("needs a screen that the saved window fits on")
+
     assert application.wanted == (260, 420)
     application.deiconify()
     application.update()
