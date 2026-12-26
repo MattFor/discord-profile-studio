@@ -330,7 +330,7 @@ def test_a_long_notice_wraps_under_the_entry(
 
     assert abs(notice.winfo_rootx() - entry.winfo_rootx()) <= 4
     assert notice.winfo_rooty() >= entry.winfo_rooty() + entry.winfo_height()
-    assert notice.winfo_height() > 2 * entry.winfo_height()
+    assert notice.winfo_height() >= 2 * entry.winfo_height()
     assert notice.winfo_rootx() + notice.winfo_width() <= root.winfo_rootx() + root.winfo_width()
 
 

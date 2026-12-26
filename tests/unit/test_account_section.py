@@ -604,6 +604,8 @@ def sign_in_form(
     form.client_secret.set(CLIENT_SECRET)
     form.open_browser()
     form.answer.set(CODE)
+    # Aqua sends no event to a widget that was never on the screen, unless it has an ID
+    form.winfo_id()
     return form
 
 

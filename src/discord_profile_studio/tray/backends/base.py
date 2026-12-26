@@ -18,3 +18,7 @@ class TrayBackend(ABC):
 
     @abstractmethod
     def stop(self) -> None: ...
+
+    # False where the icon cannot show a notification
+    def notify(self, title: str, message: str) -> bool:  # noqa: ARG002
+        return False

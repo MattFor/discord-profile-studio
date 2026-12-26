@@ -89,6 +89,10 @@ class TrayIcon:
         self._connected = connected
         self._refresh()
 
+    def notify(self, title: str, message: str) -> bool:
+        backend = self.backend
+        return self.running and backend is not None and backend.notify(title, message)
+
     def on_activate(self, callback: Callable[[], None]) -> None:
         self._activate = callback
         self._refresh()

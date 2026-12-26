@@ -530,3 +530,33 @@ def test_start_refuses_to_overlap_after_a_timed_out_stop(
     assert runs == 2
     release.set()
     tray.stop()
+
+
+def test_the_windows_icon_cuts_a_notification_to_what_windows_takes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_pystray: Any = types.ModuleType("pystray")
+    fake_pystray.Menu = fake_pystray.MenuItem = object
+    monkeypatch.setitem(sys.modules, "pystray", fake_pystray)
+    monkeypatch.delitem(sys.modules, "discord_profile_studio.tray.backends._pystray", raising=False)
+    monkeypatch.delitem(sys.modules, "discord_profile_studio.tray.backends.windows", raising=False)
+
+    from discord_profile_studio.tray.backends.windows import WindowsTray  # noqa: PLC0415
+
+    shown: list[tuple[str, str]] = []
+    backend: Any = WindowsTray()
+
+    assert not backend.notify("Title", "No icon yet")
+
+    backend._icon = types.SimpleNamespace(
+        notify=lambda message, title: shown.append((title, message))
+    )
+
+    assert backend.notify("T" * 100, "m" * 300)
+    assert shown == [("T" * 63, "m" * 255)]
+
+
+def test_an_icon_that_does_not_run_shows_no_notification(
+    menu: TrayMenu, backend: FakeBackend
+) -> None:
+    assert not TrayIcon(menu, backend).notify("Title", "Text")

@@ -288,6 +288,18 @@ def live_tray(mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch) -> Any:
     return tray
 
 
+@pytest.mark.parametrize("supported", [True, False])
+def test_the_tray_icon_notifies_where_the_system_has_no_command_for_it(
+    window: Any, live_tray: Any, monkeypatch: pytest.MonkeyPatch, *, supported: bool
+):
+    monkeypatch.setattr(gui_cli.notifications, "supported", lambda: supported)
+
+    result = runner.invoke(app, ["gui"])
+
+    assert result.exit_code == 0, result.output
+    assert (window.return_value.notify is live_tray.notify) is not supported
+
+
 def test_the_start_minimized_setting_hides_the_window(
     window: Any, live_tray: Any, monkeypatch: pytest.MonkeyPatch
 ):
@@ -366,6 +378,9 @@ class ClickableTray:
 
     def set_tooltip(self, text: str) -> None:
         pass
+
+    def notify(self, title: str, message: str) -> bool:
+        return bool(title and message)
 
     def start(self) -> None:
         self.running = True

@@ -225,6 +225,8 @@ def test_a_scrollable_frame_follows_a_theme_switch(root: tk.Tk):
 
 @pytest.mark.parametrize("name", theme.THEMES)
 def test_a_scrollable_frame_takes_the_colour_of_its_surface(root: tk.Tk, name: str):
+    # Aqua lays out no canvas that is not on the screen
+    root.deiconify()
     theme.apply(root, "dark")
     frame = ScrollableFrame(root, surface="Panel")
     frame.build()

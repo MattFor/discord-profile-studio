@@ -191,7 +191,8 @@ With the tray on, the window keeps an icon in the system tray. The menu has thre
 A click on Start/stop presence while the presence starts or stops waits until that is done.
 
 While the window is hidden or in the back, the studio sends a desktop notification for the result of a presence
-action. Notifications work on Linux (`notify-send` or `gdbus`) and macOS. Windows shows none.
+action. Linux needs `notify-send` or `gdbus` for it. On Windows it comes from the tray icon, so there is none with
+`--no-tray`.
 
 ### Close to tray
 

@@ -133,7 +133,10 @@ proc ttk::ThemeChanged {} {
 }
 proc ttk::HiddenThemeChanged {widgets} {
     foreach w $widgets {
-        if {[winfo exists $w]} {event generate $w <<ThemeChanged>>}
+        if {![winfo exists $w]} continue
+        # Aqua drops the event of a widget that was never on the screen, unless it has an ID
+        if {[tk windowingsystem] eq "aqua"} {winfo id $w}
+        event generate $w <<ThemeChanged>>
     }
 }
 """
@@ -788,7 +791,6 @@ def _restyle(widget: tk.Misc, c: dict[str, str]) -> None:
     elif isinstance(widget, tk.Tk | tk.Toplevel):
         widget.configure(background=c["background"])
     elif isinstance(widget, ScrollableFrame):
-        # Not by <<ThemeChanged>>: Aqua sends no event to a frame on a hidden tab
         widget.recolour()
     elif isinstance(widget, ttk.Combobox):
         # Built on first use, its list is a plain Listbox; Aqua on Tk 9 uses a native menu
