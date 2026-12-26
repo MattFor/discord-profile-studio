@@ -40,8 +40,9 @@ def test_linux_entry_opens_the_window_and_names_its_icon(tmp_path: Path):
     assert entry.parent == tmp_path / "applications"
     assert written["Name"] == "Discord Profile Studio"
     assert written["Exec"] == f'"{SCRIPT}"'
-    icon = tmp_path / "icons/hicolor/256x256/apps" / f"{written['Icon']}.png"
-    assert Image.open(icon).size == (256, 256)
+    # A path and not a name, which a running panel would look up in an old list of icons
+    assert Path(written["Icon"]).is_absolute()
+    assert Image.open(written["Icon"]).size == (256, 256)
 
 
 # The fixture skips the test where there is no display

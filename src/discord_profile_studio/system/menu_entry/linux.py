@@ -24,10 +24,10 @@ class LinuxMenu(MenuEntry):
         self.icon: Path = data / "icons/hicolor/256x256/apps" / f"{desktop_entry.ICON}.png"
 
     def install(self) -> Path:
-        for path, content in (
-            (self.icon, ICON.read_bytes()),
-            (self.entry, desktop_entry.render(lines=LINES)),
-        ):
+        # By its path: a panel that already runs does not look for new names in the icon theme
+        entry = desktop_entry.render(lines=LINES, icon=str(self.icon))
+
+        for path, content in ((self.icon, ICON.read_bytes()), (self.entry, entry)):
             path.parent.mkdir(parents=True, exist_ok=True)
             write_atomic(path, content)
 

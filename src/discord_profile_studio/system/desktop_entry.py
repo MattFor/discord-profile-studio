@@ -13,8 +13,8 @@ def quote_exec(argument: str) -> str:
     return '"' + argument.replace("%", "%%") + '"'
 
 
-# lines are what the entry has besides its name, its icon and the command
-def render(*arguments: str, lines: tuple[str, ...]) -> str:
+# lines are what the entry has besides its name, its icon and the command. icon is a name or a path
+def render(*arguments: str, lines: tuple[str, ...], icon: str = ICON) -> str:
     program, *rest = window_command()
     command = " ".join([quote_exec(program), *rest, *arguments]).replace("\\", "\\\\")
 
@@ -24,7 +24,7 @@ def render(*arguments: str, lines: tuple[str, ...]) -> str:
             "Type=Application",
             f"Name={TITLE}",
             f"Exec={command}",
-            f"Icon={ICON}",
+            "Icon=" + icon.replace("\\", "\\\\"),
             "Terminal=false",
             *lines,
             "",
