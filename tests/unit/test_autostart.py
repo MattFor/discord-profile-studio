@@ -13,6 +13,7 @@ from discord_profile_studio.system.autostart import linux
 from discord_profile_studio.system.autostart.base import START_MINIMIZED
 from discord_profile_studio.system.autostart.factory import backend, supported
 from discord_profile_studio.system.autostart.linux import LinuxAutostart
+from discord_profile_studio.system.autostart.macos import MacAutostart
 from discord_profile_studio.system.desktop_entry import FILE as DESKTOP_FILE
 
 if TYPE_CHECKING:
@@ -139,6 +140,15 @@ def test_linux_disable_twice_is_silent(linux_backend: LinuxAutostart):
     linux_backend.disable()
     linux_backend.disable()
     assert not linux_backend.enabled()
+
+
+def test_linux_disable_reports_an_entry_that_cannot_be_removed(
+    linux_backend: LinuxAutostart, tmp_path: Path
+):
+    (tmp_path / DESKTOP_FILE).mkdir()
+
+    with pytest.raises(AutostartError, match="Failed to disable autostart"):
+        linux_backend.disable()
 
 
 def test_linux_default_directory_is_autostart_under_user_config(
@@ -274,6 +284,11 @@ def test_apply_removes_a_new_entry_when_the_setting_cannot_be_stored(
 def test_backend_returns_linux_on_linux(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(sys, "platform", "linux")
     assert isinstance(backend(), LinuxAutostart)
+
+
+def test_backend_returns_macos_on_darwin(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert isinstance(backend(), MacAutostart)
 
 
 @pytest.mark.parametrize("platform", ["freebsd", "cygwin"])
