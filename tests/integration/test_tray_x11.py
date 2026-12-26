@@ -175,6 +175,17 @@ def test_a_tray_that_starts_later_gets_the_icon(tray: Any, clicks: list[object])
     assert until(lambda: panel.picture(icon))
 
 
+@pytest.mark.parametrize("alpha", [True, False])
+def test_the_icon_asks_the_panel_for_room(tray: Any, clicks: list[object], *, alpha: bool):
+    panel = Panel(alpha=alpha)
+    start(tray, clicks)
+
+    hints = until(panel.docked).get_wm_normal_hints()
+
+    assert hints is not None
+    assert (hints.min_width, hints.min_height) == (24, 24)
+
+
 def test_a_new_state_changes_the_picture(tray: Any, clicks: list[object]):
     panel = Panel(alpha=True)
     start(tray, clicks)

@@ -5,10 +5,11 @@ from typing import Any
 
 from PIL import Image
 from pystray._xorg import Icon
-from Xlib import X
+from Xlib import X, Xutil
 from Xlib.error import BadDrawable
 
 RIGHT = 3
+MIN_SIZE = 24
 ALPHA_DEPTH = 32
 
 
@@ -68,6 +69,8 @@ class X11Icon(Icon):
         )
         window.set_wm_class(f"{self.name}SystemTrayIcon", self.name)
         window.set_wm_name(self.title)
+        # Without it the panel of XFCE takes the icon for an empty one and puts it off the screen
+        window.set_wm_normal_hints(flags=Xutil.PMinSize, min_width=MIN_SIZE, min_height=MIN_SIZE)
         window.change_property(
             self._xembed_info,
             self._xembed_info,
