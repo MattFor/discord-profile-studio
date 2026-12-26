@@ -35,8 +35,9 @@ from discord_profile_studio.gui.controller import (
     StudioController,
 )
 from discord_profile_studio.gui.editor.fields import LabelledField
-from discord_profile_studio.gui.editor.panel import EditorPanel
+from discord_profile_studio.gui.editor.panel import TAB_OF, EditorPanel
 from discord_profile_studio.gui.editor.sections.account import AccountSection
+from discord_profile_studio.gui.editor.sections.profile import ProfileSection
 from discord_profile_studio.gui.editor.sections.rpc import RpcSection
 from discord_profile_studio.gui.editor.sections.widgets import WidgetsSection
 from discord_profile_studio.gui.errors import unexpected
@@ -253,19 +254,7 @@ class Application(tk.Tk):
 
         # Tab follows the stacking order, so the bottom row comes last
         self.status.lift()
-        presence = self.editor.sections[Section.RPC]
-
-        if isinstance(presence, RpcSection):
-            for picker in presence.pickers:
-                picker.on_listed = self.preview.retry_names
-
-        widgets = self.editor.sections[Section.WIDGETS]
-
-        if isinstance(widgets, WidgetsSection):
-            widgets.on_selected = self.preview.select_widget
-
-            if widgets.opened:
-                self.preview.select_widget(widgets.cards.index(widgets.opened))
+        self._connect_tabs()
 
         # The preview scrolls to what the selected editor tab edits, or gives way to its aside
         self.editor.notebook.bind("<<NotebookTabChanged>>", lambda _: self.show_section(), add="+")
@@ -286,6 +275,22 @@ class Application(tk.Tk):
         self.after_idle(self.poll_presence)
         # The first round sizes the panes, the second lays out and draws what is in them
         self.after_idle(lambda: self.after_idle(self._appear))
+
+    def _connect_tabs(self) -> None:
+        for tab in self.editor.sections.values():
+            match tab:
+                case RpcSection():
+                    for picker in tab.pickers:
+                        picker.on_listed = self.preview.retry_names
+                case WidgetsSection():
+                    tab.on_selected = self.preview.select_widget
+
+                    if tab.opened:
+                        self.preview.select_widget(tab.cards.index(tab.opened))
+                case ProfileSection():
+                    tab.on_use = self.use_profile
+                case _:
+                    pass
 
     # What a crash or a logout left unsaved. A favourite asked for at the start comes after it
     def _recover(self, path: Path) -> None:
@@ -1063,7 +1068,7 @@ class Application(tk.Tk):
             return
 
         self.editor.read()
-        self.editor.show(Section.RPC if "presence" in changed else Section.WIDGETS)
+        self.editor.show(TAB_OF[changed[0]])
         self.report("")
 
     # Without a question, since undo brings it back
@@ -1138,6 +1143,17 @@ class Application(tk.Tk):
 
         self.report(f"Starting the presence of {name}")
         self._presence_task(lambda: self.controller.show(name), self._shown)
+
+    # What a program can put on Discord: the presence and the widgets, when the favourite has them
+    def use_profile(self) -> None:
+        current = self.state_store.current
+        widgets = self.editor.sections[Section.WIDGETS]
+
+        if current.presence.client_id:
+            self.show_presence()
+
+        if current.widgets and isinstance(widgets, WidgetsSection):
+            widgets.push()
 
     # At the start of the studio
     def resume_presence(self) -> None:

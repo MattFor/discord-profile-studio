@@ -595,6 +595,9 @@ def _layouts(style: ttk.Style) -> None:
         text = _node("Entry.padding", _node("Entry.textarea"))
         style.layout(f"{prefix}TEntry", _node(f"{surface}.Field.box", text))
 
+    # The look of a field around a text of several lines
+    style.layout("Panel.Field.TFrame", _node("Panel.Field.box"))
+
     arrow = ("Field.arrow", {"side": "right", "sticky": ""})
     text = _node("Combobox.padding", _node("Combobox.textarea"))
     style.layout("TCombobox", _node("Background.Field.box", [arrow, *text]))

@@ -5,6 +5,7 @@ from tkinter import ttk
 from discord_profile_studio.gui.components.tabs import Tabs
 from discord_profile_studio.gui.editor.sections.account import AccountSection
 from discord_profile_studio.gui.editor.sections.base import EditorSection
+from discord_profile_studio.gui.editor.sections.profile import ProfileSection
 from discord_profile_studio.gui.editor.sections.rpc import RpcSection
 from discord_profile_studio.gui.editor.sections.widgets import WidgetsSection
 from discord_profile_studio.gui.sections import Section
@@ -12,8 +13,25 @@ from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.gui.tokens import Guard, TokenAccess
 
 # In tab order, the first one is open at the start
-SECTIONS: tuple[type[EditorSection], ...] = (RpcSection, WidgetsSection, AccountSection)
-TITLES = {Section.RPC: "Presence", Section.WIDGETS: "Widgets", Section.ACCOUNT: "Account"}
+SECTIONS: tuple[type[EditorSection], ...] = (
+    RpcSection,
+    WidgetsSection,
+    ProfileSection,
+    AccountSection,
+)
+TITLES = {
+    Section.RPC: "Presence",
+    Section.WIDGETS: "Widgets",
+    Section.PROFILE: "Profile",
+    Section.ACCOUNT: "Account",
+}
+# The tab that edits each part of a favourite
+TAB_OF = {
+    "presence": Section.RPC,
+    "tags": Section.RPC,
+    "widgets": Section.WIDGETS,
+    "profile": Section.PROFILE,
+}
 # Clam keeps 2 px around a tab, taken back so the form ends level with the other columns
 TAB_PADDING = (-2, 8, -2, -2)
 

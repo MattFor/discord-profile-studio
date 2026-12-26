@@ -14,10 +14,12 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from tkinter import TclError
+from types import SimpleNamespace
 from typing import Any, override
 
 import httpx
 import pytest
+from PIL import Image
 
 from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.core.exceptions import TokenNotFoundError
@@ -37,7 +39,8 @@ from discord_profile_studio.models import (
     WidgetField,
 )
 from discord_profile_studio.rpc import background, ipc
-from discord_profile_studio.system import login
+from discord_profile_studio.storage import pictures
+from discord_profile_studio.system import discord_app, login
 from discord_profile_studio.system.autostart import AutostartBackend
 from discord_profile_studio.widgets.api import API, token_account
 
@@ -215,6 +218,26 @@ def no_desktop_dialogs(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def no_real_discord(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ipc, "RUNTIME_ROOT", "/nowhere")
+
+
+@pytest.fixture(autouse=True)
+def no_real_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(discord_app, "webbrowser", SimpleNamespace(open=lambda _: True))
+    monkeypatch.setattr(discord_app, "_linux_handler", str)
+
+
+@pytest.fixture(autouse=True)
+def kept_pictures(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "data" / "pictures"
+    monkeypatch.setattr(pictures, "pictures_dir", lambda: path)
+    return path
+
+
+@pytest.fixture
+def picture(tmp_path: Path) -> Path:
+    path = tmp_path / "me.png"
+    Image.new("RGB", (256, 256), "#2f6f5e").save(path)
+    return path
 
 
 @pytest.fixture(autouse=True)

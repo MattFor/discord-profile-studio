@@ -113,13 +113,33 @@ Set the command of the MCP client to `dps mcp`. In Claude Code:
 claude mcp add discord -- dps mcp
 ```
 
-| Tool              | Effect                                                                     |
-|-------------------|----------------------------------------------------------------------------|
-| `list_favourites` | List the names of the favourites.                                          |
-| `show_presence`   | Show a favourite. `details` and `state` replace its first and second line. |
-| `clear_presence`  | Remove the presence.                                                       |
+Any other client takes the same command, in its list of MCP servers:
 
-The presence ends with the session of the agent. Everyone who sees the profile can read what an agent writes there.
+```json
+{
+  "mcpServers": {
+    "discord": { "command": "dps", "args": ["mcp"] }
+  }
+}
+```
+
+| Tool                                   | Effect                                                                     |
+|----------------------------------------|----------------------------------------------------------------------------|
+| `list_favourites`                      | List the names of the favourites.                                          |
+| `get_favourite`                        | Read the presence, widgets, profile and tags of a favourite.               |
+| `save_favourite`                       | Make a favourite, or change the given fields of a saved one.               |
+| `rename_favourite`, `delete_favourite` | Rename or delete a favourite.                                              |
+| `show_presence`                        | Show a favourite. `details` and `state` replace its first and second line. |
+| `clear_presence`                       | Remove the presence.                                                       |
+| `set_widget_values`                    | Fill in the fields of a widget.                                            |
+| `push_widgets`                         | Send the widgets of a favourite to the profile.                            |
+| `show_profile_settings`                | Open Discord's profile settings, to paste the values of a profile.         |
+
+The presence ends with the session of the agent. Everyone who sees the profile can read what an agent writes there. An
+agent cannot unlock the encrypted token store: push the widgets in the window or with `dps widget push` then.
+
+Without MCP, an agent can use the commands: `dps fav save`, `dps profile set` and `dps widget set` write, and `--json`
+gives answers for programs.
 
 ## Another program
 

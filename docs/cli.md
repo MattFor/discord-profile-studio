@@ -343,8 +343,8 @@ $ dps gui --favourite Coding --minimized
 
 ## dps mcp
 
-Serve MCP on stdin and stdout, so an [AI agent](sources.md#ai-agents-mcp) can show a presence. It needs the `mcp`
-extra.
+Serve MCP on stdin and stdout, so an [AI agent](sources.md#ai-agents-mcp) can edit favourites and show them. It needs
+the `mcp` extra.
 
 ## dps presence
 
@@ -403,6 +403,35 @@ Stop the running presence and clear it from the profile.
 
 Show which favourite the presence shows and whether Discord has it. JSON has the keys `running`, `name`, `connected`
 and `discord_running`.
+
+## dps profile
+
+Keep the [profile](window.md#the-profile-tab) of a favourite: the values that go into Discord's profile settings by hand.
+
+### dps profile set
+
+Change the profile of a saved or a new favourite. Options left out keep the stored values. An empty one removes its
+value.
+
+| Option                                                   | Value                                           |
+|----------------------------------------------------------|-------------------------------------------------|
+| `--display-name`, `--pronouns`, `--about`, `--status`    | Text of up to 32, 40, 190 and 128 characters.   |
+| `--avatar`, `--banner`                                   | A PNG, JPEG, GIF or WebP file. A copy is kept.  |
+| `--banner-colour`, `--primary-colour`, `--accent-colour` | A colour as `#RRGGBB`.                          |
+| `--extras`                                               | A reminder of decoration, effect and nameplate. |
+
+```console
+$ dps profile set "Night Owl" --display-name "Night Owl" --pronouns they/them --avatar owl.png
+```
+
+### dps profile show
+
+Print the profile of a favourite, in the order of Discord's settings. `--json` prints it for scripts, with the paths of
+the pictures.
+
+### dps profile open
+
+Open the profile settings of the Discord app.
 
 ## dps tray
 

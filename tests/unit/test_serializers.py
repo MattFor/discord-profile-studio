@@ -11,6 +11,7 @@ from discord_profile_studio.models import (
     Favourite,
     FieldType,
     Presence,
+    Profile,
     Slot,
     Source,
     StatusDisplay,
@@ -39,6 +40,7 @@ def favourite(favourite: Favourite) -> Favourite:
     favourite.widgets[0].surfaces = {
         "widget_bottom": Surface("widget_bottom_stats", {"stat_1.value": level})
     }
+    favourite.profile = Profile("Owl", about="One\nTwo", primary_color="#2F6F5E")
     return favourite
 
 
@@ -86,6 +88,7 @@ def version_1_document() -> dict[str, Any]:
                 },
             },
         ],
+        "profile": {"display_name": "Owl", "about": "One\nTwo", "primary_color": "#2F6F5E"},
         "tags": ["dev"],
         "created_at": MOMENT,
         "updated_at": MOMENT,
