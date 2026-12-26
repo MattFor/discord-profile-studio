@@ -288,6 +288,18 @@ def live_tray(mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch) -> Any:
     return tray
 
 
+def test_the_start_minimized_setting_hides_the_window(
+    window: Any, live_tray: Any, monkeypatch: pytest.MonkeyPatch
+):
+    assert live_tray.running
+    monkeypatch.setattr(config, "load", lambda: Settings(start_minimized=True))
+
+    result = runner.invoke(app, ["gui"])
+
+    assert result.exit_code == 0, result.output
+    window.return_value.withdraw.assert_called_once()
+
+
 @pytest.mark.parametrize(
     ("settings", "called"),
     [(Settings(close_to_tray=True), "hide"), (Settings(close_to_tray=False), "request_quit")],

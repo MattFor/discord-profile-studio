@@ -25,7 +25,7 @@
 - On Windows, a Discord client that stops answering does not block `dps`.
 - Show and stop a favourite's presence from the window, with its state in the status bar.
 - A second launch brings the running window to the front and can load a favourite into it.
-- The window remembers its size and pane widths.
+- The window remembers its size and pane widths. With `start_minimized` set to `true` it starts hidden in the tray.
 - Help text for every `dps` command and option, `dps --version`, and shell completion of favourite names, widget
   application IDs and setting keys.
 - `dps fav rename`, `dps fav duplicate`, tags on `dps fav save`, and a search term on `dps fav list`.

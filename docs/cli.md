@@ -64,7 +64,7 @@ to your account where the system allows it.
 | `hover_preview_delay_ms` | number | `120`     | Wait before the preview shows a favourite under the pointer. Read at start.      |
 | `account`                | text   | empty     | Stored, not used yet.                                                            |
 | `autoconnect`            | switch | `false`   | Stored, not used yet.                                                            |
-| `start_minimized`        | switch | `false`   | Stored, not used yet. Use `dps gui --minimized` instead.                         |
+| `start_minimized`        | switch | `false`   | Every start of the window works like `dps gui --minimized`.                      |
 
 A value of the wrong type in the file is ignored and the default stays.
 
