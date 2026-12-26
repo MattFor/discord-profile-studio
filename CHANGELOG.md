@@ -20,7 +20,11 @@
 - Custom start times: a start in the future counts down.
 - Tray icon with Show, Start/stop presence and Quit. Closing the window hides it in the tray; set `close_to_tray` to
   `false` to quit instead. Presence results show as notifications while the window is hidden, on Windows too.
-- Autostart at login on Windows and Linux with `dps tray autostart --enable` or `dps config set autostart true`.
+- The tray icon shows whether a presence is connected. On macOS it is in the menu bar, and a click on the Dock icon
+  brings a hidden window back.
+- Autostart at login on Windows, Linux and macOS with `dps tray autostart --enable` or `dps config set autostart true`.
+- `dps menu install` adds the studio, with its icon, to the application menu of Windows, Linux and macOS.
+  `dps menu remove` removes it.
 - `dps tray run` and `dps tray status`, and `--json` on `dps presence status`.
 - On Windows, a Discord client that stops answering does not block `dps`.
 - Show and stop a favourite's presence from the window, with its state in the status bar.

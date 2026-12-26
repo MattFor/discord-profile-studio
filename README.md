@@ -20,6 +20,7 @@ The project is not on PyPI yet. Install it from source:
 git clone https://github.com/MattFor/discord-profile-studio
 cd discord-profile-studio
 python -m pip install .
+dps menu install  # adds the studio to the application menu
 ```
 
 ## Usage
@@ -52,8 +53,9 @@ or your own program can [show presences too](docs/sources.md).
 - [x] Fill in the widget section of the editor and its widget cards in the preview.
 - [x] Add a favourites list that previews an entry on hover and loads it on click.
 - [x] Cache and render asset images for the large and small icons.
-- [x] Put the app in the tray on both Windows and Linux with a close-to-tray option.
-- [x] Register autostart through the Windows run key and a Linux desktop entry.
+- [x] Put the app in the tray on Windows, Linux and macOS with a close-to-tray option.
+- [x] Register autostart through the Windows run key, a Linux desktop entry and a macOS launch agent.
+- [x] Add the app, with an icon, to the application menu of Windows, Linux and macOS.
 - [x] Guard against a second instance and hand off to the running one.
 - [x] Cover the models, storage, token store, and RPC layers with tests in CI.
 - [x] Let a browser extension, MCP clients and other programs show presences of their own.
