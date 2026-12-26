@@ -1,11 +1,13 @@
 import dataclasses
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from discord_profile_studio.core.exceptions import FavouriteNotFoundError, StorageError
+from discord_profile_studio.core.locks import locked
 from discord_profile_studio.models import Favourite
 from discord_profile_studio.storage import FavouriteRepository, document, repository
 
@@ -267,3 +269,27 @@ def test_rename_onto_its_own_name_raises(store: Path, favourite: Favourite):
 def test_rename_of_a_missing_name_raises_favourite_not_found(store: Path):
     with pytest.raises(FavouriteNotFoundError):
         FavouriteRepository(store).rename("Coding", "Work")
+
+
+def test_changes_from_several_programs_at_once_are_all_kept(store: Path):
+    names = [f"Favourite {i}" for i in range(40)]
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda name: FavouriteRepository(store).add(Favourite(name=name)), names))
+
+    assert sorted(f.name for f in FavouriteRepository(store).all()) == sorted(names)
+
+
+def test_a_change_gives_up_while_another_program_holds_the_file(
+    store: Path, favourite: Favourite, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(repository, "LOCK_SECONDS", 0.05)
+
+    with (
+        locked(store.with_suffix(".lock"), 1),
+        pytest.raises(StorageError, match="another program is using it"),
+    ):
+        FavouriteRepository(store).add(favourite)
+
+    FavouriteRepository(store).add(favourite)
+    assert FavouriteRepository(store).all() == [favourite]
