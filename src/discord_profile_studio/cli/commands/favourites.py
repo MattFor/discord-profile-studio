@@ -179,7 +179,7 @@ def _choice[T: Enum](kind: type[T]) -> Callable[[str], T]:
                 return member
 
         msg = f"expected one of: {words(kind)}"
-        raise ValueError(msg)
+        raise ValidationError(msg)
 
     return read
 
@@ -302,7 +302,7 @@ def save(
 
         try:
             setattr(target, field, read(text))
-        except ValueError as e:
+        except ValidationError as e:
             wrong.append(f"{option}: {e}")
 
     for target, field, option, text in (

@@ -8,6 +8,7 @@ from enum import Enum
 from tkinter import ttk
 
 from discord_profile_studio.core.entry import parse_number, parse_time
+from discord_profile_studio.core.exceptions import ValidationError
 from discord_profile_studio.core.validation import MAX_BUTTONS, validate_presence
 from discord_profile_studio.gui.components.rail import Rail, RailItem
 from discord_profile_studio.gui.components.rail_form import RailForm
@@ -90,7 +91,7 @@ CUSTOM_TIMES = ("timestamps.start", "timestamps.end")
 GROUP_FIELDS = {"party": "party.maximum", "timestamps": "timestamps.end"}
 
 
-# How a model value is written in its field and read back, parse raises ValueError with what to fix
+# How a model value is written in its field and read back, parse raises ValidationError
 @dataclass(frozen=True, slots=True)
 class Format:
     show: Callable[[object], str]
@@ -406,7 +407,7 @@ class RpcSection(EditorSection):
 
         try:
             return self._formats[path].parse(text)
-        except ValueError as e:
+        except ValidationError as e:
             self._broken[path] = str(e)
             return None
 
