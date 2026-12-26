@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterator
-from multiprocessing.connection import Client
+from multiprocessing.connection import Client, answer_challenge
 from pathlib import Path
 
 import pytest
@@ -270,6 +270,64 @@ def test_a_client_that_stays_silent_is_dropped_after_the_timeout(
         with pytest.raises((EOFError, OSError)):  # noqa: PT012
             if silent.poll(2):
                 silent.recv_bytes()
+
+
+def test_the_steps_of_the_key_check_share_one_deadline(
+    first: SingleInstance,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(single_instance, "READ_TIMEOUT", 1.0)
+
+    with Client(first.address) as slow:
+        time.sleep(0.6)
+        answer_challenge(slow, first.key_path.read_bytes())
+
+        with pytest.raises((EOFError, OSError)):  # noqa: PT012
+            if slow.poll(0.8):
+                slow.recv_bytes()
+
+
+@pytest.mark.posix
+def test_a_client_that_sends_a_part_of_a_message_is_dropped(first: SingleInstance):
+    with socket.socket(socket.AF_UNIX) as partial:
+        partial.settimeout(1)
+        partial.connect(first.address)
+        partial.sendall(b"\0")
+
+        while partial.recv(1024):
+            pass
+
+
+def test_a_client_over_the_limit_is_closed_at_once(
+    first: SingleInstance,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(single_instance, "MAX_SESSIONS", 1)
+
+    with Client(first.address) as silent, Client(first.address) as refused:
+        assert silent.poll(1)
+
+        with pytest.raises((EOFError, OSError)):  # noqa: PT012
+            if refused.poll(1):
+                refused.recv_bytes()
+
+
+def test_release_ends_a_session_that_is_still_open(first: SingleInstance, lock: Path):
+    with Client(first.address) as silent:
+        assert silent.poll(1)
+        silent.recv_bytes()
+        started = time.monotonic()
+
+        first.release()
+
+        assert time.monotonic() - started < 1
+
+        with pytest.raises((EOFError, OSError)):  # noqa: PT012
+            if silent.poll(0):
+                silent.recv_bytes()
+
+        with SingleInstance(lock) as second:
+            assert second.acquired
 
 
 def test_release_ends_the_listener_at_once(lock: Path):
