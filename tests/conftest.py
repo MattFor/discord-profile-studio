@@ -36,7 +36,7 @@ from discord_profile_studio.models import (
     Widget,
     WidgetField,
 )
-from discord_profile_studio.rpc import ipc
+from discord_profile_studio.rpc import background, ipc
 from discord_profile_studio.system import login
 from discord_profile_studio.system.autostart import AutostartBackend
 from discord_profile_studio.widgets.api import API, token_account
@@ -215,6 +215,13 @@ def no_desktop_dialogs(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def no_real_discord(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ipc, "RUNTIME_ROOT", "/nowhere")
+
+
+@pytest.fixture(autouse=True)
+def last_presence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "data" / "last-presence"
+    monkeypatch.setattr(background, "last_presence_file", lambda: path)
+    return path
 
 
 # The launcher turns the motion on for the whole process, a test moves nothing unless it asks

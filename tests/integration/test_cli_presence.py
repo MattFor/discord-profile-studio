@@ -119,12 +119,14 @@ def test_run_shows_the_favourite_until_cleared(
 ):
     with runner_of("Coding") as results:
         assert wait_for_runner() == {"name": "Coding", "connected": True}
+        assert background.last() == "Coding"
         assert discord_ipc.activities[-1]["details"] == "Writing tests"
 
         favourite.name, favourite.presence.details = "Docs", "Writing docs"
         repository.add(favourite)
         assert control.ask({"cmd": "apply", "name": "Docs"}) == {"name": "Docs"}
         assert discord_ipc.activities[-1]["details"] == "Writing docs"
+        assert background.last() == "Docs"
         assert control.ask({"cmd": "apply", "name": "Missing"}) == {
             "error": "no favourite named 'Missing'",
         }
@@ -555,6 +557,9 @@ class FakeProcess:
         if self.code is None:
             raise subprocess.TimeoutExpired(cmd=["dps"], timeout=timeout)
 
+        return self.code
+
+    def poll(self) -> int | None:
         return self.code
 
 

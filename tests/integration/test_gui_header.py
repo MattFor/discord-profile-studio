@@ -128,7 +128,7 @@ def test_a_long_list_ends_with_a_way_to_the_whole_one(
 
 
 def test_file_actions_need_a_saved_favourite(three: Application):
-    actions = ["Rename...", "Duplicate", "Delete...", "Export..."]
+    actions = ["Rename...", "Duplicate", "Delete", "Export..."]
     assert [file_state(three, label) for label in actions] == ["normal"] * 4
     assert file_state(three, "Revert to saved...") == "disabled"
 

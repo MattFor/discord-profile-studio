@@ -573,6 +573,12 @@ def test_the_buttons_follow_the_selection(root: tk.Tk, section: AccountSection):
     assert section.remove_button.instate(["!disabled"])
 
 
+# A real question would wait for an answer for good
+@pytest.fixture(autouse=True)
+def yes(mocker: MockerFixture) -> None:
+    mocker.patch.object(account_module.messagebox, "askyesno", return_value=True)
+
+
 def open_sign_in(section: AccountSection) -> SignInForm:
     section.sign_in()
     wait(section, lambda: section.form is not None)
@@ -846,6 +852,34 @@ def test_a_busy_form_cannot_be_left(
     settle(root, section)
     assert not form.winfo_exists()
     assert not section.rail.locked
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_a_typed_secret_does_not_go_without_a_question(
+    root: tk.Tk, section: AccountSection, mocker: MockerFixture
+):
+    settle(root, section)
+    section.sign_in()
+    settle(root, section)
+    form = section.form
+    assert isinstance(form, SignInForm)
+    ask = mocker.patch.object(account_module.messagebox, "askyesno", return_value=False)
+    assert section.may_leave()
+    ask.assert_not_called()
+
+    form.client_secret.set(CLIENT_SECRET)
+    backend = section.backend.get()
+    section.use_backend()
+    section.find()
+
+    assert ask.call_count == 2
+    assert section.form is form
+    assert form.client_secret.get() == CLIENT_SECRET
+    assert section.backend.get() == backend
+
+    ask.return_value = True
+    section.find()
+    assert not isinstance(section.form, SignInForm)
 
 
 @pytest.mark.usefixtures("keyring_store")

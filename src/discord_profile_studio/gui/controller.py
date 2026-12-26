@@ -1,9 +1,11 @@
 import re
+import time
 from collections.abc import Callable, Sequence
 from copy import deepcopy
-from dataclasses import fields, replace
+from dataclasses import dataclass, fields, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, cast
 
 from discord_profile_studio.core.exceptions import (
     FavouriteNotFoundError,
@@ -12,15 +14,15 @@ from discord_profile_studio.core.exceptions import (
     ValidationError,
 )
 from discord_profile_studio.core.validation import validate_client_id
+from discord_profile_studio.gui.history import Parts, differing, parts
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.importers.customrp import load_all, load_preset, load_settings
 from discord_profile_studio.models.favourite import Favourite
+from discord_profile_studio.rpc import background
 from discord_profile_studio.rpc.background import BackgroundPresence, Shown, Status
 from discord_profile_studio.storage.document import free_name, from_text, to_text
 from discord_profile_studio.storage.repository import FavouriteRepository
 
-# What a save writes, compared part by part with the stored copy
-PARTS = ("presence", "widgets", "tags")
 _DIGITS = re.compile(r"(\d+)")
 
 
@@ -34,12 +36,16 @@ class FavouriteConflictError(StorageError):
         self.parts: Sequence[str] = parts
 
 
+@dataclass(frozen=True, slots=True)
+class Deleted:
+    favourite: Favourite
+    # It was open, with these edits not saved
+    edits: Parts | None
+    moment: float
+
+
 def _utc_now() -> datetime:
     return datetime.now(UTC)
-
-
-def differing(a: Favourite, b: Favourite) -> list[str]:
-    return [part for part in PARTS if getattr(a, part) != getattr(b, part)]
 
 
 # Case-insensitive, with numbers in number order: "Fav 2" sorts before "Fav 10"
@@ -89,6 +95,8 @@ class StudioController:
         # None where the window must not start or reach a presence, e.g. in tests
         self.presence: BackgroundPresence | None = presence
         self._clock: Callable[[], datetime] = clock
+        # The last one, until it is brought back
+        self.deleted: Deleted | None = None
 
     def load_favourites(self) -> list[Favourite]:
         return sorted(self.repository.all(), key=lambda favourite: sort_key(favourite.name))
@@ -151,6 +159,9 @@ class StudioController:
 
         self.repository.rename(name, new_name)
 
+        if background.last() == name:
+            background.remember(new_name)
+
         if self.state.current.name == name:
             self.state.current.name = new_name
             self.state.changed()
@@ -169,13 +180,38 @@ class StudioController:
 
     # True when it was the loaded favourite, which then makes way for a blank one
     def delete(self, name: str) -> bool:
+        stored = self.repository.get(name)
         self.repository.delete(name)
+        current = self.state.current
+        loaded = current.name == name
+        edits = parts(current) if loaded else None
+        self.deleted = Deleted(stored, edits, time.monotonic())
 
-        if self.state.current.name != name:
-            return False
+        if loaded:
+            self.new()
 
-        self.new()
-        return True
+        return loaded
+
+    # Opens it with its edits when the window still has nothing else, True then
+    def undelete(self, deleted: Deleted) -> tuple[str, bool]:
+        taken = {favourite.name for favourite in self.repository.all()}
+        name = free_name(deleted.favourite.name, taken)
+        self.repository.add(replace(deleted.favourite, name=name))
+        self.deleted = None
+        blank = not self.state.current.name and not self.state.dirty
+
+        if deleted.edits is None or not blank:
+            return name, False
+
+        stored = self.repository.get(name)
+        edited = replace(deepcopy(stored), **cast("dict[str, Any]", deleted.edits))
+
+        if differing(edited, stored):
+            self.state.resume(edited, stored)
+        else:
+            self.state.set_current(stored)
+
+        return name, True
 
     # By its ending: the studio's own exports are JSON, anything else comes from CustomRP
     def import_files(self, paths: Sequence[Path]) -> list[str]:
@@ -245,6 +281,15 @@ class StudioController:
             raise ValidationError(msg)
 
         return presence.show(name)
+
+    # What was on when the computer or the studio stopped, None when something is on already
+    def resume(self) -> Shown | None:
+        name = background.last()
+
+        if name is None or self._presence().status() is not None:
+            return None
+
+        return self.show(name)
 
     def apply_current(self) -> Shown:
         return self.show(self.check_current())

@@ -48,6 +48,16 @@ def favourites_file() -> Path:
     return data_dir() / "favourites.json"
 
 
+# The unsaved edits of the window
+def draft_file() -> Path:
+    return data_dir() / "draft.json"
+
+
+# The name of the favourite that was shown last, gone once the presence is stopped
+def last_presence_file() -> Path:
+    return data_dir() / "last-presence"
+
+
 def token_file() -> Path:
     return data_dir() / "tokens.enc"
 

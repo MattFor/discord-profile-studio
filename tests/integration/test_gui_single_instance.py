@@ -44,6 +44,8 @@ def isolated(
 ) -> None:
     monkeypatch.setattr(gui_cli, "favourites_file", lambda: store)
     monkeypatch.setattr(gui_cli, "window_file", lambda: tmp_path / "window.json")
+    monkeypatch.setattr(gui_cli, "draft_file", lambda: tmp_path / "draft.json")
+    monkeypatch.setattr(gui_cli, "reduced", lambda: False)
     monkeypatch.setattr(gui_cli, "BackgroundPresence", offline)
     monkeypatch.setattr(gui_cli.notifications, "notify", lambda *_: False)
     monkeypatch.setattr(config, "load", Settings)
@@ -596,3 +598,19 @@ def test_the_launcher_moves_things_as_the_setting_says(
     monkeypatch.setattr(gui_cli.config, "load", Settings)
     runner.invoke(app, ["gui", "--no-tray"])
     assert motion.enabled()
+
+    monkeypatch.setattr(gui_cli, "reduced", lambda: True)
+    runner.invoke(app, ["gui", "--no-tray"])
+    assert not motion.enabled()
+
+
+def test_the_last_presence_is_shown_at_the_start_when_the_setting_asks(
+    window: Any, monkeypatch: pytest.MonkeyPatch
+):
+    shown = window.return_value.resume_presence
+    runner.invoke(app, ["gui", "--no-tray"])
+    shown.assert_not_called()
+
+    monkeypatch.setattr(gui_cli.config, "load", lambda: Settings(autoconnect=True))
+    runner.invoke(app, ["gui", "--no-tray"])
+    shown.assert_called_once()

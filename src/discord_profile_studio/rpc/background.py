@@ -2,11 +2,14 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
 from discord_profile_studio.core import activity
 from discord_profile_studio.core.exceptions import RpcError
+from discord_profile_studio.core.logging import get
+from discord_profile_studio.core.paths import last_presence_file, write_private
 from discord_profile_studio.rpc import control
 from discord_profile_studio.rpc.control import Message
 
@@ -15,8 +18,34 @@ STARTUP = 2.0
 RETRY = 0.05
 WAITING = "Discord is not running; the presence shows once Discord is running"
 
+log = get(__name__)
+
 type Ask = Callable[[Message], Message | None]
 type Spawn = Callable[[str], subprocess.Popen[Any]]
+
+
+# The runner keeps the name for the next start of the studio, None once it is told to stop.
+# After a crash, a logout or a power cut the name is still there
+def remember(name: str | None) -> None:
+    path = last_presence_file()
+
+    try:
+        if name is None:
+            path.unlink(missing_ok=True)
+        else:
+            write_private(path, name)
+    except OSError as e:
+        log.warning("could not keep the name of the presence: %s", e)
+
+
+def last() -> str | None:
+    try:
+        return last_presence_file().read_text(encoding="utf-8") or None
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError) as e:
+        log.warning("could not read the name of the last presence: %s", e)
+        return None
 
 
 def spawn(name: str) -> subprocess.Popen[Any]:
@@ -90,12 +119,10 @@ class BackgroundPresence:
             return Shown(str(reply.get("name", name)), str(reply.get("warning", "")))
 
         child = self.start(name)
+        status = self._started(child, name)
 
-        try:
-            child.wait(timeout=self.startup)
-        except subprocess.TimeoutExpired:
+        if child.poll() is None:
             self.children.append(child)
-            status = self.ask({"cmd": "status"})
             waiting = status is not None and status.get("connected") is False
             return Shown(name, WAITING if waiting else "", started=True)
 
@@ -110,6 +137,21 @@ class BackgroundPresence:
 
         msg = f"the presence stopped right away, see why with: dps presence run {name!r}"
         raise RpcError(msg)
+
+    # Its first answer comes once the presence is shown or waits for Discord, None when it ended
+    def _started(self, child: subprocess.Popen[Any], name: str) -> Message | None:
+        deadline = time.monotonic() + self.startup
+
+        while True:
+            with suppress(subprocess.TimeoutExpired):
+                child.wait(timeout=RETRY)
+                return None
+
+            status = self.ask({"cmd": "status"})
+            answered = status is not None and status.get("name") == name
+
+            if answered or time.monotonic() >= deadline:
+                return status
 
     def _handoff(self, name: str) -> Message | None:
         deadline = time.monotonic() + self.startup

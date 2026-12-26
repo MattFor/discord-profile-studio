@@ -140,12 +140,30 @@ class TokenAccess:
             if passphrase is None:
                 return False
 
-            try:
-                store.unlock(passphrase)
-            except AuthError as e:
-                problem = scrub(str(e))
-            else:
+            result = self._derive(store, passphrase)
+
+            if result is None:
                 return True
+
+            if not isinstance(result, AuthError):
+                raise result
+
+            problem = scrub(str(result))
+
+    # The key takes a second or more on purpose, and the window goes on drawing meanwhile
+    def _derive(self, store: EncryptedFileStore, passphrase: str) -> Exception | None:
+        results: list[Exception | None] = []
+        over = tk.BooleanVar(self.parent)
+
+        def done(result: Exception | None) -> None:
+            results.append(result)
+            over.set(True)
+
+        with self.guard():
+            run_in_background(self.parent, lambda: store.unlock(passphrase), done, "dps-unlock")
+            self.parent.wait_variable(over)
+
+        return results[0]
 
     def _ask(self, store: EncryptedFileStore, problem: str) -> str | None:
         new = not store.initialized

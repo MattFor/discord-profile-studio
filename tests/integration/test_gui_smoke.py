@@ -39,6 +39,7 @@ from discord_profile_studio.models import (
     TimestampMode,
     Timestamps,
 )
+from discord_profile_studio.rpc import background
 from discord_profile_studio.rpc.background import BackgroundPresence
 from discord_profile_studio.rpc.control import Message
 from discord_profile_studio.storage.document import from_text
@@ -117,10 +118,12 @@ def make(
     assert saved_settings == []
     made: list[Application] = []
 
-    def build(state: AppState | None = None, *, presence: bool = False) -> Application:
+    def build(
+        state: AppState | None = None, *, presence: bool = False, draft_file: Path | None = None
+    ) -> Application:
         state = state or AppState()
-        background = BackgroundPresence(ask=runner.ask, start=runner.start) if presence else None
-        controller = StudioController(state, repository, background)
+        shown = BackgroundPresence(ask=runner.ask, start=runner.start) if presence else None
+        controller = StudioController(state, repository, shown)
 
         def notify(title: str, message: str) -> bool:
             notified.append((title, message))
@@ -128,7 +131,11 @@ def make(
 
         try:
             instance = Application(
-                state, controller, layout_file=tmp_path / "window.json", notify=notify
+                state,
+                controller,
+                layout_file=tmp_path / "window.json",
+                draft_file=draft_file,
+                notify=notify,
             )
         except TclError:
             pytest.skip("no display server available")
@@ -368,7 +375,7 @@ def test_the_preview_column_follows_the_theme(application: Application):
 
 def test_the_menus_hold_file_view_presence_and_help(application: Application):
     names = [name for name in application.header.menus if name != "Window"]
-    assert names == ["File", "View", "Presence", "Help"]
+    assert names == ["File", "Edit", "View", "Presence", "Help"]
 
     if not application.aqua:
         shown = [button.cget("text") for button in application.header.buttons]
@@ -377,7 +384,7 @@ def test_the_menus_hold_file_view_presence_and_help(application: Application):
     file = menu_labels(application, "File")
     assert file[:-1] == [
         *("New", "Open", "Save", "Save as...", "Revert to saved..."),
-        *("Rename...", "Duplicate", "Delete...", "Import...", "Export...", "Settings"),
+        *("Rename...", "Duplicate", "Delete", "Import...", "Export...", "Settings"),
     ]
     assert menu_labels(application, "Presence") == ["Show", "Stop"]
 
@@ -1135,38 +1142,195 @@ def test_delete_asks_first_and_clears_the_loaded_favourite(
     repository.add(favourite)
     application.list_favourites()
     application.load("Coding")
-    ask = mocker.patch.object(messagebox, "askyesno", return_value=False)
+    ask = mocker.patch.object(messagebox, "askyesno")
 
-    application.delete("Coding")
-    assert listed(application) == [("Coding", True)]
-
-    ask.return_value = True
     application.delete("Coding")
 
     assert listed(application) == []
     assert application.state_store.current.name == ""
-    assert application.message.get() == "Deleted Coding"
+    assert application.message.get().startswith("Deleted Coding, ")
+    ask.assert_not_called()
+
+    application.undo()
+
+    assert listed(application) == [("Coding", True)]
+    assert repository.get("Coding") == favourite
+    assert not application.state_store.dirty
+    assert application.message.get() == "Brought back Coding"
 
 
-def test_delete_warns_about_unsaved_changes_only_for_the_loaded_favourite(
-    application: Application,
-    repository: FavouriteRepository,
-    favourite: Favourite,
-    mocker: MockerFixture,
+def test_undo_brings_a_deleted_favourite_back_with_its_unsaved_changes(
+    application: Application, repository: FavouriteRepository, favourite: Favourite
 ):
     repository.add(favourite)
     repository.add(Favourite(name="Gaming"))
     application.load("Coding")
     type_details(application, "Reading")
-    ask = mocker.patch.object(messagebox, "askyesno", return_value=True)
 
+    # Another one than the open one
     application.delete("Gaming")
-    assert "unsaved" not in ask.call_args.kwargs["detail"]
+    assert unsaved(application, "Coding")
+    application.undo()
+    assert {name for name, _ in listed(application)} == {"Coding", "Gaming"}
     assert unsaved(application, "Coding")
 
     application.delete("Coding")
-    assert "unsaved" in ask.call_args.kwargs["detail"]
-    assert repository.all() == []
+    application.undo()
+    assert unsaved(application, "Coding")
+    assert application.state_store.current.presence.details == "Reading"
+    assert repository.get("Coding") == favourite
+
+    # Then the edit from before the deletion
+    application.undo()
+    assert application.state_store.current.presence == favourite.presence
+    assert not application.state_store.dirty
+
+
+def test_an_edit_after_a_deletion_is_undone_first(
+    application: Application, repository: FavouriteRepository, favourite: Favourite
+):
+    repository.add(favourite)
+    repository.add(Favourite(name="Gaming"))
+    application.load("Coding")
+    application.delete("Gaming")
+    type_details(application, "Reading")
+
+    application.undo()
+    assert application.state_store.current.presence == favourite.presence
+    assert [name for name, _ in listed(application)] == ["Coding"]
+
+    application.undo()
+    assert [name for name, _ in listed(application)] == ["Coding", "Gaming"]
+    application.undo()
+    assert application.message.get() == "There is nothing to undo"
+
+
+def test_the_last_presence_comes_back_and_can_be_stopped_at_once(
+    make: Callable[..., Application],
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    runner: FakeRunner,
+):
+    favourite.presence.client_id = CLIENT_ID
+    repository.add(favourite)
+    background.remember("Coding")
+    application = make(presence=True)
+    pump(application, lambda: not application.polling)
+    runner.replies["apply"] = {"name": "Coding"}
+    # No status check answers for the rest of the test
+    held = runner.hold_status()
+    application.controller.presence = BackgroundPresence(
+        ask=lambda m: None if m["cmd"] == "status" else runner.ask(m), start=runner.start
+    )
+
+    application.resume_presence()
+    pump(application, lambda: application.message.get() == "Showing Coding")
+
+    assert application.status.presence.get() == "Showing Coding, connected to Discord"
+    assert application.stop_button.instate(["!disabled"])
+    held.set()
+
+
+def test_nothing_comes_back_beside_a_running_presence_or_after_a_stop(
+    make: Callable[..., Application], repository: FavouriteRepository, favourite: Favourite
+):
+    repository.add(favourite)
+    asked: list[str] = []
+
+    def ask(message: Message) -> Message | None:
+        asked.append(str(message["cmd"]))
+        return {"name": "Other", "connected": True}
+
+    controller = make().controller
+    controller.presence = BackgroundPresence(ask=ask)
+    assert controller.resume() is None
+    assert asked == []
+
+    background.remember("Coding")
+    assert controller.resume() is None
+    assert asked == ["status"]
+
+    controller.rename("Coding", "Work")
+    assert background.last() == "Work"
+
+
+def test_undo_and_redo_go_through_the_edits(
+    application: Application, repository: FavouriteRepository, favourite: Favourite
+):
+    repository.add(favourite)
+    application.load("Coding")
+    section = application.editor.sections[Section.RPC]
+    assert isinstance(section, RpcSection)
+
+    type_details(application, "Reading")
+    application.state_store.history.typing = False
+    type_details(application, "Reading a book")
+    application.editor.show(Section.ACCOUNT)
+
+    application.undo()
+    assert section.fields["details"].variable.get() == "Reading"
+    assert str(application.editor.notebook.select()) == str(section)
+    application.undo()
+    assert not application.state_store.dirty
+    application.redo()
+    application.redo()
+    assert section.fields["details"].variable.get() == "Reading a book"
+    assert unsaved(application, "Coding")
+    application.redo()
+    assert application.message.get() == "There is nothing to redo"
+
+    # Still possible after a save
+    application.save()
+    application.undo()
+    assert unsaved(application, "Coding")
+    assert section.fields["details"].variable.get() == "Reading"
+
+
+def test_unsaved_changes_come_back_after_a_crash(
+    make: Callable[..., Application],
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    tmp_path: Path,
+):
+    repository.add(favourite)
+    repository.add(Favourite(name="Gaming"))
+    draft = tmp_path / "draft.json"
+    first = make(draft_file=draft)
+    first.load("Coding")
+    type_details(first, "Reading")
+    pump(first, draft.exists)
+    # Without a question, as when the computer stops
+    first.destroy()
+
+    second = make(draft_file=draft)
+
+    assert second.message.get() == "Brought back the unsaved changes to Coding"
+    assert unsaved(second, "Coding")
+    assert second.state_store.current.presence.details == "Reading"
+    second.save()
+    assert repository.get("Coding").presence.details == "Reading"
+    assert not draft.exists()
+
+    # A new favourite without a name
+    second.new()
+    type_details(second, "Writing")
+    pump(second, draft.exists)
+    second.destroy()
+    third = make(draft_file=draft)
+    assert third.message.get() == "Brought back the unsaved favourite"
+    assert third.state_store.current.presence.details == "Writing"
+    third.undo()
+    assert not third.state_store.dirty
+    assert not draft.exists()
+
+
+def test_a_damaged_draft_opens_the_window_without_it(
+    make: Callable[..., Application], tmp_path: Path
+):
+    draft = tmp_path / "draft.json"
+    draft.write_text('{"name": 1}')
+
+    assert not make(draft_file=draft).state_store.dirty
 
 
 def test_duplicate_adds_a_copy(
@@ -1814,7 +1978,7 @@ def test_a_failed_check_after_a_stop_neither_revives_the_presence_nor_hides_a_la
     runner.replies["apply"] = {"name": "Coding"}
     runner.replies["status"] = {"name": "Coding", "connected": True}
     application.show_presence()
-    pump(application, lambda: application.presence_status is not None)
+    pump(application, lambda: application.presence_status is not None and not application.polling)
 
     runner.replies["status"] = None
     application.poll_presence()

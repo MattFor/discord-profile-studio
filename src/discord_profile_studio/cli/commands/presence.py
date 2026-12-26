@@ -107,10 +107,12 @@ def _hold(session: PresenceSession, inbox: Inbox, name: str) -> None:
             case "apply":
                 answer = _apply(session, str(message.get("name")))
                 name = answer.get("name", name)
+                background.remember(name)
                 reply.put(answer)
             case "status":
                 reply.put({"name": name, "connected": session.client.connected})
             case "clear":
+                background.remember(None)
                 reply.put({"name": name})
                 return
             case other:
@@ -137,10 +139,11 @@ def run(name: str = NAME) -> None:
 
     try:
         _report(_apply(session, name))
+        background.remember(name)
         console.print("Press Ctrl+C to stop")
         _hold(session, inbox, name)
     except KeyboardInterrupt:
-        pass
+        background.remember(None)
     finally:
         listener.close()
         session.stop()
