@@ -3,7 +3,7 @@ from collections.abc import Callable
 from tkinter import ttk
 
 from discord_profile_studio.gui.components.color_picker import ColorPicker
-from discord_profile_studio.gui.components.prompt import centre
+from discord_profile_studio.gui.components.prompt import attach, centre
 
 NOTE = "The main button, the open item and the focused field use this colour."
 
@@ -25,7 +25,7 @@ class AccentDialog(tk.Toplevel):
 
     def build(self) -> None:
         self.resizable(width=False, height=False)
-        self.transient(self.owner)
+        attach(self, self.owner)
 
         body = ttk.Frame(self, padding=16)
         body.pack(fill="both", expand=True)

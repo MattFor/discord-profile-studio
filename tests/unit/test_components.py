@@ -214,8 +214,17 @@ def test_the_prompt_strips_the_answer_and_cancel_gives_none(root: tk.Tk):
 
 # The dialog blocks until it closes, so the answer comes from a timer
 def asked(root: tk.Tk, answer: Callable[[TextPrompt], None]) -> str | None:
+    waited = 0
+
     def reply() -> None:
+        nonlocal waited
         [prompt] = [child for child in root.winfo_children() if isinstance(child, TextPrompt)]
+
+        # A busy machine shows it late; after 10 s it goes, so a test fails and does not hang
+        if not prompt.winfo_viewable() and waited < 50:
+            waited += 1
+            root.after(200, reply)
+            return
 
         try:
             answer(prompt)
@@ -225,6 +234,18 @@ def asked(root: tk.Tk, answer: Callable[[TextPrompt], None]) -> str | None:
 
     root.after(200, reply)
     return ask_text(root, "Rename", "New name", "Coding")
+
+
+def test_a_dialog_belongs_to_its_window_only_while_that_shows(root: tk.Tk):
+    hidden = TextPrompt(root, "Save", "Name")
+    hidden.build()
+    assert not str(hidden.transient())
+
+    root.deiconify()
+    root.update()
+    shown = TextPrompt(root, "Save", "Name")
+    shown.build()
+    assert str(shown.transient()) == str(root)
 
 
 def test_asking_for_a_text_holds_the_window_until_the_answer(root: tk.Tk):

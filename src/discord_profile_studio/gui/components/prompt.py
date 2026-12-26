@@ -35,7 +35,7 @@ class TextPrompt(tk.Toplevel):
 
     def build(self) -> None:
         self.resizable(width=False, height=False)
-        self.transient(self.owner)
+        attach(self, self.owner)
 
         body = ttk.Frame(self, padding=16)
         body.pack(fill="both", expand=True)
@@ -91,6 +91,12 @@ class TextPrompt(tk.Toplevel):
     def _clear_problem(self) -> None:
         self.problem.configure(text="")
         self.entry.state(["!invalid"])
+
+
+# Windows keeps a dialog hidden with its window, and show() would wait for it for ever
+def attach(dialog: tk.Toplevel, owner: tk.Tk | tk.Toplevel) -> None:
+    if owner.winfo_viewable():
+        dialog.transient(owner)
 
 
 # Over the window that opens the dialog, or on the screen while that is hidden

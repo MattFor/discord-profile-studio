@@ -412,6 +412,16 @@ def test_edits_to_a_loaded_favourite_stay_out_of_the_list(
     assert application.favourites.items[0].favourite.widgets == favourite.widgets
 
 
+# macOS marks unsaved changes in the close button, the others in the title
+def unsaved(application: Application, name: str) -> bool:
+    if application.aqua:
+        return bool(application.wm_attributes("-modified")) and application.title() == (
+            f"{name} - {TITLE}"
+        )
+
+    return application.title() == f"*{name} - {TITLE}"
+
+
 def test_the_title_shows_the_name_and_unsaved_changes(
     application: Application,
     repository: FavouriteRepository,
@@ -423,10 +433,7 @@ def test_the_title_shows_the_name_and_unsaved_changes(
 
     application.state_store.dirty = True
 
-    if application.aqua:
-        assert application.wm_attributes("-modified")
-    else:
-        assert application.title() == f"*Coding - {TITLE}"
+    assert unsaved(application, "Coding")
 
 
 @pytest.mark.parametrize(
@@ -1057,7 +1064,7 @@ def test_a_save_as_called_off_or_refused_keeps_the_original_with_its_changes(
     ask = named(mocker, None)
 
     application.save_as()
-    assert application.title() == f"*Coding - {TITLE}"
+    assert unsaved(application, "Coding")
 
     # The command line takes the name while the question is open
     def taken(*_: object) -> str:
@@ -1068,7 +1075,7 @@ def test_a_save_as_called_off_or_refused_keeps_the_original_with_its_changes(
     application.save_as()
 
     assert application.message.get() == "A favourite named 'Gaming' already exists"
-    assert application.title() == f"*Coding - {TITLE}"
+    assert unsaved(application, "Coding")
     assert repository.get("Gaming").presence == Presence()
 
 
@@ -1124,7 +1131,7 @@ def test_delete_warns_about_unsaved_changes_only_for_the_loaded_favourite(
 
     application.delete("Gaming")
     assert "unsaved" not in ask.call_args.kwargs["detail"]
-    assert application.title() == f"*Coding - {TITLE}"
+    assert unsaved(application, "Coding")
 
     application.delete("Coding")
     assert "unsaved" in ask.call_args.kwargs["detail"]
