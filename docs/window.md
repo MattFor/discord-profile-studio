@@ -263,6 +263,9 @@ filled while a presence is connected to Discord. The menu has three entries:
 | Start/stop presence | Show the current favourite, or stop the running presence.   |
 | Quit                | Close the studio. It asks about unsaved changes first.      |
 
+On Windows and Linux, a left click on the icon opens the window and a right click opens the menu. A Linux panel with
+AppIndicator can open the menu for both.
+
 A click on Start/stop presence while the presence starts or stops waits until that is done.
 
 While the window is hidden or in the back, the studio sends a desktop notification for the result of a presence
