@@ -581,6 +581,9 @@ class AccountSection(EditorSection):
         self._update_buttons()
 
     def use_backend(self) -> None:
+        if not self.may_leave():
+            return
+
         chosen = self.backend.get()
 
         # Same checks and message as `dps auth store NAME`
@@ -611,7 +614,7 @@ class AccountSection(EditorSection):
                 return
 
             # An open form would still write to the old store, a busy one closes once its job ends
-            self._outdated = not self._leave()
+            self._outdated = not self._leave(asked=True)
             self._render()
             self.tokens.forget()
             self.refresh(note=f"The token backend is now {result}")
@@ -619,10 +622,25 @@ class AccountSection(EditorSection):
         self._busy("Opening the token store...")
         run_in_background(self, work, finished)
 
+    # A secret is long and shown once, so one that was typed does not go without a question
+    def may_leave(self) -> bool:
+        if not isinstance(self.form, SignInForm) or not self.form.client_secret.get():
+            return True
+
+        with self.guard():
+            return messagebox.askyesno(
+                "Sign-in not finished",
+                "Leave the sign-in?",
+                detail="The client secret in the form is lost.",
+                icon="warning",
+                default="no",
+                parent=self,
+            )
+
     # False while the form is signing in or out, a worker would outlive its page
-    def _leave(self) -> bool:
+    def _leave(self, *, asked: bool = False) -> bool:
         if self.form is not None:
-            if self.form.busy:
+            if self.form.busy or not (asked or self.may_leave()):
                 return False
 
             self.form.destroy()

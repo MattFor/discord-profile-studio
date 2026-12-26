@@ -1,13 +1,14 @@
 :root {
     color-scheme: light dark;
-    font:
-        13px/1.4 system-ui,
-        sans-serif;
 }
 
+/* The font is here, because Chrome has a smaller one for body */
 body {
     width: 260px;
     margin: 12px;
+    font:
+        13px/1.4 system-ui,
+        sans-serif;
 }
 
 h1 {

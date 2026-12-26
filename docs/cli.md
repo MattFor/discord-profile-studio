@@ -68,7 +68,7 @@ to the account where the system allows it.
 | `autostart`              | switch | `false`   | Start the studio hidden in the tray at login.                                    |
 | `hover_preview_delay_ms` | number | `120`     | Wait before the preview shows a favourite under the pointer. Read at start.      |
 | `account`                | text   | empty     | Stored, not used yet.                                                            |
-| `autoconnect`            | switch | `false`   | Stored, not used yet.                                                            |
+| `autoconnect`            | switch | `false`   | Show the last presence when the studio starts.                                   |
 | `start_minimized`        | switch | `false`   | Every start of the window works like `dps gui --minimized`.                      |
 
 A value of the wrong type in the file is ignored and the default stays.
@@ -151,16 +151,18 @@ $ dps auth store encrypted-file
 
 ## dps browser
 
-Let the [browser extension](sources.md#the-browser-extension) show what a site plays. Firefox and its forks only.
+Let the [browser extension](sources.md#the-browser-extension) show what a site plays. For Firefox, Chrome and their
+forks.
 
 ### dps browser install
 
-Allow the extension to start `dps` for this user. The command prints the file it wrote. Run it again after a move of
-the Python environment that holds `dps`.
+Allow the extension to start `dps` for this user, in Firefox and in each installed browser of Chrome, Chromium, Edge,
+Brave, Vivaldi and Opera. The command prints the files it wrote. Run it again after the installation of another browser,
+or after a move of the Python environment that holds `dps`.
 
 ### dps browser remove
 
-Take that permission back.
+Take that permission back in every browser.
 
 ## dps config
 
@@ -375,6 +377,20 @@ Show presences that a program writes to stdin, one JSON request on each line. Se
 ```console
 $ echo '{"cmd": "favourites"}' | dps presence pipe
 {"favourites": ["Coding"]}
+```
+
+### dps presence players
+
+`dps presence players [--list] [NAME]`
+
+Show what a desktop player plays, with the look of a favourite. It stays until Ctrl+C. See
+[Desktop players](sources.md#desktop-players) for the players of each system. The type `listening` fits music.
+
+`--list` prints the title, artist and player of everything that is open, without Discord.
+
+```console
+$ dps presence players --list
+VLC media player: 'Song' by Band
 ```
 
 ### dps presence clear

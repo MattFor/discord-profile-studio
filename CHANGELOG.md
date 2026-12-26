@@ -22,6 +22,10 @@
 - File menu: open, revert, rename, duplicate, delete, import and export favourites, and set the tray and login options.
 - The favourites start folded. The strip at the left edge, or View > Favourites, unfolds them.
 - A quick guide goes through the parts of the window on the first launch. Help > Quick guide shows it again.
+- Edit > Undo and Redo, with Ctrl+Z and Ctrl+Shift+Z, for each change to a favourite. Undo also brings back a deleted
+  favourite, so Delete no longer asks.
+- Unsaved changes come back after a crash or a power cut.
+- File > Settings > Show the last presence at the start, or `dps config set autoconnect true`.
 - Animations: the favourites slide open, the brush stroke moves between the tabs, the gear turns, and the pages and lists
   glide. View > Animations turns them off.
 - Widgets can be designed without the Developer Portal: Design new, or `dps widget design`, makes one with statistics or a
@@ -59,8 +63,10 @@
 - `dps fav save` sets every field of the Presence tab: name, type, image texts and links, party, times and two buttons.
 - `dps widget list`, `dps widget move`, `dps widget forget`, and `dps widget add --offline --sample`.
 - `--json` on `dps fav list`, `dps widget list`, `dps widget show`, `dps auth status` and `dps auth list`.
-- A browser extension for Firefox 140 and later and its forks shows what a site plays, with the look of a favourite
-  chosen for that site. It can read only the sites that were allowed. `dps browser install` sets it up.
+- A browser extension for Firefox 140, Chrome 120 and their forks (Edge, Brave, Vivaldi, Opera, Waterfox) shows what a
+  site plays, with the look of a favourite chosen for that site. It can read only the sites that were allowed.
+  `dps browser install` sets it up.
+- `dps presence players` shows what a desktop music or video player plays: title, artist, cover and time.
 - `dps mcp`: an AI agent can show a favourite with its own text. It needs the `mcp` extra.
 - `dps presence pipe`: another program shows a presence with one line of JSON.
 
@@ -86,6 +92,11 @@
 - `dps fav save` checks a second button that has no first one, and warns about a start or end time that the time mode
   does not use.
 - The login entry stays as it was when switching autostart fails.
+- The window goes on drawing while the encrypted token store unlocks.
+- Stop works as soon as the presence is on.
+- Quit, or another token backend, asks before it closes a sign-in with a client secret in it.
+- Windows: a Discord that hangs no longer holds the presence for good.
+- Animations are off where the system is set to less movement.
 
 ## [1.0.0] - 19:24 CEST 23-08-2026
 

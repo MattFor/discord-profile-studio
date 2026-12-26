@@ -157,6 +157,19 @@ def test_windows_pipe_gives_up_on_a_discord_that_never_answers(monkeypatch: pyte
 
 
 @pytest.mark.windows
+@pytest.mark.usefixtures("discord_pipe")
+def test_windows_pipe_gives_up_on_a_discord_that_never_reads(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(ipc, "TIMEOUT", 0.5)
+    started = time.monotonic()
+
+    # More than the pipe holds
+    with ipc.discover() as pipe, pytest.raises(OSError):  # noqa: PT011
+        pipe.write(bytes(1 << 20))
+
+    assert time.monotonic() - started < 5
+
+
+@pytest.mark.windows
 def test_windows_pipe_reads_what_discord_wrote(discord_pipe: DiscordPipe):
     with ipc.discover() as pipe:
         discord_pipe.write(b"hello")

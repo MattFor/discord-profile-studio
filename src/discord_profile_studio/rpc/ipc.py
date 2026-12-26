@@ -2,9 +2,14 @@ import os
 import socket
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from io import FileIO, RawIOBase
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from _typeshed import ReadableBuffer
 
 from discord_profile_studio.core.exceptions import DiscordUnavailableError
 
@@ -41,9 +46,16 @@ def candidate_sockets() -> list[str]:
 
 # A blocking pipe read cannot time out, so a read starts only once Discord has written
 class TimedPipe(FileIO):
-    def __init__(self, file: str | int, waiting: Callable[[int], int]) -> None:
+    def __init__(
+        self,
+        file: str | int,
+        waiting: Callable[[int], int],
+        cancel: Callable[[int], object] = lambda _: None,
+    ) -> None:
         super().__init__(file, "r+b")
         self._waiting: Callable[[int], int] = waiting
+        # Ends a write that hangs, which then fails
+        self._cancel: Callable[[int], object] = cancel
 
     def read(self, size: int | None = -1, /) -> bytes | None:
         deadline = time.monotonic() + TIMEOUT
@@ -56,6 +68,16 @@ class TimedPipe(FileIO):
             time.sleep(POLL)
 
         return super().read(size)
+
+    # A hung Discord stops reading, and a full pipe would then hold the write for good
+    def write(self, data: "ReadableBuffer", /) -> int:
+        timer = threading.Timer(TIMEOUT, self._cancel, (self.fileno(),))
+        timer.start()
+
+        try:
+            return super().write(data)
+        finally:
+            timer.cancel()
 
 
 if sys.platform == "win32":
@@ -83,10 +105,17 @@ if sys.platform == "win32":
 
         return available.value
 
+    _cancel_io = ctypes.WinDLL("kernel32", use_last_error=True).CancelIoEx
+    _cancel_io.argtypes = (wintypes.HANDLE, wintypes.LPVOID)
+    _cancel_io.restype = wintypes.BOOL
+
+    def _cancel(fd: int) -> object:
+        return _cancel_io(msvcrt.get_osfhandle(fd), None)
+
 
 def _open(path: str) -> RawIOBase:
     if sys.platform == "win32":
-        return TimedPipe(path, _waiting)
+        return TimedPipe(path, _waiting, _cancel)
 
     # The temp folder is shared: another user could wait there, or leave a link
     if os.lstat(path).st_uid != os.getuid():

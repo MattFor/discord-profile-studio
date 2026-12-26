@@ -552,6 +552,15 @@ def test_show_warns_when_a_new_runner_waits_for_discord(
     assert controller.show("Coding") == Shown("Coding", WAITING, started=True)
 
 
+# Not after the whole start-up time
+def test_show_is_done_once_the_new_runner_answers(runner: FakeRunner):
+    replies: list[Message | None] = [None, None, {"name": "Coding", "connected": True}]
+    presence = BackgroundPresence(ask=lambda _: replies.pop(0), start=runner.start, startup=60)
+
+    assert presence.show("Coding") == Shown("Coding", started=True)
+    assert replies == []
+
+
 def test_a_runner_that_stops_at_once_is_an_error(
     controller: StudioController,
     runner: FakeRunner,

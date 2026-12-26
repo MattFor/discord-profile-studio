@@ -47,7 +47,8 @@ New folds them again. View > Favourites does both. The window remembers the choi
 On the first launch, a quick guide goes through the parts of the window. Skip or Escape ends it. Help > Quick guide shows
 it again.
 
-The panes, the pages and the lists move when they change. To turn this off, clear View > Animations.
+The panes, the pages and the lists move when they change. To turn this off, clear View > Animations. A system that is set
+to less movement also turns it off.
 
 Each tab has a rail of pages on its left side. Click a page to open it, or move with the Up and Down keys and press
 Enter or Space. A gear marks the open page, and a red ring marks a page with a problem.
@@ -82,6 +83,8 @@ see the last eight. The console never shows a token, the text of a request or th
 | Import                | Ctrl+O       |
 | Show presence         | F5           |
 | Stop presence         | Shift+F5     |
+| Undo                  | Ctrl+Z       |
+| Redo                  | Ctrl+Shift+Z |
 | User guide            | F1           |
 | Open the first menu   | F10          |
 | Quit (not on Windows) | Ctrl+Q       |
@@ -96,10 +99,17 @@ The File menu works on the open favourite:
 | Open                            | Load another favourite.                                                          |
 | Revert to saved...              | Drop the unsaved changes. It asks first.                                         |
 | Rename..., Duplicate            | Give the favourite another name, or make a copy of it.                           |
-| Delete...                       | Delete the favourite. It asks first.                                             |
+| Delete                          | Delete the favourite. Undo brings it back.                                       |
 | Import..., Export...            | Read favourites from files, or write the open one to a file.                     |
 | Settings > Keep running...      | Hide the window in the tray when it closes. See [Close to tray](#close-to-tray). |
 | Settings > Start in the tray... | Start the studio at login. See [Autostart](#autostart).                          |
+| Settings > Show the last...     | Show the last presence when the studio starts. See [Autostart](#autostart).      |
+
+Edit > Undo takes back the last change to the open favourite, in any field or widget. It also works after a save. Edit >
+Redo makes the change again. After Delete, Undo brings the favourite back with its unsaved changes. Another favourite
+starts with no changes to undo.
+
+The studio keeps unsaved changes in a draft. After a crash or a power cut, the next start brings them back.
 
 The Help menu opens this guide. Its other entries open the issue tracker and Ko-fi in the browser.
 
@@ -115,7 +125,8 @@ The list shows each favourite with its tags. The number of favourites shows in t
 - **Rename.** Choose Rename in the right-click menu, or press F2. Enter confirms. A name in use is refused and the
   edit stays open.
 - **Duplicate.** Choose Duplicate, or press Ctrl+D. The copy gets a number, like `Coding (1)`.
-- **Delete.** Choose Delete, or press Delete. The window asks first, and the answer defaults to No.
+- **Delete.** Choose Delete, or press Delete. Undo brings the favourite back until another one is deleted or the studio
+  quits.
 - **Import.** File > Import... reads the JSON files that Export writes, CustomRP `.crp` presets and CustomRP
   `user.config` files. It takes several files at a time. A name in use gets a number.
 - **Export.** Choose Export in the right-click menu, or File > Export.... The window writes a JSON file that File >
@@ -334,5 +345,9 @@ Autostart starts the studio hidden in the tray at login. Choose File > Settings 
 $ dps tray autostart --enable
 ```
 
-`dps config set autostart true` does the same. `dps tray run` opens the studio hidden in the tray, and
+File > Settings > Show the last presence at the start, or `dps config set autoconnect true`, shows the presence again
+that was on when the computer or the studio stopped. A presence that was stopped with Stop or `dps presence clear` stays
+off.
+
+`dps config set autostart true` does the same as the menu. `dps tray run` opens the studio hidden in the tray, and
 `dps tray status` shows whether it runs.

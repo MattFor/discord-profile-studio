@@ -30,18 +30,20 @@ from discord_profile_studio.gui.components.prompt import ask_text
 from discord_profile_studio.gui.components.status_bar import StatusBar, sentence
 from discord_profile_studio.gui.components.tooltip import Tooltip
 from discord_profile_studio.gui.controller import (
+    Deleted,
     FavouriteConflictError,
     StudioController,
-    differing,
 )
 from discord_profile_studio.gui.editor.fields import LabelledField
 from discord_profile_studio.gui.editor.panel import EditorPanel
+from discord_profile_studio.gui.editor.sections.account import AccountSection
 from discord_profile_studio.gui.editor.sections.rpc import RpcSection
 from discord_profile_studio.gui.editor.sections.widgets import WidgetsSection
 from discord_profile_studio.gui.errors import unexpected
 from discord_profile_studio.gui.favourites.panel import FavouritesPanel
 from discord_profile_studio.gui.favourites.strip import FavouritesStrip
 from discord_profile_studio.gui.guide import Guide
+from discord_profile_studio.gui.history import differing
 from discord_profile_studio.gui.layout import WindowLayout
 from discord_profile_studio.gui.motion import QUICK_MS, SLIDE_MS, Motion, between
 from discord_profile_studio.gui.preview.panel import PreviewPanel
@@ -50,6 +52,7 @@ from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.gui.tour import Stop, Tour
 from discord_profile_studio.models.favourite import Favourite
 from discord_profile_studio.rpc.background import Shown, Status
+from discord_profile_studio.storage import draft
 from discord_profile_studio.storage.document import free_name
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.system import login, monitors
@@ -58,6 +61,8 @@ from discord_profile_studio.system.launcher import TITLE, WINDOW_CLASS
 BUSY = "The presence is busy, try again in a moment"
 NEW_NAME = "New favourite"
 PRESENCE_POLL_MS = 3000
+# From an edit to its draft on the disk
+DRAFT_MS = 1000
 # After the window has opened, while nobody is likely to be clicking yet
 PREPARE_MS = 300
 # After the window is first seen, so the quick guide comes to a window that stands still
@@ -119,6 +124,7 @@ class Application(tk.Tk):
         controller: StudioController | None = None,
         *,
         layout_file: Path | None = None,
+        draft_file: Path | None = None,
         notify: Notify | None = None,
     ) -> None:
         with fonts.bundled():
@@ -131,6 +137,8 @@ class Application(tk.Tk):
             self.state_store, FavouriteRepository(favourites_file())
         )
         self.layout_file = layout_file
+        self.draft_file = draft_file
+        self.draft_job: str | None = None
         self.notify: Notify | None = notify
         self.status = StatusBar(self)
         # What each tab shows in the right column: the preview or its aside, and its actions
@@ -167,6 +175,7 @@ class Application(tk.Tk):
         self.animated = tk.BooleanVar(value=motion.enabled())
         self.close_to_tray = tk.BooleanVar(value=True)
         self.autostart = tk.BooleanVar(value=False)
+        self.autoconnect = tk.BooleanVar(value=False)
         self.opened = tk.StringVar()
         self.fit_job: str | None = None
 
@@ -267,10 +276,56 @@ class Application(tk.Tk):
         self.refresh_title()
         self.list_favourites()
         self._presence_controls()
+
+        if self.draft_file is not None:
+            self._recover(self.draft_file)
+            self.state_store.watch(self._keep_draft)
+            self.state_store.subscribe(lambda _: self._keep_draft())
+
         self.protocol("WM_DELETE_WINDOW", self.request_quit)
         self.after_idle(self.poll_presence)
         # The first round sizes the panes, the second lays out and draws what is in them
         self.after_idle(lambda: self.after_idle(self._appear))
+
+    # What a crash or a logout left unsaved. A favourite asked for at the start comes after it
+    def _recover(self, path: Path) -> None:
+        asked = self.open_name
+
+        try:
+            found = draft.read(path)
+        except StudioError as e:
+            log.warning("%s", e)
+            return
+
+        if found is None:
+            return
+
+        self.state_store.resume(*found)
+        self.editor.read()
+        name = self.open_name
+        self.favourites.select(name)
+        self.report(f"Brought back the unsaved {f'changes to {name}' if name else 'favourite'}")
+
+        if asked and asked != name:
+            self.after_idle(self.load, asked)
+
+    def _keep_draft(self) -> None:
+        if self.draft_file is None:
+            return
+
+        if not self.state_store.dirty:
+            self.draft_file.unlink(missing_ok=True)
+        elif self.draft_job is None:
+            self.draft_job = self.after(DRAFT_MS, self._write_draft, self.draft_file)
+
+    def _write_draft(self, path: Path) -> None:
+        self.draft_job = None
+
+        if self.state_store.dirty:
+            try:
+                draft.write(path, self.state_store.current, self.state_store.loaded)
+            except StudioError as e:
+                log.warning("%s", e)
 
     def _appear(self) -> None:
         self.update_idletasks()
@@ -377,6 +432,7 @@ class Application(tk.Tk):
         self.header = Header(self, menubar)
         self.header.build(self._list_favourites)
         self._file_menu()
+        self._edit_menu()
         self._view_menu()
         self._presence_menu()
 
@@ -406,7 +462,7 @@ class Application(tk.Tk):
         self.header.rule(file)
         file.add_command(label="Rename...", command=self.rename_current)
         file.add_command(label="Duplicate", command=lambda: self.duplicate(self.open_name))
-        file.add_command(label="Delete...", command=lambda: self.delete(self.open_name))
+        file.add_command(label="Delete", command=lambda: self.delete(self.open_name))
         self.header.rule(file)
         file.add_command(label="Import...", accelerator=key("O"), command=self.import_files)
         file.add_command(label="Export...", command=self.export_current)
@@ -422,6 +478,11 @@ class Application(tk.Tk):
             label="Start in the tray at login",
             variable=self.autostart,
             command=lambda: self.set_autostart(on=self.autostart.get()),
+        )
+        settings.add_checkbutton(
+            label="Show the last presence at the start",
+            variable=self.autoconnect,
+            command=lambda: self.set_autoconnect(on=self.autoconnect.get()),
         )
         file.add_cascade(label="Settings", menu=settings)
         self.header.rule(file)
@@ -447,15 +508,35 @@ class Application(tk.Tk):
             ("Revert to saved...", saved and dirty),
             ("Rename...", saved),
             ("Duplicate", saved),
-            ("Delete...", saved),
+            ("Delete", saved),
             ("Export...", saved),
         ):
             file.entryconfigure(label, state="normal" if ready else "disabled")
 
     def _read_settings(self) -> None:
-        close_to_tray, autostart = self.read_switches()
+        close_to_tray, autostart, autoconnect = self.read_switches()
         self.close_to_tray.set(close_to_tray)
         self.autostart.set(autostart)
+        self.autoconnect.set(autoconnect)
+
+    def _edit_menu(self) -> None:
+        edit = self.header.menu("Edit")
+        edit.add_command(label="Undo", accelerator=self.key_label("Z"), command=self.undo)
+        edit.add_command(
+            label="Redo", accelerator=self.key_label("Z", shift=True), command=self.redo
+        )
+
+        def ready() -> None:
+            history, deleted = self.state_store.history, self._deleted()
+            edit.entryconfigure(
+                0,
+                label=f"Undo the deletion of {deleted.favourite.name}" if deleted else "Undo",
+                state="normal" if deleted or history.at else "disabled",
+            )
+            last = history.at == len(history.steps) - 1
+            edit.entryconfigure(1, state="disabled" if last else "normal")
+
+        edit.configure(postcommand=ready)
 
     def _list_favourites(self, menu: tk.Menu) -> None:
         names = [item.favourite.name for item in self.favourites.items]
@@ -547,6 +628,10 @@ class Application(tk.Tk):
             f"<{modifier}-S>": self.save,
             f"<{modifier}-Shift-S>": self.save_as,
             f"<{modifier}-o>": self.import_files,
+            f"<{modifier}-z>": self.undo,
+            f"<{modifier}-Z>": self.undo,
+            f"<{modifier}-Shift-Z>": self.redo,
+            f"<{modifier}-y>": self.redo,
             "<F1>": self.show_guide,
             "<F5>": self.show_presence,
             "<Shift-F5>": self.stop_presence,
@@ -939,26 +1024,50 @@ class Application(tk.Tk):
         self.list_favourites()
         self.favourites.set_cursor(self.favourites.find(copy.name), keyboard=True, preview=False)
 
-    def delete(self, name: str) -> None:
-        loaded = self.state_store.current.name == name
-        detail = "This cannot be undone."
+    # The newest deletion, unless an edit came after it that can be undone first
+    def _deleted(self) -> Deleted | None:
+        deleted, history = self.controller.deleted, self.state_store.history
 
-        if loaded and self.state_store.dirty:
-            detail += " Its unsaved changes are lost too."
+        if deleted is None or (history.at and history.changed > deleted.moment):
+            return None
 
-        with self.dialog():
-            sure = messagebox.askyesno(
-                "Delete favourite",
-                f"Delete {name!r}?",
-                detail=detail,
-                icon="warning",
-                default="no",
-                parent=self,
-            )
+        return deleted
 
-        if not sure:
+    def undo(self) -> None:
+        deleted = self._deleted()
+
+        if deleted is None:
+            self._follow_edit(self.state_store.undo(), "undo")
             return
 
+        try:
+            name, opened = self.controller.undelete(deleted)
+        except StudioError as e:
+            self.fail(e)
+            return
+
+        if opened:
+            self.editor.read()
+
+        self.list_favourites()
+        self.favourites.select(self.open_name)
+        self.report(f"Brought back {name}")
+
+    def redo(self) -> None:
+        self._follow_edit(self.state_store.redo(), "redo")
+
+    # Opens the tab of the change, so that it is seen
+    def _follow_edit(self, changed: list[str], doing: str) -> None:
+        if not changed:
+            self.report(f"There is nothing to {doing}")
+            return
+
+        self.editor.read()
+        self.editor.show(Section.RPC if "presence" in changed else Section.WIDGETS)
+        self.report("")
+
+    # Without a question, since undo brings it back
+    def delete(self, name: str) -> None:
         try:
             cleared = self.controller.delete(name)
         except FavouriteNotFoundError as e:
@@ -971,7 +1080,7 @@ class Application(tk.Tk):
         if cleared:
             self.editor.read()
 
-        self.report(f"Deleted {name}")
+        self.report(f"Deleted {name}, {self.key_label('Z')} brings it back")
         self.list_favourites()
 
     def import_files(self) -> None:
@@ -1029,6 +1138,10 @@ class Application(tk.Tk):
 
         self.report(f"Starting the presence of {name}")
         self._presence_task(lambda: self.controller.show(name), self._shown)
+
+    # At the start of the studio
+    def resume_presence(self) -> None:
+        self._presence_task(self.controller.resume, lambda r: None if r is None else self._shown(r))
 
     def stop_presence(self) -> None:
         if self.presence_busy:
@@ -1100,8 +1213,16 @@ class Application(tk.Tk):
             self.reveal()
             return
 
+        account = self.editor.sections[Section.ACCOUNT]
+
+        if isinstance(account, AccountSection) and not account.may_leave():
+            return
+
         if not self.confirm_discard():
             return
+
+        if self.draft_file is not None:
+            self.draft_file.unlink(missing_ok=True)
 
         self.save_layout()
         self.on_quit()
@@ -1111,7 +1232,7 @@ class Application(tk.Tk):
         for job in self.tk.eval("after info").split():
             self.tk.call("after", "cancel", job)
 
-        self.poll_job = self.fit_job = None
+        self.poll_job = self.fit_job = self.draft_job = None
         super().destroy()
 
     def set_theme(self, name: str) -> None:
@@ -1128,13 +1249,26 @@ class Application(tk.Tk):
             dialog.build()
             dialog.show()
 
-    # Whether closing keeps the studio in the tray, and whether it starts at login
-    def read_switches(self) -> tuple[bool, bool]:
+    # Closing keeps the studio in the tray, it starts at login, it shows the last presence
+    def read_switches(self) -> tuple[bool, bool, bool]:
         try:
-            return config.load().close_to_tray, login.registered()
+            settings = config.load()
+            return settings.close_to_tray, login.registered(), settings.autoconnect
         except StudioError as e:
             self.fail(e)
-            return False, False
+            return False, False, False
+
+    def set_autoconnect(self, *, on: bool) -> None:
+        try:
+            settings = config.load()
+            settings.autoconnect = on
+            config.save(settings)
+        except ConfigError as e:
+            self.fail(e)
+            return
+
+        shows = "shows the last presence" if on else "shows no presence"
+        self.report(f"The studio {shows} at the start")
 
     def set_close_to_tray(self, *, on: bool) -> None:
         try:
@@ -1258,6 +1392,7 @@ class Application(tk.Tk):
 
         self.stopping = False
         self.presence_left = True
+        self.presence_status = Status(result.name, connected=not result.warning)
         self._announce(result.warning or f"Showing {result.name}")
 
     def _stopped(self, result: str | Exception | None) -> None:

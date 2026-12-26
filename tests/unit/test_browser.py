@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import json
 import re
 import struct
@@ -7,6 +9,7 @@ import sysconfig
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 from typer.testing import CliRunner
@@ -16,10 +19,16 @@ from discord_profile_studio.cli import app
 from discord_profile_studio.core.exceptions import ConfigError
 from discord_profile_studio.models import Favourite
 from discord_profile_studio.storage.repository import FavouriteRepository
-from discord_profile_studio.system.native_messaging import FolderHosts, backend
+from discord_profile_studio.system.native_messaging import (
+    FolderHosts,
+    chromium,
+    factory,
+    firefox,
+)
 from tests.conftest import DiscordIpc
 
-EXTENSION = Path(__file__).parents[2] / "extension"
+ROOT = Path(__file__).parents[2]
+EXTENSION = ROOT / "extension"
 
 
 def frame(message: object) -> bytes:
@@ -47,24 +56,37 @@ def host_script(folder: Path) -> Path:
     return path
 
 
-def test_install_writes_a_manifest_for_our_extension_and_remove_takes_it_back(
+def test_install_writes_a_manifest_for_each_browser_and_remove_takes_all_back(
     scripts: Path, monkeypatch: pytest.MonkeyPatch
 ):
     script = host_script(scripts / sysconfig.get_default_scheme())
-    hosts = FolderHosts(scripts / "hosts")
-    monkeypatch.setattr(manifest, "backend", lambda: hosts)
+    vivaldi = scripts / "vivaldi"
+    vivaldi.mkdir()
+    chrome = [
+        FolderHosts(scripts / "vivaldi-hosts", vivaldi),
+        FolderHosts(scripts / "opera-hosts", scripts / "opera"),
+    ]
+    monkeypatch.setattr(manifest, "firefox", lambda: FolderHosts(scripts / "hosts"))
+    monkeypatch.setattr(manifest, "chromium", lambda: chrome)
     runner = CliRunner()
     result = runner.invoke(app, ["browser", "install"])
 
     assert result.exit_code == 0, result.output
-    path = scripts / "hosts" / "discord_profile_studio.json"
-    written = json.loads(path.read_text(encoding="utf-8"))
-    assert written["name"] == path.stem
-    assert written["path"] == str(script)
-    assert written["allowed_extensions"] == [manifest.EXTENSION_ID]
+    name = "discord_profile_studio.json"
+    paths = [scripts / "hosts" / name, scripts / "vivaldi-hosts" / name]
+    assert sorted(scripts.rglob(name)) == sorted(paths)
+    mozilla, chromium = (json.loads(path.read_text(encoding="utf-8")) for path in paths)
+    assert mozilla["name"] == chromium["name"] == manifest.HOST
+    assert mozilla["path"] == chromium["path"] == str(script)
+    assert mozilla["allowed_extensions"] == [manifest.EXTENSION_ID]
+    assert chromium["allowed_origins"] == [f"chrome-extension://{manifest.CHROME_EXTENSION_ID}/"]
+    # Firefox refuses a manifest with a field it does not know
+    assert "allowed_origins" not in mozilla
 
+    # A browser that was removed after the installation leaves nothing behind
+    vivaldi.rmdir()
     assert "can no longer" in runner.invoke(app, ["browser", "remove"]).output
-    assert not path.exists()
+    assert not list(scripts.rglob(name))
     assert "was not set up" in runner.invoke(app, ["browser", "remove"]).output
 
 
@@ -91,7 +113,8 @@ def test_linux_browsers_look_in_the_folder_of_mozilla(
 ):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
 
-    assert backend().folder == tmp_path / ".mozilla" / "native-messaging-hosts"
+    assert firefox().folder == tmp_path / ".mozilla" / "native-messaging-hosts"
+    assert firefox().wanted()
 
 
 @pytest.mark.macos
@@ -101,7 +124,33 @@ def test_macos_browsers_look_in_the_folder_of_mozilla(
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     library = tmp_path / "Library" / "Application Support"
 
-    assert backend().folder == library / "Mozilla" / "NativeMessagingHosts"
+    assert firefox().folder == library / "Mozilla" / "NativeMessagingHosts"
+    assert firefox().wanted()
+
+
+@pytest.mark.posix
+@pytest.mark.parametrize(
+    ("platform", "root", "chrome"),
+    [
+        pytest.param("linux", ".config", "google-chrome", id="linux"),
+        pytest.param("darwin", "Library/Application Support", "Google/Chrome", id="macos"),
+    ],
+)
+def test_browsers_of_chromium_look_in_their_own_folder_or_in_the_one_of_chrome(
+    platform: str, root: str, chrome: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(factory, "user_config_path", lambda: tmp_path / ".config")
+    monkeypatch.setattr(sys, "platform", platform)
+    assert len(chromium()) == 6
+    assert not [hosts for hosts in chromium() if hosts.wanted()]
+
+    brave = tmp_path / root / "BraveSoftware" / "Brave-Browser"
+    brave.mkdir(parents=True)
+    assert [hosts.folder for hosts in chromium() if hosts.wanted()] == [
+        tmp_path / root / chrome / "NativeMessagingHosts",
+        brave / "NativeMessagingHosts",
+    ]
 
 
 @pytest.mark.windows
@@ -113,9 +162,14 @@ def test_windows_browsers_find_the_manifest_through_the_registry(tmp_path: Path)
             RegistryHosts,
         )
 
-        hosts = backend()
-        assert isinstance(hosts, RegistryHosts)
-        assert hosts.key == r"Software\Mozilla\NativeMessagingHosts"
+        mozilla = firefox()
+        (chrome,) = chromium()
+        assert isinstance(mozilla, RegistryHosts)
+        assert isinstance(chrome, RegistryHosts)
+        assert mozilla.key == r"Software\Mozilla\NativeMessagingHosts"
+        assert chrome.key == r"Software\Google\Chrome\NativeMessagingHosts"
+        assert mozilla.path("host") != chrome.path("host")
+        assert chrome.wanted()
 
         hosts = RegistryHosts(tmp_path, key="DPS-Test-DoNotUse")
         path = hosts.install("host", "{}")
@@ -139,6 +193,41 @@ def test_the_extension_uses_the_same_names():
 def test_the_extension_asks_for_no_site_on_install():
     declared = json.loads((EXTENSION / "manifest.json").read_text(encoding="utf-8"))
     assert not [name for name in declared["permissions"] if re.search(r"[:*<]", name)]
+    assert "host_permissions" not in declared
+
+
+def test_the_build_packs_the_extension_for_firefox_and_for_chrome(tmp_path: Path):
+    build = [sys.executable, str(ROOT / "tools" / "extension.py")]
+    subprocess.run(build, cwd=tmp_path, check=True)  # noqa: S603
+    packed = {path.name: path.read_bytes() for path in (tmp_path / "dist").iterdir()}
+    assert sorted(packed) == ["discord-profile-studio-chrome.zip", "discord-profile-studio.xpi"]
+
+    files: dict[str, dict[str, bytes]] = {}
+
+    for name, data in packed.items():
+        with ZipFile(BytesIO(data)) as archive:
+            assert archive.namelist() == sorted(path.name for path in EXTENSION.iterdir())
+            # No time or system of this machine, so that the checksum is the same everywhere
+            assert {(info.date_time[0], info.create_system) for info in archive.infolist()} == {
+                (1980, 3)
+            }
+            files[name] = {item: archive.read(item) for item in archive.namelist()}
+
+    chrome, mozilla = (
+        json.loads(files[name].pop("manifest.json").decode()) for name in sorted(files)
+    )
+    source = json.loads((EXTENSION / "manifest.json").read_text(encoding="utf-8"))
+    assert files["discord-profile-studio.xpi"] == files["discord-profile-studio-chrome.zip"]
+    assert mozilla == source
+    # Chrome before 121 refuses background.scripts
+    assert chrome["background"] == {"service_worker": "background.js"}
+    assert chrome.keys() - source.keys() == {"key", "minimum_chrome_version"}
+    assert source.keys() - chrome.keys() == {"browser_specific_settings"}
+
+    # Chrome makes the ID from the key: the start of its SHA-256, with the letters a to p
+    digest = hashlib.sha256(base64.b64decode(chrome["key"])).hexdigest()[:32]
+    letters = str.maketrans("0123456789abcdef", "abcdefghijklmnop")
+    assert digest.translate(letters) == manifest.CHROME_EXTENSION_ID
 
 
 @pytest.mark.parametrize(

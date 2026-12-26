@@ -9,7 +9,12 @@ from discord_profile_studio.cli.console import fail, success
 from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import ConfigError, StudioError
 from discord_profile_studio.core.logging import get
-from discord_profile_studio.core.paths import favourites_file, lock_file, window_file
+from discord_profile_studio.core.paths import (
+    draft_file,
+    favourites_file,
+    lock_file,
+    window_file,
+)
 from discord_profile_studio.gui import motion
 from discord_profile_studio.gui.app import Application
 from discord_profile_studio.gui.controller import StudioController
@@ -19,6 +24,7 @@ from discord_profile_studio.rpc.background import BackgroundPresence
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.system import notifications
 from discord_profile_studio.system.launcher import APP_ID
+from discord_profile_studio.system.reduced_motion import reduced
 from discord_profile_studio.system.single_instance import SingleInstance
 from discord_profile_studio.tray.icon import TrayIcon
 from discord_profile_studio.tray.menu import TrayMenu
@@ -88,13 +94,14 @@ def _hand_off(guard: SingleInstance, favourite: str | None) -> bool:
 def _window(state: AppState, *, first_launch: bool) -> Application:
     repository = FavouriteRepository(favourites_file())
     controller = StudioController(state, repository, BackgroundPresence())
-    motion.enable(on=_settings().animations)
+    motion.enable(on=_settings().animations and not reduced())
 
     try:
         root = Application(
             state,
             controller,
             layout_file=None if first_launch else window_file(),
+            draft_file=None if first_launch else draft_file(),
             notify=notifications.notify,
         )
     except tk.TclError as e:
@@ -177,9 +184,14 @@ def _run(
         if bridge.tray is not None and not notifications.supported():
             root.notify = bridge.tray.notify
 
-    hidden = not first_launch and _settings().start_minimized
+    settings = _settings()
+    hidden = not first_launch and settings.start_minimized
     bridge.install(minimized=minimized or hidden)
     root.greet()
+
+    if settings.autoconnect and not first_launch:
+        root.resume_presence()
+
     root.mainloop()
 
 

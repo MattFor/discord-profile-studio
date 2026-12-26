@@ -3,8 +3,13 @@ from pathlib import Path
 
 # The programs that a browser may start for an extension, one manifest file each
 class FolderHosts:
-    def __init__(self, folder: Path) -> None:
+    # browsers: the folders of the browsers that read this one, none when it is always written
+    def __init__(self, folder: Path, *browsers: Path) -> None:
         self.folder: Path = folder
+        self.browsers: tuple[Path, ...] = browsers
+
+    def wanted(self) -> bool:
+        return not self.browsers or any(browser.is_dir() for browser in self.browsers)
 
     def path(self, name: str) -> Path:
         return self.folder / f"{name}.json"
