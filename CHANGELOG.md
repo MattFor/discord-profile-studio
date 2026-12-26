@@ -23,6 +23,8 @@
 - The favourites start folded. The strip at the left edge, or View > Favourites, unfolds them.
 - A quick guide goes through the parts of the window on the first launch. Help > Quick guide shows it again.
 - The window speaks 62 more languages. The first start takes the one of the system, and View > Language... changes it.
+- The font of the window has Cyrillic, Greek, Georgian, Armenian, Hebrew, Thai and Lao letters. Other scripts, such as
+  Japanese, come with their language.
 - Presence > Switch automatically shows a favourite while a program runs, at a time of day, or in turns with others. The
   new Automatic page sets the conditions.
 - Presence > Discord client picks one of several clients that run at the same time.

@@ -313,7 +313,7 @@ def _fonts(root: tk.Misc) -> None:
 
     if own and str(default.cget("family")) != fonts.TEXT:
         for name in TK_FONTS:
-            # Barlow is a little smaller than the platforms' fonts of the same size
+            # It is a little smaller than the platforms' fonts of the same size
             size = _step(int(tkfont.nametofont(name, root=root).cget("size")), 1)
             root.tk.call("font", "configure", name, "-family", fonts.TEXT, "-size", size)
 
@@ -323,8 +323,6 @@ def _fonts(root: tk.Misc) -> None:
 
     if own and _has(root, fonts.TITLE):
         title = (fonts.TITLE, "normal")
-    elif own and _has(root, fonts.TITLE_FAMILY):
-        title = (fonts.TITLE_FAMILY, "bold")
 
     _font(root, HEADING_FONT, strong[0], size, strong[1])
     _font(root, SMALL_FONT, family, _step(size, -1), "normal")
@@ -336,11 +334,8 @@ def _step(size: int, by: int) -> int:
     return size + by if size > 0 else size - by
 
 
-# X11 names the family of a weight that it has. macOS does too, but then shows the regular weight
 def _has(root: tk.Misc, family: str) -> bool:
-    found = str(root.tk.call("font", "actual", (family, 12), "-family"))
-    x11 = str(root.tk.call("tk", "windowingsystem")) == "x11"
-    return found == family or (x11 and found == family.removesuffix(" SemiBold"))
+    return str(root.tk.call("font", "actual", (family, 12), "-family")) == family
 
 
 def _font(root: tk.Misc, name: str, family: str, size: int, weight: str) -> None:

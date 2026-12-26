@@ -56,3 +56,4 @@ tokens.enc
 secrets.json
 credentials.json
 *.lock
+/site/languages/fonts/

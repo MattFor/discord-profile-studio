@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from string import Formatter
@@ -14,15 +15,21 @@ import httpx
 
 from discord_profile_studio import __version__
 from discord_profile_studio.core.exceptions import StorageError
+from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.paths import data_dir, write_private
 
 ENGLISH = "en"
 # The files are not part of the package: the window gets the one that was picked
 ADDRESS = "https://dps.mattfor.com/languages"
 TIMEOUT = 15.0
-MAX_BYTES = 1024 * 1024
+# For a font of 3 MB on a slow line
+SECONDS = 90.0
+MAX_BYTES = 8 * 1024 * 1024
 # Wins over the settings, for tests and pictures
 VARIABLE = "DPS_LANGUAGE"
+
+
+log = get(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +115,18 @@ LANGUAGES = {
 SHAPED = frozenset({"ar", "bn", "fa", "he", "hi", "kn", "ml", "my", "pa", "ta", "ur"})
 
 
+# The languages whose script is not in the bundled fonts, and the name of the font that has it
+FONTS = {
+    **{code: code for code in ("ar", "bn", "hi", "ja", "kn", "ko", "ml", "my", "pa", "ta")},
+    "zh-Hans": "zh-Hans",
+    "zh-Hant": "zh-Hant",
+    "fa": "ar",
+    "ur": "ar",
+}
+# What every TrueType file begins with
+TRUETYPE = b"\0\1\0\0"
+
+
 # The names in braces, None for a text that format() cannot read
 def fields(text: str) -> set[str] | None:
     try:
@@ -138,6 +157,13 @@ def installed(code: str) -> bool:
     return code == ENGLISH or path_of(code).is_file()
 
 
+# The regular font of a language and the strong one
+def font_files(code: str) -> list[Path]:
+    name = FONTS.get(code)
+    folder = data_dir() / "languages" / "fonts"
+    return [] if name is None else [folder / f"{name}.ttf", folder / f"{name}-strong.ttf"]
+
+
 def _read(code: str) -> dict[str, Any]:
     try:
         found: Any = json.loads(path_of(code).read_text(encoding="utf-8"))
@@ -160,42 +186,81 @@ def load(code: str) -> dict[str, str]:
     return checked(_read(code).get("texts"))
 
 
-# A newer studio has new texts
+# A newer studio has new texts, and a font can have failed
 def outdated(code: str) -> bool:
     return (
         code != ENGLISH
         and code in LANGUAGES
-        and (not installed(code) or _read(code).get("studio") != __version__)
+        and (
+            not installed(code)
+            or _read(code).get("studio") != __version__
+            or not all(path.is_file() for path in font_files(code))
+        )
     )
 
 
-def install(code: str, timeout: float = TIMEOUT) -> None:
-    address = f"{ADDRESS}/{LANGUAGES[code].code}.json"
+# seconds is the most that one file takes
+def _get(address: str, seconds: float) -> bytes:
     data = bytearray()
+    deadline = time.monotonic() + seconds
 
     try:
-        with httpx.stream("GET", address, timeout=timeout) as response:
+        with httpx.stream("GET", address, timeout=min(seconds, TIMEOUT)) as response:
             response.raise_for_status()
 
             for chunk in response.iter_bytes():
                 data += chunk
 
-                if len(data) > MAX_BYTES:
-                    msg = f"the language file at {address} is too large"
+                if len(data) > MAX_BYTES or time.monotonic() > deadline:
+                    msg = f"{address} is too large or too slow"
                     raise StorageError(msg)
-
-        texts = checked(json.loads(data).get("texts"))
-    except (httpx.HTTPError, ValueError, AttributeError) as e:
-        msg = f"cannot get the language file at {address}: {e}"
+    except httpx.HTTPError as e:
+        msg = f"cannot get {address}: {e}"
         raise StorageError(msg) from e
 
-    stored = json.dumps({"studio": __version__, "texts": texts}, ensure_ascii=False)
+    return bytes(data)
+
+
+def _font(name: str, seconds: float) -> bytes:
+    data = _get(f"{ADDRESS}/fonts/{name}", seconds)
+
+    if not data.startswith(TRUETYPE):
+        msg = f"{name} is no font"
+        raise StorageError(msg)
+
+    return data
+
+
+def _store(path: Path, data: str | bytes) -> None:
+    try:
+        write_private(path, data)
+    except OSError as e:
+        msg = f"cannot write {path}: {e}"
+        raise StorageError(msg) from e
+
+
+# The texts, and the font where the bundled one lacks the script. The window works without the
+# font, so a failure there is no error, and the next start tries again
+def install(code: str, seconds: float = SECONDS) -> None:
+    address = f"{ADDRESS}/{LANGUAGES[code].code}.json"
 
     try:
-        write_private(path_of(code), stored)
-    except OSError as e:
-        msg = f"cannot write the language file {path_of(code)}: {e}"
+        texts = checked(json.loads(_get(address, seconds)).get("texts"))
+    except (ValueError, AttributeError) as e:
+        msg = f"the language file at {address} is malformed: {e}"
         raise StorageError(msg) from e
+
+    try:
+        for path in font_files(code):
+            if path.is_file():
+                continue
+
+            _store(path, _font(path.name, seconds))
+    except StorageError as e:
+        log.warning("the language has the font of the system: %s", e)
+
+    stored = json.dumps({"studio": __version__, "texts": texts}, ensure_ascii=False)
+    _store(path_of(code), stored)
 
 
 # The ones that the window can draw. Tk on X11 joins no letters and writes only from left to right

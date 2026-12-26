@@ -8,13 +8,18 @@ from typing import Any, cast
 
 from discord_profile_studio.assets import FONTS
 from discord_profile_studio.core.logging import get
+from discord_profile_studio.gui import language
+from discord_profile_studio.storage import languages
 
-TEXT = "Barlow"
-STRONG = "Barlow SemiBold"
-TITLE = "Chakra Petch SemiBold"
-# The family that holds the title font where a weight is no family of its own
-TITLE_FAMILY = "Chakra Petch"
-FILES = ("Barlow-Regular.ttf", "Barlow-SemiBold.ttf", "ChakraPetch-SemiBold.ttf")
+BUNDLED = tuple(
+    FONTS / name
+    for name in ("StudioSans-Regular.ttf", "StudioSans-SemiBold.ttf", "StudioTitle-SemiBold.ttf")
+)
+# The ones that came with the language, which hold the bundled one too
+OWN = [path for path in languages.font_files(language.picked()) if path.is_file()]
+TEXT = f"Studio Sans {OWN[0].stem}" if len(OWN) > 1 else "Studio Sans"
+STRONG = f"{TEXT} SemiBold"
+TITLE = STRONG if len(OWN) > 1 else "Studio Title SemiBold"
 
 FONTCONFIG = "FONTCONFIG_FILE"
 # Only this program sees the fonts, and they go with it
@@ -46,14 +51,14 @@ def bundled() -> Iterator[None]:
 
 
 def _add(add: Any) -> None:
-    for name in FILES:
+    for path in (*BUNDLED, *OWN):
         try:
-            added = add(str(FONTS / name))
+            added = add(str(path))
         except (AttributeError, ImportError, OSError) as e:
-            log.info("no font %s: %s", name, e)
+            log.info("no font %s: %s", path, e)
         else:
             if not added:
-                log.info("no font %s", name)
+                log.info("no font %s", path)
 
 
 def _add_windows(path: str) -> bool:
