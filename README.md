@@ -6,52 +6,77 @@
 A CLI-driven Tkinter studio for designing Discord Rich Presence and profile widgets, with a live preview beside the
 editor.
 
-![The studio window: the preview follows a line as it is typed, shows other favourites under the pointer, updates a statistic of a profile widget, and switches to the light theme](docs/images/showcase.gif)
+![The studio window: the preview follows a line as it is typed, shows other favourites under the pointer, updates a statistic of a profile widget, and switches to the light theme](https://raw.githubusercontent.com/MattFor/discord-profile-studio/master/docs/images/showcase.gif)
 
 ## Features
 
-- See the card before you show it. The preview redraws its text, images, party, timer and buttons as you type.
-- Design a widget for your own app, or take its layout from the Developer Portal. The preview draws it, and one
-  button sends the values to your profile.
-- Keep every design as a favourite. Point at one to preview it, click to load it, or import your CustomRP presets.
-- Leave it in the tray. A presence stays up while the window is hidden, and the studio can start at login.
-- Do all of it from a terminal too: `dps` has a command for each step, with JSON output for scripts.
-- Show what a browser tab, an AI agent or your own program is doing, [with the look of a favourite](docs/sources.md).
+- Write the activity card on your profile: text, images, a party, a timer and buttons. The preview redraws it as you type.
+- Make a profile widget for your own game from a list of statistics, without the Developer Portal's editor.
+- Keep each design as a favourite. Point at one to preview it, click it to load it. CustomRP presets import too.
+- Take the bot tokens of your applications from the clipboard or a project folder. The system keyring stores them.
+- Close the window and keep the presence. The tray icon shows its state, and the studio can start at login.
+- Show what [a browser tab, an AI agent or your own program](docs/sources.md) does, with the look of a favourite.
 
 ## Requirements
 
-Windows, Linux or macOS, and Python 3.12 or newer with Tk. The Discord desktop app must run to show a presence.
+Windows, Linux or macOS, and Python 3.12 or newer with Tk. On Linux, Tk is a package of its own: `python3-tk` on Debian
+and Ubuntu, `python3-tkinter` on Fedora. The Discord desktop app must run to show a presence.
 
 ## Install
 
-The project is not on PyPI yet. Install it from source:
-
 ```bash
-git clone https://github.com/MattFor/discord-profile-studio
-cd discord-profile-studio
-python -m pip install .
+pipx install git+https://github.com/MattFor/discord-profile-studio
 dps menu install  # adds the studio to the application menu
 ```
 
+`uv tool install` takes the same address.
+
 ## Usage
 
+1. Create an application in the [Developer Portal](https://discord.com/developers/applications) and copy its
+   Application ID.
+2. Start the studio from the application menu or with `dps gui`. Paste the ID into Client ID.
+3. Fill in the pages and click Show presence.
+
+### Widgets
+
+![The Design widget page with a name and three statistics, and the finished widget card with their values beside it](https://raw.githubusercontent.com/MattFor/discord-profile-studio/master/docs/images/widget.png)
+
+Name up to six statistics, then fill in their values. Send layout, Publish layout and Push widgets put the widget on
+Discord. Discord offers widgets only to games that are claimed in the Developer Portal and have the Social SDK enabled.
+
+### Terminal
+
 ```bash
-dps gui                                                         # open the window
-dps fav save Coding -c 123456789012345678 -d "Writing docs"     # or save a favourite here
-dps presence apply Coding                                       # show it on Discord
-dps presence status                                             # what is shown now
-dps presence clear                                              # stop it
-dps widget add Coding 123456789012345678 --config widget.json   # add a widget from a file
+dps fav save Coding -c 123456789012345678 -d "Writing docs"         # save a favourite
+dps presence apply Coding                                           # show it on Discord
+dps presence status                                                 # what is shown now
+dps presence clear                                                  # stop it
+dps widget design Coding 123456789012345678 --stat Commits:number   # give it a widget
 ```
 
-`123456789012345678` stands for the application ID from the [Developer Portal](https://discord.com/developers/applications).
-The [window guide](docs/window.md) and the [command line reference](docs/cli.md) have the rest.
+Lists and states also print as JSON for scripts, with `--json`.
+
+### Help
+
+The [window guide](docs/window.md) and the [command line reference](docs/cli.md) explain every page and command. Report a
+problem in the [issues](https://github.com/MattFor/discord-profile-studio/issues).
+
+[![Support MattFor on Ko-fi](https://img.shields.io/badge/Ko--fi-Support_MattFor-465686?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/mattfor)
+
+## Removal
+
+```bash
+dps menu remove
+pipx uninstall discord-profile-studio
+```
 
 ## Contributing
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the checks. The [roadmap](docs/roadmap.md) shows what is done and
-who did it. The first release on PyPI is next.
+what comes next.
 
 ## License
 
 MIT, see [LICENSE](LICENSE). By [MattFor](https://github.com/MattFor) and [KamilKlimas](https://github.com/KamilKlimas).
+Discord and its logo are trademarks of Discord Inc. This project is not affiliated with Discord.
