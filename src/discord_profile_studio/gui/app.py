@@ -435,10 +435,10 @@ class Application(tk.Tk):
             if name is None:
                 return False
 
-        # After the name prompt, so a cancelled save leaves nothing marked unsaved
-        self._write()
-
         while True:
+            # After the name prompt, so a cancelled save leaves nothing marked unsaved, and again
+            # after an overwrite, so a field left out keeps the value that is stored now
+            left_out = self._write()
             edited = replace(self.state_store.current)
 
             try:
@@ -454,8 +454,6 @@ class Application(tk.Tk):
                 self.fail(e)
                 return False
 
-        left_out = self._left_out()
-
         # Only when stored changes came in, rebuilding the fields loses the keyboard focus
         if differing(saved, edited):
             self.editor.read()
@@ -468,17 +466,17 @@ class Application(tk.Tk):
         self.favourites.select(saved.name)
         return not left_out
 
-    def _left_out(self) -> dict[LabelledField, str]:
-        presence = self.editor.sections[Section.RPC]
-        return presence.left_out() if isinstance(presence, RpcSection) else {}
-
-    def _write(self) -> None:
+    # The fields that saving leaves out, with their texts
+    def _write(self) -> dict[LabelledField, str]:
         self.editor.write()
         presence = self.editor.sections[Section.RPC]
 
-        if isinstance(presence, RpcSection):
-            current = self.state_store.current
-            current.presence = presence.to_save(self.state_store.loaded.presence)
+        if not isinstance(presence, RpcSection):
+            return {}
+
+        current = self.state_store.current
+        current.presence, left_out = presence.to_save(self.state_store.loaded.presence)
+        return left_out
 
     def _report_saved(self, text: str, left_out: Collection[LabelledField]) -> None:
         if not left_out:
@@ -517,7 +515,7 @@ class Application(tk.Tk):
         if name is None:
             return
 
-        self._write()
+        left_out = self._write()
 
         try:
             self.controller.save_as(name)
@@ -525,7 +523,7 @@ class Application(tk.Tk):
             self.fail(e)
             return
 
-        self._report_saved(f"Saved as {name}", self._left_out())
+        self._report_saved(f"Saved as {name}", left_out)
         self.list_favourites()
         self.favourites.select(name)
 

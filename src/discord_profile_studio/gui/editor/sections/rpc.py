@@ -218,28 +218,36 @@ class RpcSection(EditorSection):
     def to_model(self) -> Presence:
         return deepcopy(self._presence)
 
-    # Edited fields whose text is not a value, with that text: saving leaves them out
-    def left_out(self) -> dict[LabelledField, str]:
-        return {self.fields[path]: text for path, text in self._left_out().items()}
-
-    # What to save: a field left out keeps its stored value, not the half-typed one held live
-    def to_save(self, stored: Presence) -> Presence:
+    # What to save, and the fields it leaves out with their texts. A field whose text is not a value
+    # keeps its stored value, not the half-typed one held live
+    def to_save(self, stored: Presence) -> tuple[Presence, dict[LabelledField, str]]:
         presence = self.to_model()
+        texts = {path: field.variable.get() for path, field in self.fields.items()}
+        left_out = {path for path in self._broken if texts[path] != self._opened[path][0]}
 
-        for path in self._left_out():
+        for path in left_out:
             self._store(path, self._value(path, stored), presence)
 
-        return presence
+        # The rest of a group stays out too when it does not fit the stored value
+        for group in GROUP_FIELDS.keys() & validate_presence(presence).keys():
+            members = [path for path in self.fields if path.startswith(f"{group}.")]
 
-    def _left_out(self) -> dict[str, str]:
-        custom = self._presence.timestamps.mode is TimestampMode.CUSTOM
+            if left_out.isdisjoint(members):
+                continue
 
-        return {
-            path: text
-            for path, field in self.fields.items()
-            if path in self._broken
-            and (text := field.variable.get()) != self._opened[path][0]
-            and (custom or path not in CUSTOM_TIMES)
+            for path in members:
+                value = self._value(path, stored)
+
+                if self._value(path, presence) != value:
+                    left_out.add(path)
+                    self._store(path, value, presence)
+
+        # A custom time that is not in use is no problem to tell
+        if self._presence.timestamps.mode is not TimestampMode.CUSTOM:
+            left_out.difference_update(CUSTOM_TIMES)
+
+        return presence, {
+            field: texts[path] for path, field in self.fields.items() if path in left_out
         }
 
     def from_model(self, presence: Presence) -> None:
