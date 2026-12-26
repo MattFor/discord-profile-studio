@@ -1379,8 +1379,14 @@ def test_a_token_copied_later_is_seen_when_the_window_gets_the_focus_back(
 
     section.clipboard_clear()
     section.clipboard_append(bot_token(APP))
-    section.winfo_toplevel().event_generate("<FocusIn>")
-    section.winfo_toplevel().event_generate("<FocusIn>")
+
+    for _ in range(2):
+        section.winfo_toplevel().event_generate("<FocusIn>")
+
+        # Drops a generated focus event after other tests had a window. It sends a real one
+        if section.tk.call("tk", "windowingsystem") == "aqua":
+            form.look()
+
     section.update()
 
     assert len(form.results.winfo_children()) == 1
