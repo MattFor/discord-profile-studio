@@ -333,6 +333,24 @@ def test_with_a_menu_bar_the_switcher_is_drawn_by_the_theme(application: Applica
     assert colour == theme.palette(theme.current(application))["header"]
 
 
+def test_a_submenu_opens_under_the_pointer(application: Application):
+    if not application.header.x11:
+        pytest.skip("only X11 leaves menus to Tk")
+
+    application.deiconify()
+    application.update()
+    view = application.header.menus["View"]
+    theme_menu: tk.Menu = application.nametowidget(str(view.entrycget("Theme", "menu")))
+    application.tk.call("tk::MbPost", view.master)
+    application.update()
+
+    view.event_generate("<Enter>", x=30, y=4)
+    view.event_generate("<Motion>", x=30, y=view.yposition("Theme") + 8)
+
+    pump(application, lambda: bool(theme_menu.winfo_ismapped()))
+    application.tk.call("tk::MenuUnpost", "")
+
+
 def test_f10_opens_the_first_menu(application: Application):
     if application.aqua:
         pytest.skip("macOS has its own menu bar")

@@ -105,6 +105,10 @@ class Header(ttk.Frame):
         if opened and over in self.buttons and str(over) != opened:
             self.tk.call("tk::MbPost", over)
 
+    # Tk opens a submenu under the pointer only below a menu bar of its own, or with this mark
+    def _follow(self, _: "tk.Event[tk.Misc]") -> None:
+        self.tk.globalsetvar("::tk::Priv(menuActivated)", 1)
+
     # name is the one that macOS knows a menu of its own by
     def menu(self, label: str, name: str = "") -> tk.Menu:
         if self.menubar is not None:
@@ -115,6 +119,7 @@ class Header(ttk.Frame):
             button.pack(side="left")
             menu = tk.Menu(button, tearoff=False)
             button.configure(menu=menu)
+            menu.bind("<Map>", self._follow)
 
         self.menus[label] = menu
         return menu
