@@ -1,9 +1,15 @@
+import json
+import socket
+import struct
+import threading
 import time
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
 from discord_profile_studio.core.exceptions import DiscordUnavailableError, RpcError
-from discord_profile_studio.rpc import PresenceClient
+from discord_profile_studio.rpc import PresenceClient, ipc
 from tests.conftest import DiscordIpc
 
 pytestmark = pytest.mark.posix
@@ -62,6 +68,60 @@ def test_losing_discord_marks_the_client_disconnected(discord_ipc: DiscordIpc):
         client.update({"type": 0})
 
     assert not client.connected
+
+
+# Answers the handshake with these pieces, then hangs up
+def answer_once(server: socket.socket, pieces: list[bytes]) -> None:
+    connection, _ = server.accept()
+
+    with connection:
+        connection.recv(4096)
+
+        for piece in pieces:
+            connection.sendall(piece)
+            time.sleep(0.02)
+
+
+@pytest.fixture
+def raw_discord(sock_dir: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[socket.socket]:
+    path = str(sock_dir / "discord-ipc-0")
+    monkeypatch.setattr(ipc, "candidate_sockets", lambda: [path])
+
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+        server.bind(path)
+        server.listen()
+        yield server
+
+
+READY = json.dumps({"evt": "READY"}).encode()
+HEADER = struct.pack("<II", 1, len(READY))
+
+
+def test_an_answer_that_arrives_in_pieces_is_put_together(raw_discord: socket.socket):
+    pieces = [HEADER[:3], HEADER[3:], READY[:5], READY[5:]]
+    threading.Thread(target=answer_once, args=(raw_discord, pieces), daemon=True).start()
+    client = PresenceClient("123")
+
+    client.connect()
+
+    assert client.connected
+    client.close()
+
+
+@pytest.mark.parametrize("pieces", [[], [HEADER[:3]], [HEADER, READY[:5]], [HEADER, b"x" * 100]])
+def test_a_broken_answer_is_a_lost_connection(raw_discord: socket.socket, pieces: list[bytes]):
+    threading.Thread(target=answer_once, args=(raw_discord, pieces), daemon=True).start()
+    client = PresenceClient("123")
+
+    with pytest.raises(DiscordUnavailableError, match="Lost the connection to Discord"):
+        client.connect()
+
+    assert not client.connected
+
+
+def test_update_before_connect_says_so():
+    with pytest.raises(DiscordUnavailableError, match="Not connected to Discord"):
+        PresenceClient("123").update({"type": 0})
 
 
 @pytest.mark.usefixtures("no_discord")
