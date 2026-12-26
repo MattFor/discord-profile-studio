@@ -65,6 +65,7 @@
 - `--json` on `dps fav list`, `dps widget list`, `dps widget show`, `dps auth status` and `dps auth list`.
 - A browser extension for Firefox 140 and later and its forks shows what a site plays, with the look of a favourite
   chosen for that site. It can read only the sites that were allowed. `dps browser install` sets it up.
+- `dps presence players` shows what a desktop music or video player plays: title, artist, cover and time.
 - `dps mcp`: an AI agent can show a favourite with its own text. It needs the `mcp` extra.
 - `dps presence pipe`: another program shows a presence with one line of JSON.
 

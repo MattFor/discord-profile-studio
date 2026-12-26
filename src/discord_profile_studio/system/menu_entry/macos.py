@@ -130,4 +130,6 @@ class MacMenu(MenuEntry):
             # Without it a script counts as an Intel program and asks for Rosetta
             "LSArchitecturePriority": ["arm64", "x86_64"],
             "NSHighResolutionCapable": True,
+            # Without a reason macOS refuses questions to the players, and does not ask the user
+            "NSAppleEventsUsageDescription": "Shows on Discord what Music and Spotify play.",
         }
