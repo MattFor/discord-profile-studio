@@ -1,7 +1,7 @@
 import re
 import threading
 import time
-from typing import cast
+from typing import NamedTuple, cast
 
 import httpx
 
@@ -10,9 +10,19 @@ from discord_profile_studio.core.exceptions import RpcError
 
 API = "https://discord.com/api/v10"
 CDN = "https://cdn.discordapp.com/app-assets"
+ICON_CDN = "https://cdn.discordapp.com/app-icons"
 TIMEOUT = 15.0
+# Client ids are snowflakes, a shorter one is still being typed
+CLIENT_ID = r"[0-9]{17,20}"
 # A failed listing is asked for again after this long, a listing that worked is kept for the run
 RETRY_S = 60.0
+
+
+class Application(NamedTuple):
+    name: str
+    # The address of its picture, empty without one
+    icon: str
+
 
 _lock = threading.Lock()
 # Client id -> when it was listed and what came back
@@ -24,8 +34,7 @@ def icon_url(client_id: str, key: str) -> str | None:
     if key.startswith(("https://", "http://")):
         return key
 
-    # Client ids are 17-20 digit snowflakes, a shorter one is still being typed
-    if not key or re.fullmatch(r"[0-9]{17,20}", client_id) is None:
+    if not key or re.fullmatch(CLIENT_ID, client_id) is None:
         return None
 
     assets = application_assets(client_id)
@@ -53,6 +62,25 @@ def application_assets(client_id: str) -> dict[str, str] | str:
         _listed[client_id] = (time.monotonic(), found)
 
     return found
+
+
+# Blocks on the network; public, so no token is sent
+def application(client_id: str) -> Application:
+    url = f"{API}/applications/{client_id}/rpc"
+
+    with activity.record("GET", url) as call:
+        response = httpx.request("GET", url, timeout=TIMEOUT)
+        call.result = str(response.status_code)
+
+    response.raise_for_status()
+    answer = cast("object", response.json())
+    data = cast("dict[str, object]", answer) if type(answer) is dict else {}
+    name, icon = data.get("name"), data.get("icon")
+
+    return Application(
+        name if type(name) is str else "",
+        f"{ICON_CDN}/{client_id}/{icon}.png" if type(icon) is str else "",
+    )
 
 
 def forget_assets() -> None:

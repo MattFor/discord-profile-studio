@@ -6,29 +6,32 @@ import tkinter as tk
 from collections.abc import Iterator
 from pathlib import Path
 from tkinter import font as tkfont
+from typing import cast
 
 import pytest
-from PIL import EpsImagePlugin, Image
+from PIL import EpsImagePlugin, Image, ImageTk
 from pytest_mock import MockerFixture
 
 from discord_profile_studio.gui import theme
 from discord_profile_studio.gui.preview import images as images_module, panel as panel_module
-from discord_profile_studio.gui.preview.images import ImageStore
+from discord_profile_studio.gui.preview.images import FADE, FADED, ImageStore
 from discord_profile_studio.gui.preview.panel import EMPTY, MARGIN, SCROLL_STEP, PreviewPanel
 from discord_profile_studio.gui.preview.presence_card import LARGE
 from discord_profile_studio.gui.preview.renderer import CARD, ELLIPSIS, LIGHT, LIGHT_EDGE
 from discord_profile_studio.gui.preview.widget_card import (
-    ACCENT,
     BODY,
     ERROR,
     FAILED,
+    HERO as HERO_SIZE,
     LOADING,
     MUTED,
     PADDING,
     RADIUS,
+    SMALL_PICTURE,
     TEXT,
     TEXT_LINES,
     TILE,
+    TILE_GAP,
     TILE_HEIGHT,
     WIDTH,
     WidgetCard,
@@ -138,6 +141,12 @@ def fill_of(canvas: tk.Canvas, text: str) -> str:
 def image_items(canvas: tk.Canvas) -> list[int]:
     board = canvas.find_withtag("drawing-board")
     return [item for item in items_of(canvas, "image") if item not in board]
+
+
+# Those of the widgets, the presence above them has icons too
+def card_images(panel: PreviewPanel) -> list[int]:
+    tags = {card.tag for card in panel.cards}
+    return [i for i in image_items(panel.canvas) if tags & set(panel.canvas.gettags(i))]
 
 
 def png(width: int = 64, height: int = 64) -> bytes:
@@ -407,16 +416,50 @@ def test_the_bar_of_a_goal_is_as_long_as_its_share(
 
     WidgetCard(canvas, images).draw(designed(values, widget_bottom=GOAL), 0, 0)
 
-    bars = [i for i in items_of(canvas, "polygon") if option(canvas, i, "fill") == ACCENT]
+    bars = [i for i in items_of(canvas, "polygon") if option(canvas, i, "fill") == TEXT]
     widths = [canvas.bbox(bar)[2] - canvas.bbox(bar)[0] for bar in bars]
-    assert widths == pytest.approx([share * (WIDTH - 2 * PADDING)] if share else [], abs=3)
-    assert texts(canvas)[-3:] == ["Dune Messiah", "Chapter 9", f"{done} / {whole}"]
+    room = WIDTH - 2 * PADDING - SMALL_PICTURE - TILE_GAP
+    assert widths == pytest.approx([share * room] if share else [], abs=3)
+    assert texts(canvas)[-3:] == [f"{done}/{whole}", "Dune Messiah", "Chapter 9"]
+
+
+# Discord writes 1157/100 there, and 1.2K in a statistic
+def test_the_numbers_of_a_goal_are_exact_and_end_with_the_bar(
+    canvas: tk.Canvas, images: ImageStore
+):
+    values = {
+        "goal": (FieldType.TEXT, "Server costs " * 9),
+        "done": (FieldType.NUMBER, "1157.0"),
+        "all": (FieldType.NUMBER, "2500000"),
+    }
+
+    WidgetCard(canvas, images).draw(designed(values, widget_bottom=GOAL), 0, 0)
+
+    numbers, name = (canvas.bbox(item) for item in items_of(canvas, "text")[-3:-1])
+    assert texts(canvas)[-3] == "1157/2500000"
+    assert numbers[1] == name[1]
+    assert name[2] <= numbers[0]
+    assert numbers[2] == pytest.approx(WIDTH - PADDING, abs=2)
 
 
 def test_a_goal_without_its_numbers_says_what_is_missing(canvas: tk.Canvas, images: ImageStore):
     WidgetCard(canvas, images).draw(designed({}, widget_bottom=GOAL), 0, 0)
 
-    assert texts(canvas) == ["Colossus", "No value yet", "Chapter 9", "No value yet"]
+    assert texts(canvas) == ["Colossus", "No value yet", "No value yet", "Chapter 9"]
+
+
+def test_the_large_picture_fills_the_right_end_of_the_top(canvas: tk.Canvas, images: ImageStore):
+    picture = ImageTk.PhotoImage(Image.new("RGBA", HERO_SIZE), master=canvas)
+    images.images[(URL, HERO_SIZE, FADED)] = picture
+
+    WidgetCard(canvas, images).draw(designed(PLAYER, widget_top=HERO), 0, 0)
+
+    [area] = [canvas.bbox(item) for item in items_of(canvas, "image")]
+    card = canvas.bbox(items_of(canvas, "polygon")[0])
+    # Inside the edge of the card, and as tall as the top
+    assert area[2] == pytest.approx(WIDTH, abs=2)
+    assert area[1] == pytest.approx(card[1], abs=2)
+    assert area[3] == pytest.approx(card[3], abs=2)
 
 
 @pytest.mark.parametrize(
@@ -468,8 +511,8 @@ def test_a_long_title_ends_before_the_picture(canvas: tk.Canvas, images: ImageSt
     WidgetCard(canvas, images).draw(widget, 0, 0)
 
     title = next(i for i in items_of(canvas, "text") if option(canvas, i, "text").endswith("…"))
-    tile = next(i for i in items_of(canvas, "polygon") if option(canvas, i, "fill") == TILE)
-    assert canvas.bbox(title)[2] <= canvas.bbox(tile)[0]
+    # It may run into the part of the picture that fades out
+    assert canvas.bbox(title)[2] <= WIDTH - HERO_SIZE[0] + FADE
 
 
 def test_a_picture_that_cannot_load_says_so(
@@ -679,7 +722,8 @@ def test_panel_draws_the_presence_above_the_widgets(panel: PreviewPanel, state: 
     presence, *widgets = [
         panel.canvas.bbox(tag) for tag in (panel.presence.tag, *(card.tag for card in panel.cards))
     ]
-    assert {"Watching", "Studio", "Writing tests"} <= set(texts(panel.canvas, panel.presence.tag))
+    shown = set(texts(panel.canvas, panel.presence.tag))
+    assert {"Watching Studio", "Writing tests"} <= shown
     assert presence[1] == pytest.approx(MARGIN, abs=2)
     assert presence[3] < widgets[0][1] < widgets[0][3] < widgets[1][1]
     assert panel.widgets_top == pytest.approx(widgets[0][1], abs=2)
@@ -731,7 +775,7 @@ def test_panel_counts_the_elapsed_time_from_the_clock(
 
     state.notify()
 
-    assert texts(panel.canvas, panel.presence.tag)[-1] == "01:05 elapsed"
+    assert texts(panel.canvas, panel.presence.tag)[-1] == "1:05"
 
 
 def test_panel_unsubscribes_when_destroyed(root: tk.Tk, state: AppState, mocker: MockerFixture):
@@ -1323,7 +1367,7 @@ def test_panel_redraws_when_an_image_arrives(
 
     settle(root, panel.images)
 
-    assert len(image_items(panel.canvas)) == 1
+    assert len(card_images(panel)) == 1
 
 
 def test_panel_redraws_when_an_image_fails(root: tk.Tk, panel: PreviewPanel, state: AppState):
@@ -1350,7 +1394,7 @@ def test_hovering_away_and_back_keeps_the_loaded_images(
     state.set_hovered(None)
 
     assert list(panel.images.images) == [(URL, TILE_HEIGHT, RADIUS)]
-    assert len(image_items(panel.canvas)) == 1
+    assert len(card_images(panel)) == 1
 
 
 def test_the_panel_drops_the_oldest_images_past_the_cap(
@@ -1438,6 +1482,26 @@ def test_rounded_reads_the_cache_and_reuses_each_size(
     assert transparent(root, image, 0, 0)
     assert not transparent(root, image, 24, 24)
     assert web.calls == []
+
+
+# Discord cuts the bottom of a tall picture, and lets the text run into its left edge
+def test_a_faded_picture_keeps_its_top_and_fades_to_the_left(root: tk.Tk, images: ImageStore):
+    photo = Image.new("RGB", (100, 300), "blue")
+    photo.paste((255, 0, 0), (0, 0, 100, 90))
+    file = io.BytesIO()
+    photo.save(file, "PNG")
+    cached(images, file.getvalue())
+
+    mask = images_module.fade((100, 80))
+    images.rounded(URL, (100, 80), FADED)
+    settle(root, images)
+    image = images.rounded(URL, (100, 80), FADED)
+
+    assert image is not None
+    assert (image.width(), image.height()) == (100, 80)
+    assert colour(root, image, 99, 79) == (255, 0, 0)
+    opacity = [cast("int", mask.getpixel((x, 40))) for x in (0, FADE // 2, 99)]
+    assert opacity == pytest.approx([0, 128, 255], abs=10)
 
 
 def test_a_one_pixel_image_fills_the_tile(root: tk.Tk, images: ImageStore):

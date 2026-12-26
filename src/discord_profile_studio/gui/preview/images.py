@@ -7,6 +7,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageOps, ImageTk
+from PIL.Image import Transpose
 
 from discord_profile_studio.core.exceptions import RpcError
 from discord_profile_studio.rpc import assets as rpc_assets
@@ -32,10 +33,16 @@ GIVE_UP_S = rpc_assets.TIMEOUT + DEADLINE + TIMEOUT + 5
 # and a lookup that hangs holds one worker, not a growing number of threads
 WORKERS = 4
 
+# In place of a radius: the large picture of a widget, which fades out to the left
+FADED = -1
+FADE = 28
+
 # A URL, or the client id of an application and the name of its art asset
 Source = str | tuple[str, str]
+# The side of a square, or a width and a height
+Size = int | tuple[int, int]
 # Source, size, radius
-Name = tuple[Source, int, int]
+Name = tuple[Source, Size, int]
 
 
 class ImageStore:
@@ -63,7 +70,7 @@ class ImageStore:
     # None until the image is downloaded and decoded, and while it has failed.
     # The key is a URL or the name of an art asset; a radius equal to the size gives a circle
     def rounded(
-        self, key: str, size: int, radius: int, client_id: str = ""
+        self, key: str, size: Size, radius: int, client_id: str = ""
     ) -> ImageTk.PhotoImage | None:
         name = _name(key, size, radius, client_id)
         self.wanted.add(name)
@@ -77,7 +84,7 @@ class ImageStore:
 
         return None
 
-    def has_failed(self, key: str, size: int, radius: int, client_id: str = "") -> bool:
+    def has_failed(self, key: str, size: Size, radius: int, client_id: str = "") -> bool:
         return self._failed_lately(_name(key, size, radius, client_id))
 
     # An image uploaded since may exist by now, a broken URL stays failed until RETRY_S
@@ -211,14 +218,15 @@ class ImageStore:
 
 
 # A URL is the same image in every application, so typing a client id never reloads it
-def _name(key: str, size: int, radius: int, client_id: str) -> Name:
+def _name(key: str, size: Size, radius: int, client_id: str) -> Name:
     if not client_id or key.startswith(("https://", "http://")):
         return (key, size, radius)
 
     return ((client_id, key), size, radius)
 
 
-def _rounded(cache: AssetCache, source: Source, size: int, radius: int) -> Image.Image:
+def _rounded(cache: AssetCache, source: Source, size: Size, radius: int) -> Image.Image:
+    box = (size, size) if isinstance(size, int) else size
     client_id, key = ("", source) if isinstance(source, str) else source
     url = rpc_assets.icon_url(client_id, key)
 
@@ -229,7 +237,7 @@ def _rounded(cache: AssetCache, source: Source, size: int, radius: int) -> Image
     path = cache.fetch(url)
 
     try:
-        image = _open(path, size)
+        image = _open(path, box)
     except Exception:  # Pillow raises many error types on broken files
         # Dropped so the next try downloads it again; Windows refuses while another load reads it
         with suppress(OSError):
@@ -237,23 +245,38 @@ def _rounded(cache: AssetCache, source: Source, size: int, radius: int) -> Image
 
         raise
 
-    image = ImageOps.fit(image, (size, size))
-    mask = Image.new("L", (size * SMOOTH, size * SMOOTH))
-    corners = (0, 0, mask.width - 1, mask.height - 1)
-    ImageDraw.Draw(mask).rounded_rectangle(corners, radius * SMOOTH, fill=255)
-    image.putalpha(ImageChops.multiply(image.getchannel("A"), mask.reduce(SMOOTH)))
+    # Discord keeps the top of a faded picture, and the middle of any other
+    image = ImageOps.fit(image, box, centering=(0.5, 0.0 if radius == FADED else 0.5))
+    mask = fade(box) if radius == FADED else _corners(box, radius)
+    image.putalpha(ImageChops.multiply(image.getchannel("A"), mask))
 
     return image
 
 
-def _open(path: Path, size: int) -> Image.Image:
+def _corners(box: tuple[int, int], radius: int) -> Image.Image:
+    mask = Image.new("L", (box[0] * SMOOTH, box[1] * SMOOTH))
+    corners = (0, 0, mask.width - 1, mask.height - 1)
+    ImageDraw.Draw(mask).rounded_rectangle(corners, radius * SMOOTH, fill=255)
+
+    return mask.reduce(SMOOTH)
+
+
+def fade(box: tuple[int, int]) -> Image.Image:
+    mask = Image.new("L", box, 255)
+    ramp = Image.linear_gradient("L").transpose(Transpose.ROTATE_90)
+    mask.paste(ramp.resize((FADE, box[1])), (0, 0))
+
+    return mask
+
+
+def _open(path: Path, box: tuple[int, int]) -> Image.Image:
     with Image.open(path, formats=FORMATS) as image:
         if image.width * image.height > MAX_PIXELS:
             msg = f"{image.width}x{image.height} is more than {MAX_PIXELS} pixels"
             raise ValueError(msg)
 
         # A JPEG decodes straight at a fraction of its size when that still covers the tile
-        image.draft("RGB", (size, size))
+        image.draft("RGB", box)
 
         # Photos carry their rotation in EXIF, browsers and Discord apply it
         return ImageOps.exif_transpose(image).convert("RGBA")

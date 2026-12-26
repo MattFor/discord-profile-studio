@@ -51,6 +51,24 @@ def test_a_socket_of_another_user_is_not_discord(monkeypatch: pytest.MonkeyPatch
     assert not ipc.is_discord_running()
 
 
+# A shell from SSH or cron has no XDG_RUNTIME_DIR
+@pytest.mark.posix
+def test_discord_is_found_without_the_runtime_variable(
+    sock_dir: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    monkeypatch.setattr(tempfile, "tempdir", str(sock_dir / "tmp"))
+    monkeypatch.setattr(ipc, "RUNTIME_ROOT", str(sock_dir))
+    folder = sock_dir / str(os.getuid())
+    folder.mkdir()
+    assert not ipc.is_discord_running()
+
+    discord = DiscordIpc(folder / "discord-ipc-0")
+
+    assert ipc.is_discord_running()
+    discord.close()
+
+
 @pytest.mark.posix
 @pytest.mark.parametrize("folder", ["app/com.discordapp.Discord", "snap.discord"])
 def test_a_sandboxed_discord_with_a_later_number_is_found(

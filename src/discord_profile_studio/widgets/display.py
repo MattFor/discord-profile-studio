@@ -22,7 +22,8 @@ class Content:
     issue: str = ""
 
 
-def content(slot: Slot, fields: Mapping[str, WidgetField]) -> Content:
+# Exact numbers are for a progress bar, where Discord writes 1157/100 and not 1.2K/100
+def content(slot: Slot, fields: Mapping[str, WidgetField], *, exact: bool = False) -> Content:
     if slot.source is Source.TEXT:
         return Content(text=slot.value)
 
@@ -33,7 +34,7 @@ def content(slot: Slot, fields: Mapping[str, WidgetField]) -> Content:
     field = replace(fields.get(slot.value, WidgetField(slot.value)), kind=slot.kind)
 
     if slot.fallback is not None and not field.value.strip():
-        return content(slot.fallback, fields)
+        return content(slot.fallback, fields, exact=exact)
 
     issue = problem(replace(field, optional=False))
 
@@ -43,15 +44,15 @@ def content(slot: Slot, fields: Mapping[str, WidgetField]) -> Content:
     if slot.kind is FieldType.IMAGE:
         return Content(image=field.value.strip())
 
-    return Content(text=shown(field))
+    return Content(text=shown(field, exact=exact))
 
 
 # A value as Discord writes it; one that is not right yet stays as typed
-def shown(field: WidgetField) -> str:
+def shown(field: WidgetField, *, exact: bool = False) -> str:
     text = field.value.strip()
 
     if field.kind is FieldType.NUMBER and (value := number(text)) is not None:
-        return shown_number(value)
+        return f"{Decimal(repr(float(value))).normalize():f}" if exact else shown_number(value)
 
     if field.kind is FieldType.DURATION and (length := milliseconds(text)) is not None:
         return shown_duration(length)

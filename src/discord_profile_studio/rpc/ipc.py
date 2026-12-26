@@ -11,6 +11,8 @@ from discord_profile_studio.core.exceptions import DiscordUnavailableError
 TIMEOUT = 5.0
 # Seconds between checks for an answer on a Windows pipe
 POLL = 0.01
+# Where Linux keeps the runtime folder of each user
+RUNTIME_ROOT = "/run/user"
 # Discord, then the snap and flatpak sandboxes of Discord and Vesktop
 SUBDIRECTORIES = (
     "",
@@ -25,7 +27,10 @@ def candidate_sockets() -> list[str]:
     if sys.platform == "win32":
         return [rf"\\?\pipe\discord-ipc-{n}" for n in range(10)]
 
-    roots = dict.fromkeys(filter(None, (os.environ.get("XDG_RUNTIME_DIR"), tempfile.gettempdir())))
+    # A shell from SSH, cron or runit can lack the variable, Discord's folder is there all the same
+    usual = f"{RUNTIME_ROOT}/{os.getuid()}"
+    found = (os.environ.get("XDG_RUNTIME_DIR"), usual, tempfile.gettempdir())
+    roots = dict.fromkeys(filter(None, found))
     return [
         f"{root}/{sub}discord-ipc-{n}"
         for root in roots

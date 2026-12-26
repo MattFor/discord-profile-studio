@@ -211,6 +211,12 @@ def no_desktop_dialogs(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(files, "DESKTOP", False)
 
 
+# No test may reach the Discord of whoever runs it
+@pytest.fixture(autouse=True)
+def no_real_discord(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ipc, "RUNTIME_ROOT", "/nowhere")
+
+
 # The launcher turns the motion on for the whole process, a test moves nothing unless it asks
 @pytest.fixture(autouse=True)
 def still() -> Iterator[None]:

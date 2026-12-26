@@ -6,6 +6,7 @@ from tkinter import font as tkfont
 from PIL import ImageTk
 
 from discord_profile_studio.gui import theme
+from discord_profile_studio.gui.components import icons
 
 # Discord's dark profile colours, cards name every colour by its dark value
 CARD = "#232428"
@@ -13,8 +14,8 @@ TILE = "#383A40"
 TEXT = "#F2F3F5"
 MUTED = "#949BA4"
 ERROR = "#FA777C"
-# Discord's own, a progress bar keeps it whatever accent the window has
-ACCENT = "#5865F2"
+# The time of a presence
+GREEN = "#82BF91"
 
 # What each one becomes in the light theme
 LIGHT = {
@@ -23,7 +24,7 @@ LIGHT = {
     TEXT: "#2E3338",
     MUTED: "#5C5E66",
     ERROR: "#B4232A",
-    ACCENT: ACCENT,
+    GREEN: "#1F7A3F",
 }
 # Only light cards have an edge, white alone is too close to the light window
 LIGHT_EDGE = "#CDD1D8"
@@ -53,6 +54,10 @@ class Renderer:
         self.tag: str = tag
         self.outlined: bool = False
         self.memo: dict[tuple[str, str, int, int], list[str]] = {}
+        # Drawn icons by canvas item: the name, the size and the dark colour
+        self.icons: dict[int, tuple[str, int, str]] = {}
+        # Tk drops an image as soon as Python lets go of it
+        self.drawn: dict[tuple[str, int, str], ImageTk.PhotoImage] = {}
 
         # A canvas that is not on screen can miss the theme event, so it catches up once shown
         for event in ("<<ThemeChanged>>", "<Map>"):
@@ -143,8 +148,22 @@ class Renderer:
     def image(self, at: Point, image: ImageTk.PhotoImage) -> None:
         self.canvas.create_image(*at, image=image, anchor="nw", tags=self.tag)
 
+    def icon(self, at: Point, name: str, size: int, fill: str) -> None:
+        image = self._icon(name, size, fill)
+        item = self.canvas.create_image(*at, image=image, anchor="nw", tags=self.tag)
+        self.icons[item] = (name, size, fill)
+
     def clear(self) -> None:
         self.canvas.delete(self.tag)
+        self.icons.clear()
+
+    def _icon(self, name: str, size: int, fill: str) -> ImageTk.PhotoImage:
+        look = (name, size, self.colour(fill))
+
+        if look not in self.drawn:
+            self.drawn[look] = ImageTk.PhotoImage(icons.draw(*look), master=self.canvas)
+
+        return self.drawn[look]
 
     def _light(self) -> bool:
         return theme.current(self.canvas) == "light"
@@ -165,6 +184,9 @@ class Renderer:
     def _recolour(self, _: "tk.Event[tk.Misc]") -> None:
         for fill in LIGHT:
             self.canvas.itemconfigure(f"{self.tag}&&{fill}", fill=self.colour(fill))
+
+        for item, look in self.icons.items():
+            self.canvas.itemconfigure(item, image=self._icon(*look))
 
         self._draw_edge()
 

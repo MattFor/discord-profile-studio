@@ -37,7 +37,8 @@
 - Presence tab: edit the client ID, name, type, text, images, party, time and buttons. Each field is checked against
   Discord's limits while it changes.
 - Asset picker: load the image names of an application and choose one for the large or small image.
-- Presence card in the preview, with the large and small images.
+- Presence card in the preview, drawn as Discord draws it: the title of each activity type, party, time and progress bar,
+  and the name and icon of the application where the presence has none.
 - Custom start times: a start in the future counts down.
 - Tray icon with Show, Start/stop presence and Quit. Closing the window hides it in the tray; set `close_to_tray` to
   `false` to quit instead. Presence results show as notifications while the window is hidden, on Windows too.

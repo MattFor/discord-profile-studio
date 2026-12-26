@@ -199,13 +199,14 @@ def _kind(name: str, presentation: object) -> FieldType:
     return kind
 
 
-# Asset names, and IDs in case the config uses those, to their URLs
+# Asset names, and IDs in case the config uses those, to their URLs. Discord sends key and
+# asset_id, its documentation has name and id
 def _assets(resolved: object, application_id: str) -> dict[str, str]:
     found: dict[str, str] = {}
 
     for entry in cast("list[object]", resolved) if type(resolved) is list else []:
         asset = cast("dict[str, object]", entry) if type(entry) is dict else {}
-        key, name = asset.get("id"), asset.get("name")
+        key, name = asset.get("asset_id", asset.get("id")), asset.get("key", asset.get("name"))
 
         if type(key) is str and application_id:
             url = f"{ASSET_CDN}/{application_id}/{key}.png"
