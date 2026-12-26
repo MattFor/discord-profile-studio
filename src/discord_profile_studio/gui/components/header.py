@@ -5,6 +5,7 @@ from tkinter import font as tkfont, ttk
 from PIL import Image, ImageTk
 
 from discord_profile_studio.assets import ICON_SMALL
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.gui import shapes, theme
 from discord_profile_studio.gui.components import icons
 from discord_profile_studio.gui.components.tooltip import Tooltip
@@ -17,7 +18,7 @@ TICK_SIZE = 14
 TICKED = {"checkbutton", "radiobutton"}
 CHEVRON = (18, 12)
 NAME_WIDTH = 260
-UNSAVED = "Unsaved changes"
+UNSAVED = tr("Unsaved changes")
 
 
 # The strip at the top: the menus, and the open favourite with a list to open another one. macOS
@@ -58,7 +59,7 @@ class Header(ttk.Frame):
         names = tk.Menu(self.switcher, tearoff=False)
         names.configure(postcommand=lambda: list_favourites(names))
         self.switcher.configure(menu=names)
-        Tooltip(self.switcher, "Open another favourite")
+        Tooltip(self.switcher, tr("Open another favourite"))
         self.unsaved = ttk.Label(self, style="Header.TLabel", font=theme.SMALL_FONT)
         self.unsaved.pack(side="right")
 

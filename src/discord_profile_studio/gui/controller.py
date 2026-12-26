@@ -13,13 +13,15 @@ from discord_profile_studio.core.exceptions import (
     StorageError,
     ValidationError,
 )
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.core.validation import validate_client_id
-from discord_profile_studio.gui.history import Parts, differing, parts
+from discord_profile_studio.gui.history import PARTS, Parts, differing, parts
 from discord_profile_studio.gui.state import AppState
 from discord_profile_studio.importers.customrp import load_all, load_preset, load_settings
 from discord_profile_studio.models.favourite import Favourite
 from discord_profile_studio.rpc import background
 from discord_profile_studio.rpc.background import BackgroundPresence, Shown, Status
+from discord_profile_studio.rpc.switching import Switcher
 from discord_profile_studio.storage.document import free_name, from_text, to_text
 from discord_profile_studio.storage.repository import FavouriteRepository
 
@@ -29,8 +31,11 @@ _DIGITS = re.compile(r"(\d+)")
 class FavouriteConflictError(StorageError):
     def __init__(self, stored: Favourite, parts: Sequence[str]) -> None:
         super().__init__(
-            f"not saved, the {' and '.join(parts)} of {stored.name!r} also changed "
-            "outside this window"
+            tr(
+                "not saved, '{name}' also changed outside this window: {parts}",
+                name=stored.name,
+                parts=", ".join(PARTS[part] for part in parts),
+            )
         )
         self.stored: Favourite = stored
         self.parts: Sequence[str] = parts
@@ -75,7 +80,7 @@ def read_export(path: Path) -> list[Favourite]:
     try:
         return from_text(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError) as e:
-        msg = f"cannot read {path}: {e}"
+        msg = tr("cannot read {path}: {problem}", path=path, problem=e)
         raise StorageError(msg) from e
     except StorageError as e:
         msg = f"{path.name}: {e}"
@@ -94,6 +99,9 @@ class StudioController:
         self.repository: FavouriteRepository = repository
         # None where the window must not start or reach a presence, e.g. in tests
         self.presence: BackgroundPresence | None = presence
+        self.switcher: Switcher | None = (
+            None if presence is None else Switcher(repository, presence)
+        )
         self._clock: Callable[[], datetime] = clock
         # The last one, until it is brought back
         self.deleted: Deleted | None = None
@@ -150,7 +158,7 @@ class StudioController:
         new_name = new_name.strip()
 
         if not new_name:
-            msg = "a favourite needs a name"
+            msg = tr("a favourite needs a name")
             raise ValidationError(msg)
 
         if new_name == name:
@@ -231,7 +239,8 @@ class StudioController:
         found = [favourite for path in paths for favourite in read(path)]
 
         if not found:
-            msg = f"no favourites found in {', '.join(path.name for path in paths)}"
+            files = ", ".join(path.name for path in paths)
+            msg = tr("no favourites found in {files}", files=files)
             raise StorageError(msg)
 
         taken = {favourite.name for favourite in self.repository.all()}
@@ -252,19 +261,19 @@ class StudioController:
         try:
             path.write_text(text, encoding="utf-8", newline="\n")
         except OSError as e:
-            msg = f"cannot write {path}: {e}"
+            msg = tr("cannot write {path}: {problem}", path=path, problem=e)
             raise StorageError(msg) from e
 
     # Showing and exporting read the store, so only a saved favourite without unsaved changes
-    def check_current(self, doing: str = "showing") -> str:
+    def check_current(self) -> str:
         current = self.state.current
 
         if not current.name:
-            msg = f"save the favourite before {doing} it"
+            msg = tr("save the favourite first")
             raise ValidationError(msg)
 
         if self.state.dirty:
-            msg = f"save the changes to {current.name!r} before {doing} it"
+            msg = tr("save the changes to '{name}' first", name=current.name)
             raise ValidationError(msg)
 
         return current.name
@@ -277,7 +286,11 @@ class StudioController:
 
         # Other problems are left to Discord, most limits are assumed
         if problem is not None:
-            msg = f"cannot show {name!r}, check its client ID in the Presence tab: {problem}"
+            msg = tr(
+                "cannot show '{name}', check its client ID in the Presence tab: {problem}",
+                name=name,
+                problem=problem,
+            )
             raise ValidationError(msg)
 
         return presence.show(name)
@@ -303,7 +316,7 @@ class StudioController:
 
     def _presence(self) -> BackgroundPresence:
         if self.presence is None:
-            msg = "showing a presence is not available here"
+            msg = tr("showing a presence is not available here")
             raise RpcError(msg)
 
         return self.presence
@@ -325,7 +338,7 @@ class StudioController:
         name = name.strip()
 
         if not name:
-            msg = "a favourite needs a name"
+            msg = tr("a favourite needs a name")
             raise ValidationError(msg)
 
         now = self._clock()

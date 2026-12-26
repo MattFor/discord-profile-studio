@@ -1,14 +1,16 @@
 import os
 import secrets
+import sys
 import tempfile
 import threading
 import time
 from collections.abc import Iterator
-from io import RawIOBase
+from io import BytesIO, RawIOBase
 from pathlib import Path
 
 import pytest
 
+from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import DiscordUnavailableError
 from discord_profile_studio.rpc import PresenceClient, ipc
 from tests.conftest import DiscordIpc
@@ -203,3 +205,30 @@ def test_windows_presence_client_gives_up_on_a_discord_that_never_answers(
 
     assert time.monotonic() - started < 3
     assert not client.connected
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the pipes are named by the system")
+def test_the_setting_picks_one_of_several_clients(sock_dir: Path, monkeypatch: pytest.MonkeyPatch):
+    settings = config.defaults()
+    monkeypatch.setattr(config, "load", lambda: settings)
+    paths = [str(sock_dir / f"discord-ipc-{n}") for n in range(4)]
+    monkeypatch.setattr(ipc, "candidate_sockets", lambda: paths)
+    first, third = DiscordIpc(Path(paths[0])), DiscordIpc(Path(paths[2]))
+
+    try:
+        assert ipc.clients() == [1, 3]
+        opened: list[str] = []
+        monkeypatch.setattr(ipc, "_open", lambda path: opened.append(path) or BytesIO())
+
+        for settings.discord_client in (0, 3):
+            ipc.discover()
+
+        assert opened == [paths[0], paths[2]]
+    finally:
+        first.close()
+        third.close()
+
+    monkeypatch.setattr(ipc, "candidate_sockets", list)
+
+    with pytest.raises(DiscordUnavailableError, match="client 3 is not running"):
+        ipc.discover()

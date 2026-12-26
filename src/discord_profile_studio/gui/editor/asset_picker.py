@@ -2,6 +2,7 @@ import tkinter as tk
 from collections.abc import Callable
 from tkinter import ttk
 
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.core.validation import validate_client_id
 from discord_profile_studio.gui.components.background import run_in_background
 from discord_profile_studio.gui.editor.fields import (
@@ -16,9 +17,9 @@ from discord_profile_studio.gui.errors import unexpected
 from discord_profile_studio.models.presence import Asset
 from discord_profile_studio.rpc.assets import application_assets, forget_assets
 
-LOADING = "Loading the image names..."
-EMPTY = "This application has no uploaded images"
-CHANGED = "The client ID changed while the names loaded, load them again"
+LOADING = tr("Loading the image names...")
+EMPTY = tr("This application has no uploaded images")
+CHANGED = tr("The client ID changed while the names loaded, load them again")
 
 
 class AssetPicker(ttk.Frame):
@@ -42,19 +43,19 @@ class AssetPicker(ttk.Frame):
         self.pair = ttk.Frame(self, style="Panel.TFrame")
         self.text = LabelledEntry(
             self.pair,
-            f"{label} text",
+            tr("{label} text", label=label),
             limit=None,
             stacked=True,
             surface="Panel",
-            caption="Text on hover",
+            caption=tr("Text on hover"),
         )
         self.url = LabelledEntry(
             self.pair,
-            f"{label} link",
+            tr("{label} link", label=label),
             limit=None,
             stacked=True,
             surface="Panel",
-            caption="Link",
+            caption=tr("Link"),
         )
         # How loading the names went, apart from the marks on the fields
         self.notice = tk.StringVar()
@@ -66,7 +67,7 @@ class AssetPicker(ttk.Frame):
         self.key.grid(row=0, column=0, sticky="ew")
         # Inside the field, so it stays level with the entry when a problem shows below
         self.load_button = ttk.Button(
-            self.key, text="Load names", style="Panel.TButton", command=self.browse
+            self.key, text=tr("Load names"), style="Panel.TButton", command=self.browse
         )
         self.load_button.grid(row=1, column=1, sticky="ns", padx=(8, 0))
         # The problem wraps at the width of the whole field, mark() keeps the span
@@ -109,7 +110,7 @@ class AssetPicker(ttk.Frame):
         problem = validate_client_id(client_id)
 
         if problem is not None:
-            self._notify(f"Client ID: {problem}", error=True)
+            self._notify(tr("Client ID: {problem}", problem=problem), error=True)
             return
 
         generation = self._generation
@@ -143,7 +144,7 @@ class AssetPicker(ttk.Frame):
             self._notify(EMPTY)
         else:
             self.key.set_values(sorted(result))
-            self._notify(f"Image names loaded: {len(result)}")
+            self._notify(tr("Image names loaded: {count}", count=len(result)))
             self.on_listed()
 
     def _notify(self, text: str, *, error: bool = False) -> None:

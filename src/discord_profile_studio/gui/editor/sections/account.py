@@ -18,6 +18,7 @@ from discord_profile_studio.auth.store import (
 from discord_profile_studio.auth.token import Token, TokenKind
 from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import AuthError, StudioError, TokenNotFoundError
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.core.paths import token_file
 from discord_profile_studio.gui.components import icons
 from discord_profile_studio.gui.components.background import run_in_background
@@ -49,8 +50,8 @@ GAP = 8
 # The rail's key of the sign-in page, no account name can hold a null character
 SIGN_IN = "\0"
 FIND = "\0find"
-FACTS = ("Kind", "Application", "Scopes", "Expires", "Access token")
-LOCKED = "The encrypted token store is locked, unlock it to list its tokens"
+FACTS = (tr("Kind"), tr("Application"), tr("Scopes"), tr("Expires"), tr("Access token"))
+LOCKED = tr("The encrypted token store is locked, unlock it to list its tokens")
 
 
 @dataclass(slots=True, frozen=True)
@@ -88,12 +89,15 @@ def _rows(store: TokenStore) -> list[Row]:
 
 def _expiry(token: Token) -> str:
     if token.expires_at is None:
-        return "never"
+        return tr("never")
 
     # The time only matters while the token still works
     moment = token.expires_at.astimezone()
 
-    return f"{moment:%Y-%m-%d} (expired)" if token.expired else f"{moment:%Y-%m-%d %H:%M}"
+    if token.expired:
+        return tr("{date} (expired)", date=f"{moment:%Y-%m-%d}")
+
+    return f"{moment:%Y-%m-%d %H:%M}"
 
 
 def _facts(row: Row) -> dict[str, str]:
@@ -101,24 +105,24 @@ def _facts(row: Row) -> dict[str, str]:
     token = row.token
 
     if token is None:
-        return {"Application": application, "Expires": "unreadable"}
+        return {tr("Application"): application, tr("Expires"): tr("unreadable")}
 
     return {
-        "Kind": "widget bot" if row.widget else token.kind.value,
-        "Application": application,
-        "Scopes": " ".join(token.scopes or []),
-        "Expires": _expiry(token),
-        "Access token": mask(token.access_token),
+        tr("Kind"): tr("widget bot") if row.widget else token.kind.value,
+        tr("Application"): application,
+        tr("Scopes"): " ".join(token.scopes or []),
+        tr("Expires"): _expiry(token),
+        tr("Access token"): mask(token.access_token),
     }
 
 
 def _advice(row: Row) -> str:
     if row.token is None:
-        fix = "Remove it" if row.widget else "Sign out to remove it, then sign in again"
-        return f"{row.problem}\n{fix}."
+        fix = tr("Remove it.") if row.widget else tr("Sign out to remove it, then sign in again.")
+        return f"{row.problem}\n{fix}"
 
     if row.token.expired:
-        return (
+        return tr(
             "Discord no longer accepts this token. "
             "Sign in again with the same account name to replace it."
         )
@@ -129,18 +133,18 @@ def _advice(row: Row) -> str:
 def _item(row: Row, names: dict[str, str]) -> RailItem:
     token = row.token
     expired = token is not None and token.expired
-    title, summary = row.account, "Never expires"
+    title, summary = row.account, tr("Never expires")
 
     if row.widget:
         summary = row.account.removeprefix(WIDGET_PREFIX)
-        title = names.get(summary) or "Widget"
+        title = names.get(summary) or tr("Widget")
     elif token is not None and token.expires_at is not None:
-        summary = f"Until {token.expires_at.astimezone():%Y-%m-%d}"
+        summary = tr("Until {date}", date=f"{token.expires_at.astimezone():%Y-%m-%d}")
 
     if token is None or expired:
-        summary = "Expired" if expired else "Unreadable"
+        summary = tr("Expired") if expired else tr("Unreadable")
 
-    group = "Widget bots" if row.widget else "Accounts"
+    group = tr("Widget bots") if row.widget else tr("Accounts")
 
     return RailItem(row.account, title, summary, problem=token is None or expired, group=group)
 
@@ -197,7 +201,7 @@ class AccountSection(EditorSection):
         self.status = tk.StringVar()
         self.backend = tk.StringVar()
         self.backend_info = tk.StringVar(value=self._where())
-        self.refresh_text: tk.StringVar = tk.StringVar(value="Refresh")
+        self.refresh_text: tk.StringVar = tk.StringVar(value=tr("Refresh"))
 
         # Packed first, so at the minimum height the page shrinks, not the message
         self.message = _text(self, self.status, "TLabel")
@@ -209,7 +213,7 @@ class AccountSection(EditorSection):
 
         self.page = ttk.Frame(self.scroll.inner, style="Panel.TFrame", padding=PAGE_PADDING)
         self.page.pack(fill="x")
-        self.title = tk.StringVar(value="Accounts")
+        self.title = tk.StringVar(value=tr("Accounts"))
         _text(self.page, self.title, "Panel.Title.TLabel").pack(fill="x")
         self._build_home()
         self._build_details()
@@ -226,14 +230,14 @@ class AccountSection(EditorSection):
     # Shown while no token can be: before the first load, or with an empty, locked or broken store
     def _build_home(self) -> None:
         self.home = ttk.Frame(self.page, style="Panel.TFrame")
-        self.home_title: tk.StringVar = tk.StringVar(value="Accounts")
+        self.home_title: tk.StringVar = tk.StringVar(value=tr("Accounts"))
         self.home_note: tk.StringVar = tk.StringVar()
         _text(self.home, self.home_note, "Panel.Muted.TLabel").pack(fill="x")
         self.retry_button = ttk.Button(
             self.home, style="Panel.Accent.TButton", command=self.refresh
         )
         self.sign_in_button = ttk.Button(
-            self.home, text="Sign in...", style="Panel.Accent.TButton", command=self.sign_in
+            self.home, text=tr("Sign in..."), style="Panel.Accent.TButton", command=self.sign_in
         )
 
     def _build_details(self) -> None:
@@ -254,10 +258,10 @@ class AccountSection(EditorSection):
         self.advice_label: ttk.Label = _text(self.details, self.advice, "Panel.Muted.TLabel")
         self.advice_label.grid(row=len(FACTS), column=0, columnspan=2, sticky="ew", pady=(0, 14))
         self.sign_out_button = ttk.Button(
-            self.details, text="Sign out", style="Panel.Danger.TButton", command=self.sign_out
+            self.details, text=tr("Sign out"), style="Panel.Danger.TButton", command=self.sign_out
         )
         self.remove_button = ttk.Button(
-            self.details, text="Remove token", style="Panel.Danger.TButton", command=self.remove
+            self.details, text=tr("Remove token"), style="Panel.Danger.TButton", command=self.remove
         )
 
         for button in (self.sign_out_button, self.remove_button):
@@ -265,13 +269,13 @@ class AccountSection(EditorSection):
 
     def build_aside(self, master: tk.Misc) -> ttk.Frame:
         aside = ttk.Frame(master, padding=PAGE_PADDING)
-        ttk.Label(aside, text="Token store", style="Heading.TLabel").pack(anchor="w")
-        field = LabelledCombo(aside, "Backend", (AUTO, *BACKENDS), stacked=True)
+        ttk.Label(aside, text=tr("Token store"), style="Heading.TLabel").pack(anchor="w")
+        field = LabelledCombo(aside, tr("Backend"), (AUTO, *BACKENDS), stacked=True)
         field.variable = self.backend
         field.build()
         field.pack(fill="x", pady=(STACK_GAP, 0))
         self.backend_box = field.combo
-        self.use_button = ttk.Button(field, text="Use", command=self.use_backend)
+        self.use_button = ttk.Button(field, text=tr("Use"), command=self.use_backend)
         self.use_button.grid(row=1, column=1, sticky="ns", padx=(GAP, 0))
         _text(aside, self.backend_info, "Muted.TLabel").pack(fill="x", pady=(STACK_GAP, 0))
         self.refresh_button = ttk.Button(
@@ -285,7 +289,7 @@ class AccountSection(EditorSection):
 
     @staticmethod
     def _where() -> str:
-        return f"The encrypted store lives at {token_file()}."
+        return tr("The encrypted store lives at {path}.", path=token_file())
 
     # Accounts belong to no favourite: nothing to read or write, and no store access
     def read(self) -> None:
@@ -326,7 +330,7 @@ class AccountSection(EditorSection):
         self._show_setting()
         self._generation += 1
         generation = self._generation
-        self._busy("Reading the token store...")
+        self._busy(tr("Reading the token store..."))
         self.tokens.opened(lambda result: self._opened(result, generation))
 
     def _opened(self, opened: TokenStore | Exception, generation: int) -> None:
@@ -354,7 +358,7 @@ class AccountSection(EditorSection):
             rows = [] if store is None else _rows(store)
             return Listing(backend, availability(), rows, locked)
 
-        self._busy("Reading the token store...")
+        self._busy(tr("Reading the token store..."))
         run_in_background(self, work, lambda result: self._loaded(result, generation))
 
     def _loaded(self, result: Listing | Exception, generation: int) -> None:
@@ -372,25 +376,30 @@ class AccountSection(EditorSection):
 
         if result.locked:
             self._set_home(
-                "Token store is locked",
-                "The tokens show up here once the store is unlocked.",
-                "Unlock...",
+                tr("Token store is locked"),
+                tr("The tokens show up here once the store is unlocked."),
+                tr("Unlock..."),
             )
         else:
             self._set_home(
-                "No tokens yet",
-                "Sign in to add the first account, or let Find credentials take the tokens of "
-                "own applications.",
+                tr("No tokens yet"),
+                tr(
+                    "Sign in to add the first account, or let Find credentials take the tokens of "
+                    "own applications."
+                ),
             )
 
         self._render()
 
         available = ", ".join(name for name, ready in result.available.items() if ready)
-        state = " (locked)" if result.locked else ""
-        self.backend_info.set(
-            f"In use: {result.backend}{state}. Available: {available or 'none'}. {self._where()}"
+        used = (
+            tr("In use: {backend} (locked).", backend=result.backend)
+            if result.locked
+            else tr("In use: {backend}.", backend=result.backend)
         )
-        self.refresh_text.set("Unlock..." if result.locked else "Refresh")
+        found = tr("Available: {backends}.", backends=available or tr("none"))
+        self.backend_info.set(f"{used} {found} {self._where()}")
+        self.refresh_text.set(tr("Unlock...") if result.locked else tr("Refresh"))
 
         if self._note:
             self._say(self._note, problem=self._note_problem)
@@ -405,15 +414,24 @@ class AccountSection(EditorSection):
             return LOCKED
 
         if not listing.rows:
-            return f"No accounts are stored in the {listing.backend} backend"
+            return tr("No accounts are stored in the {backend} backend", backend=listing.backend)
 
         broken = [row for row in listing.rows if row.token is None]
-        summary = f"{len(listing.rows)} token(s) in the {listing.backend} backend"
 
         if broken:
-            summary += f", {len(broken)} could not be read: {broken[0].problem}"
+            return tr(
+                "Tokens in the {backend} backend: {count}. Not readable: {broken}, {problem}",
+                backend=listing.backend,
+                count=len(listing.rows),
+                broken=len(broken),
+                problem=broken[0].problem,
+            )
 
-        return summary
+        return tr(
+            "Tokens in the {backend} backend: {count}",
+            backend=listing.backend,
+            count=len(listing.rows),
+        )
 
     def _failed(self, error: Exception) -> None:
         # A cached key may no longer fit the file, the next use asks for the passphrase again
@@ -423,13 +441,13 @@ class AccountSection(EditorSection):
         self._idle()
         self._rows = []
         self._set_home(
-            "Token store cannot be read",
-            "The reason is shown at the bottom. Try again or choose another backend.",
-            "Try again",
+            tr("Token store cannot be read"),
+            tr("The reason is shown at the bottom. Try again or choose another backend."),
+            tr("Try again"),
         )
         # Nothing is known about the store any more
         self.backend_info.set(self._where())
-        self.refresh_text.set("Refresh")
+        self.refresh_text.set(tr("Refresh"))
         self._render()
         kept = f"{self._note}\n" if self._note and self._note_problem else ""
         self._say(kept + describe(error), problem=True)
@@ -474,8 +492,8 @@ class AccountSection(EditorSection):
         row = self._selected()
 
         if self.form is not None:
-            titles = {SIGN_IN: "Sign in with Discord", FIND: "Find credentials"}
-            self.title.set(titles.get(self.opened or "", "Sign out"))
+            titles = {SIGN_IN: tr("Sign in with Discord"), FIND: tr("Find credentials")}
+            self.title.set(titles.get(self.opened or "", tr("Sign out")))
             self._show(self.form)
         elif row is not None:
             self._show_token(row)
@@ -489,8 +507,10 @@ class AccountSection(EditorSection):
         names = self._names()
         accounts = [_item(row, names) for row in self._rows if not row.widget]
         bots = [_item(row, names) for row in self._rows if row.widget]
-        sign_in = RailItem(SIGN_IN, "Sign in", "Add an account", add=True, group="Accounts")
-        find = RailItem(FIND, "Find", "Bot tokens", icon=icons.SEARCH, group="Accounts")
+        sign_in = RailItem(
+            SIGN_IN, tr("Sign in"), tr("Add an account"), add=True, group=tr("Accounts")
+        )
+        find = RailItem(FIND, tr("Find"), tr("Bot tokens"), icon=icons.SEARCH, group=tr("Accounts"))
         items = [*accounts, sign_in, find, *bots]
         opened = next((item.key for item in items if item.key == self.opened), None)
 
@@ -545,7 +565,7 @@ class AccountSection(EditorSection):
 
         application_id = account.removeprefix(WIDGET_PREFIX)
 
-        return f"{(names or {}).get(application_id) or 'Widget'} ({application_id})"
+        return f"{(names or {}).get(application_id) or tr('Widget')} ({application_id})"
 
     def _selected(self) -> Row | None:
         return next((row for row in self._rows if row.account == self.opened), None)
@@ -617,9 +637,9 @@ class AccountSection(EditorSection):
             self._outdated = not self._leave(asked=True)
             self._render()
             self.tokens.forget()
-            self.refresh(note=f"The token backend is now {result}")
+            self.refresh(note=tr("The token backend is now {result}", result=result))
 
-        self._busy("Opening the token store...")
+        self._busy(tr("Opening the token store..."))
         run_in_background(self, work, finished)
 
     # A secret is long and shown once, so one that was typed does not go without a question
@@ -629,9 +649,9 @@ class AccountSection(EditorSection):
 
         with self.guard():
             return messagebox.askyesno(
-                "Sign-in not finished",
-                "Leave the sign-in?",
-                detail="The client secret in the form is lost.",
+                tr("Sign-in not finished"),
+                tr("Leave the sign-in?"),
+                detail=tr("The client secret in the form is lost."),
                 icon="warning",
                 default="no",
                 parent=self,
@@ -704,8 +724,12 @@ class AccountSection(EditorSection):
 
         with self.guard():
             sure = messagebox.askyesno(
-                "Sign out",
-                f"Remove the token of {row.account!r} from the {store.name} backend?",
+                tr("Sign out"),
+                tr(
+                    "Remove the token of '{account}' from the {name} backend?",
+                    account=row.account,
+                    name=store.name,
+                ),
                 parent=self,
             )
 
@@ -713,7 +737,11 @@ class AccountSection(EditorSection):
             self._delete(
                 store,
                 row.account,
-                f"Removed the token for {row.account!r} from the {store.name} backend",
+                tr(
+                    "Removed the token for '{account}' from the {name} backend",
+                    account=row.account,
+                    name=store.name,
+                ),
             )
 
     def remove(self) -> None:
@@ -726,15 +754,20 @@ class AccountSection(EditorSection):
 
         with self.guard():
             sure = messagebox.askyesno(
-                "Remove token",
-                f"Remove the bot token of {label}? "
-                "Adding or pushing that widget asks for it again.",
+                tr("Remove token"),
+                tr(
+                    "Remove the bot token of {label}? "
+                    "Adding or pushing that widget asks for it again.",
+                    label=label,
+                ),
                 parent=self,
             )
 
         if sure:
             self._unlocked(
-                lambda store: self._delete(store, row.account, f"Removed the bot token of {label}")
+                lambda store: self._delete(
+                    store, row.account, tr("Removed the bot token of {label}", label=label)
+                )
             )
 
     def _names(self) -> dict[str, str]:
@@ -746,7 +779,7 @@ class AccountSection(EditorSection):
             failed = isinstance(result, Exception)
             self.refresh(note=describe(result) if failed else message, problem=failed)
 
-        self._busy("Removing...")
+        self._busy(tr("Removing..."))
         run_in_background(self, partial(store.delete, account), finished)
 
     def _open_form(self, form: Form, key: str) -> None:

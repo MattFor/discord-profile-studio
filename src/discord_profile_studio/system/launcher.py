@@ -1,6 +1,8 @@
+import subprocess
 import sys
 import sysconfig
 from pathlib import Path
+from typing import Any
 
 TITLE = "Discord Profile Studio"
 # macOS and Windows tell programs apart by such an ID
@@ -36,3 +38,16 @@ def window_command() -> list[str]:
         python = python.with_name("pythonw.exe")
 
     return [str(python), "-m", "discord_profile_studio", "gui"]
+
+
+# A program that outlives this one
+def start(command: list[str]) -> subprocess.Popen[Any]:
+    quiet = subprocess.DEVNULL
+    # A detached venv launcher would give the real interpreter a visible console
+    detach: dict[str, Any] = (
+        {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
+        if sys.platform == "win32"
+        else {"start_new_session": True}
+    )
+
+    return subprocess.Popen(command, stdin=quiet, stdout=quiet, stderr=quiet, **detach)  # noqa: S603

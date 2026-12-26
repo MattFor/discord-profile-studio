@@ -1,6 +1,7 @@
 import traceback
 
 from discord_profile_studio.auth.redaction import scrub
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.core.logging import get
 
 log = get(__name__)
@@ -10,4 +11,4 @@ log = get(__name__)
 def unexpected(error: Exception) -> str:
     log.error("unexpected error\n%s", scrub("".join(traceback.format_exception(error))))
 
-    return f"Unexpected error: {type(error).__name__}"
+    return tr("Unexpected error: {__name__}", __name__=type(error).__name__)

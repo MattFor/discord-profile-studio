@@ -5,6 +5,7 @@ from typing import Protocol
 
 from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import ConfigError
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.core.logging import get
 from discord_profile_studio.gui.components.entry import bind_select_all
 from discord_profile_studio.gui.components.scrollable import ScrollableFrame
@@ -20,9 +21,9 @@ EDGE = (8, 12, 4, 8)
 ROW_GAP = 2
 BAR_GAP = 4
 PAGE = 10
-EMPTY = "No favourites yet. Save one, or import CustomRP presets from the File menu."
-NO_MATCH = "No favourite matches {query!r}"
-PLACEHOLDER = "Filter by name or tag"
+EMPTY = tr("No favourites yet. Save one, or import CustomRP presets from the File menu.")
+NO_MATCH = tr("No favourite matches {query!r}")
+PLACEHOLDER = tr("Filter by name or tag")
 
 log = get(__name__)
 
@@ -82,7 +83,7 @@ class FavouritesPanel(ttk.Frame):
 
         self.header = ttk.Frame(self, style="Sidebar.TFrame")
         self.header.pack(fill="x", pady=(0, 6))
-        title = ttk.Label(self.header, text="Favourites", style="Sidebar.Heading.TLabel")
+        title = ttk.Label(self.header, text=tr("Favourites"), style="Sidebar.Heading.TLabel")
         title.pack(side="left", padx=(PADDING, 0))
         self.count = ttk.Label(self.header, style="Sidebar.Muted.TLabel")
         self.count.pack(side="left", padx=(8, 0))
@@ -173,7 +174,11 @@ class FavouritesPanel(ttk.Frame):
             self.set_cursor(None)
 
         total = len(self.items)
-        self.count.configure(text=f"{len(shown)} of {total}" if query.strip() else str(total))
+        self.count.configure(
+            text=tr("{count} of {total}", count=len(shown), total=total)
+            if query.strip()
+            else str(total)
+        )
         self._show_placeholder()
         self._show_hint()
         self.refresh_marks()
@@ -284,22 +289,22 @@ class FavouritesPanel(ttk.Frame):
         _, label = _modifier(self)
         self.menu = tk.Menu(self, tearoff=False)
         self.menu.bind("<Unmap>", lambda _: self.after_idle(self._check_pointer))
-        self.menu.add_command(label="Load", command=lambda: self._on_target(self.activate))
+        self.menu.add_command(label=tr("Load"), command=lambda: self._on_target(self.activate))
         self.menu.add_command(
-            label="Rename", accelerator="F2", command=lambda: self._on_target(self.begin_rename)
+            label=tr("Rename"), accelerator="F2", command=lambda: self._on_target(self.begin_rename)
         )
         self.menu.add_command(
-            label="Duplicate",
+            label=tr("Duplicate"),
             accelerator=f"{label}D",
             command=lambda: self._on_target(lambda i: self.actions.duplicate(i.favourite.name)),
         )
         self.menu.add_command(
-            label="Export...",
+            label=tr("Export..."),
             command=lambda: self._on_target(lambda i: self.actions.export(i.favourite.name)),
         )
         self.menu.add_separator()
         self.menu.add_command(
-            label="Delete",
+            label=tr("Delete"),
             accelerator="Del",
             command=lambda: self._on_target(lambda i: self.actions.delete(i.favourite.name)),
         )

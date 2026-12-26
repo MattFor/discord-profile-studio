@@ -3,10 +3,16 @@ import time
 from collections.abc import Mapping
 from copy import deepcopy
 
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.models.favourite import Favourite
 
 # What an edit changes and a save writes
-PARTS = ("presence", "widgets", "profile", "tags")
+PARTS = {
+    "presence": tr("Presence"),
+    "widgets": tr("Widgets"),
+    "profile": tr("Profile"),
+    "tags": tr("Tags"),
+}
 # Changes closer together than this are one step, so typing is undone by the phrase
 TYPING_S = 0.6
 KEPT = 200

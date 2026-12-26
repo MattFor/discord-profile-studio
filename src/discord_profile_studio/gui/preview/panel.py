@@ -5,6 +5,7 @@ from tkinter import ttk
 
 from PIL import Image, ImageTk
 
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.core.paths import cache_dir
 from discord_profile_studio.gui import shapes, theme
 from discord_profile_studio.gui.components.scrollable import Glide
@@ -26,7 +27,7 @@ SCROLL_STEP = 24
 GRID_STEP = 16
 GRID_DOT = (7, 7)
 GRID = "drawing-board"
-EMPTY = "This favourite has no widgets"
+EMPTY = tr("This favourite has no widgets")
 EMPTY_INK = Ink(MUTED, BODY)
 
 

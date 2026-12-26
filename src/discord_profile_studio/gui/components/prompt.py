@@ -2,6 +2,7 @@ import tkinter as tk
 from collections.abc import Callable
 from tkinter import ttk
 
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.gui.components.entry import bind_select_all, select_all
 from discord_profile_studio.gui.components.status_bar import sentence
 
@@ -56,7 +57,7 @@ class TextPrompt(tk.Toplevel):
         buttons = ttk.Frame(body)
         buttons.pack(fill="x", pady=(10, 0))
         ttk.Button(buttons, text="OK", style="Accent.TButton", command=self.ok).pack(side="right")
-        ttk.Button(buttons, text="Cancel", command=self.cancel).pack(side="right", padx=(0, 8))
+        ttk.Button(buttons, text=tr("Cancel"), command=self.cancel).pack(side="right", padx=(0, 8))
 
         self.bind("<Return>", lambda _: self.ok())
         self.bind("<KP_Enter>", lambda _: self.ok())

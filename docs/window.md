@@ -73,6 +73,23 @@ The small line on the left is the console. It shows the last request of the stud
 the duration and the address. `IPC` marks a request to the Discord app on the computer. Rest the pointer on the line to
 see the last eight. The console never shows a token, the text of a request or the part of an address after the `?`.
 
+### Language
+
+View > Language... lists the languages. Type a part of the name to find one, and choose Use. The studio downloads the
+file of that language from `dps.mattfor.com`, and shows it after a restart. No other language is on the computer.
+
+The first start takes the language of the system by itself, and the quick guide names it. The studio opens in English when
+it does not have that language, or when the file cannot be reached.
+
+A new version of the studio gets the new file of the language at its start. A text without a translation shows in
+English, and so do this guide, the commands and most messages from Discord and the system.
+
+On Linux, the window toolkit cannot join letters or write from right to left. So Arabic, Bengali, Burmese, Hebrew, Hindi,
+Kannada, Malayalam, Persian, Punjabi, Tamil and Urdu are in the list only on Windows and macOS.
+
+The first translations are made by a machine. Corrections are welcome: see
+[Translations](https://github.com/MattFor/discord-profile-studio/blob/master/CONTRIBUTING.md#translations).
+
 ### Menus and keys
 
 | Action                | Key          |
@@ -202,6 +219,30 @@ Widgets show on a Discord profile. Each widget belongs to one application in the
    profile.
 4. Fill in the fields. Each value is checked while it changes.
 5. Choose Push widgets to send the values to the profile.
+
+### Automatic
+
+Presence > Switch automatically lets the studio pick the favourite. The Automatic page says when a favourite fits:
+
+- _While this program runs_: the name of a program, like `blender` or `blender.exe`.
+- _From_ and _Until_: local times of day, like `22:00`. An end before the start is on the next day.
+- _Turns_: the favourite takes turns with the others that take turns. Presence > Length of a turn sets the minutes.
+
+All conditions of a favourite have to hold. When several favourites fit, one with a program comes before one with a time
+of day, and that one before one that only takes turns. The studio acts only when the choice changes, so a presence that
+is started or stopped by hand stays as it is until then. When no favourite fits, the studio stops the one that it showed.
+
+This works while the studio runs, also in the tray.
+
+### Music from players
+
+Presence > Music from players shows what a music player on the computer plays. The favourite that is picked there gives
+the application, the images and the buttons. The page about the [command line](cli.md) says which players work.
+
+### Several Discord clients
+
+Presence > Discord client lists the clients that run on the computer, for example Discord and Discord PTB with two
+accounts. The presence goes to the one that is picked. _First that answers_ is right when only one runs.
 
 ### Design a widget
 

@@ -14,7 +14,16 @@ class Settings:
     # #rrggbb, empty for the one of the theme
     accent: str = ""
     animations: bool = True
+    # Empty until one is picked, the window is then in English
+    language: str = ""
     autoconnect: bool = False
+    # With several Discord clients open: which one, counted from 1, or 0 for the first that answers
+    discord_client: int = 0
+    # Show the favourite whose conditions hold, and how long each one has its turn
+    switching: bool = False
+    turn_minutes: int = 10
+    # The favourite that shows what the music players play, empty for none
+    player: str = ""
     autostart: bool = False
     start_minimized: bool = False
     close_to_tray: bool = True

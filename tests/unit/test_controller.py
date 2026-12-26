@@ -242,7 +242,9 @@ def test_saving_a_part_changed_on_both_sides_is_refused(
     state.current.widgets = [Widget(application_id="2")]
     state.dirty = True
 
-    with pytest.raises(FavouriteConflictError, match="the widgets of 'Coding' also changed"):
+    with pytest.raises(
+        FavouriteConflictError, match="'Coding' also changed outside this window: Widgets"
+    ):
         controller.save_current()
 
     assert repository.get("Coding").widgets == [Widget(application_id="1")]
@@ -500,11 +502,11 @@ def test_check_current_needs_a_saved_favourite_without_changes(
     assert controller.check_current() == "Coding"
 
     state.dirty = True
-    with pytest.raises(ValidationError, match="save the changes to 'Coding' before exporting"):
-        controller.check_current("exporting")
+    with pytest.raises(ValidationError, match="save the changes to 'Coding' first"):
+        controller.check_current()
 
     controller.new()
-    with pytest.raises(ValidationError, match="save the favourite before showing it"):
+    with pytest.raises(ValidationError, match="save the favourite first"):
         controller.check_current()
 
 

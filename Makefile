@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test build extension icons clean
+.PHONY: install lint format typecheck test build extension languages icons clean
 
 install:
 	pip install -e ".[dev]"
@@ -21,6 +21,10 @@ build:
 
 extension:
 	python tools/extension.py
+
+# After a change of a text in the window, or of a file in site/languages
+languages:
+	python tools/languages.py
 
 # Needs cairosvg, which is not in the dev extra
 icons:

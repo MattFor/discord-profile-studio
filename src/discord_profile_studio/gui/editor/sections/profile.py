@@ -4,6 +4,7 @@ from copy import deepcopy
 from pathlib import Path
 from tkinter import ttk
 
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.core.validation import PROFILE_LIMITS, validate_profile
 from discord_profile_studio.gui.components.rail import Rail, RailItem
 from discord_profile_studio.gui.components.rail_form import RailForm
@@ -27,7 +28,12 @@ from discord_profile_studio.models.profile import CAPTIONS, PICTURES, Profile
 from discord_profile_studio.storage import pictures
 from discord_profile_studio.system.discord_app import PROFILE_PLACE, open_profile_settings
 
-PAGES = {"text": "Text", "images": "Pictures", "colours": "Colours", "copy": "Copy to Discord"}
+PAGES = {
+    "text": tr("Text"),
+    "images": tr("Pictures"),
+    "colours": tr("Colours"),
+    "copy": tr("Copy to Discord"),
+}
 PAGE_OF = {
     "display_name": "text",
     "pronouns": "text",
@@ -40,19 +46,24 @@ PAGE_OF = {
     "accent_color": "colours",
     "extras": "colours",
 }
+# Called as in the settings of Discord
+NAMES = {name: tr(caption) for name, caption in CAPTIONS.items()}
 PANEL: Placing = {"stacked": True, "surface": "Panel"}
 PAGE_PADDING = (20, 18)
 SHOWN = 46
 
-COLOURS_HINT = "A picture banner and the two theme colours need Nitro."
-COPY_HINT = (
+COLOURS_HINT = tr("A picture banner and the two theme colours need Nitro.")
+COPY_HINT = tr(
     "Discord lets no program change a profile. Copy each value, and paste it in Discord "
-    f"under {PROFILE_PLACE}. A picture is copied as the path of its file, for the file dialog."
+    "under {place}. A picture is copied as the path of its file, for the file dialog.",
+    place=PROFILE_PLACE,
 )
-NOTHING = "This profile is empty. The other pages fill it."
-NO_APP = f"No Discord app opens links here. The settings are in Discord: {PROFILE_PLACE}"
-OPENED = "Discord shows its profile settings"
-USE_HINT = "Shows the presence, pushes the widgets and opens Discord's profile settings."
+NOTHING = tr("This profile is empty. The other pages fill it.")
+NO_APP = tr(
+    "No Discord app opens links here. The settings are in Discord: {place}", place=PROFILE_PLACE
+)
+OPENED = tr("Discord shows its profile settings")
+USE_HINT = tr("Shows the presence, pushes the widgets and opens Discord's profile settings.")
 
 
 class ProfileSection(EditorSection):
@@ -96,7 +107,9 @@ class ProfileSection(EditorSection):
         frame = ttk.Frame(master)
         self._wrapping(ttk.Label(frame, textvariable=self.status)).pack(fill="x")
         self.status.set(USE_HINT)
-        use = ttk.Button(frame, text="Use this profile", style="Accent.TButton", command=self.use)
+        use = ttk.Button(
+            frame, text=tr("Use this profile"), style="Accent.TButton", command=self.use
+        )
         use.pack(fill="x", pady=(8, 0))
         return frame
 
@@ -149,13 +162,13 @@ class ProfileSection(EditorSection):
         page = self._page("text")
         row = ttk.Frame(page, style="Panel.TFrame")
         row.pack(fill="x", pady=(STACK_GAP, 0))
-        name = LabelledEntry(row, CAPTIONS["display_name"], limit=None, **PANEL)
-        pronouns = LabelledEntry(row, CAPTIONS["pronouns"], limit=None, **PANEL)
+        name = LabelledEntry(row, NAMES["display_name"], limit=None, **PANEL)
+        pronouns = LabelledEntry(row, NAMES["pronouns"], limit=None, **PANEL)
         name.build()
         pronouns.build()
         side_by_side(row, name, pronouns)
-        about = LabelledText(page, CAPTIONS["about"], **PANEL)
-        status = LabelledEntry(page, CAPTIONS["status"], limit=None, **PANEL)
+        about = LabelledText(page, NAMES["about"], **PANEL)
+        status = LabelledEntry(page, NAMES["status"], limit=None, **PANEL)
 
         for field in (about, status):
             field.build()
@@ -167,8 +180,11 @@ class ProfileSection(EditorSection):
     def _build_pictures(self) -> None:
         page = self._page("images")
 
-        for name, hint in (("avatar", "Square, 128 x 128 or more"), ("banner", "17 to 6, as wide")):
-            field = PictureField(page, CAPTIONS[name], hint, self.guard)
+        for name, hint in (
+            ("avatar", tr("Square, 128 x 128 or more")),
+            ("banner", tr("17 to 6, as wide")),
+        ):
+            field = PictureField(page, NAMES[name], hint, self.guard)
             field.build()
             field.pack(fill="x", pady=(STACK_GAP, 0))
             self.pictures[name] = field
@@ -178,14 +194,14 @@ class ProfileSection(EditorSection):
         page = self._page("colours")
 
         for name in ("banner_color", "primary_color", "accent_color"):
-            field = LabelledColour(page, CAPTIONS[name], self.guard)
+            field = LabelledColour(page, NAMES[name], self.guard)
             field.build()
             field.pack(fill="x", pady=(STACK_GAP, 0))
             self._watch(name, field)
 
         hint = ttk.Label(page, text=COLOURS_HINT, style="Panel.Muted.TLabel")
         self._wrapping(hint).pack(fill="x", pady=(8, 0))
-        extras = LabelledEntry(page, CAPTIONS["extras"], limit=None, **PANEL)
+        extras = LabelledEntry(page, NAMES["extras"], limit=None, **PANEL)
         extras.build()
         extras.pack(fill="x", pady=(STACK_GAP, 0))
         self._watch("extras", extras)
@@ -196,7 +212,7 @@ class ProfileSection(EditorSection):
         self._wrapping(hint).pack(fill="x", pady=(8, 0))
         ttk.Button(
             page,
-            text="Open Discord's profile settings",
+            text=tr("Open Discord's profile settings"),
             style="Panel.TButton",
             command=self.open_discord,
         ).pack(anchor="w", pady=(12, 0))
@@ -205,7 +221,7 @@ class ProfileSection(EditorSection):
         rows.columnconfigure(0, weight=1)
         self.nothing = ttk.Label(rows, text=NOTHING, style="Panel.TLabel")
 
-        for name, caption in CAPTIONS.items():
+        for name, caption in NAMES.items():
             cell = ttk.Frame(rows, style="Panel.TFrame")
             shown = tk.StringVar(self)
             ttk.Label(cell, text=caption, style="Panel.Muted.TLabel").pack(anchor="w")
@@ -260,27 +276,26 @@ class ProfileSection(EditorSection):
     def _list_pages(self, problems: dict[str, str]) -> None:
         profile = self._profile
         text = " ".join((profile.display_name or profile.pronouns or profile.status).split())
-        kept = [CAPTIONS[name] for name in PICTURES if getattr(profile, name)]
+        kept = [NAMES[name] for name in PICTURES if getattr(profile, name)]
         colours = (profile.banner_color, profile.primary_color, profile.accent_color)
         count = len(self._filled())
         summaries = {
-            "text": text or "No name yet",
-            "images": ", ".join(kept) or "No pictures",
-            "colours": ", ".join(filter(None, colours)) or "No colours",
-            "copy": f"{count} value{'' if count == 1 else 's'}" if count else "Nothing yet",
+            "text": text or tr("No name yet"),
+            "images": ", ".join(kept) or tr("No pictures"),
+            "colours": ", ".join(filter(None, colours)) or tr("No colours"),
+            "copy": tr("Values: {count}", count=count) if count else tr("Nothing yet"),
         }
         items: list[RailItem] = []
 
         for key, title in PAGES.items():
             wrong = sum(PAGE_OF[name] == key for name in problems)
-            to_fix = f"{wrong} field{'' if wrong == 1 else 's'} to fix"
-            summary = to_fix if wrong else summaries[key]
+            summary = tr("To fix: {count}", count=wrong) if wrong else summaries[key]
             items.append(RailItem(key, title, summary, icon=key, problem=wrong > 0))
 
         self.rail.set_items(items)
 
     def _filled(self) -> list[str]:
-        return [name for name in CAPTIONS if self._text(name)]
+        return [name for name in NAMES if self._text(name)]
 
     # What goes to the clipboard: a picture as the path of its copy
     def _text(self, name: str) -> str:
@@ -307,8 +322,9 @@ class ProfileSection(EditorSection):
 
             text = self._text(name)
             kind = Path(text).suffix.removeprefix(".").upper()
-            line = f"{kind} picture" if name in PICTURES else " ".join(text.split())
+            picture = tr("{kind} picture", kind=kind)
+            line = picture if name in PICTURES else " ".join(text.split())
             shown.set(line if len(line) <= SHOWN else f"{line[: SHOWN - 1]}…")
-            button.configure(text="Copied" if (name, text) in self.copied else "Copy")
+            button.configure(text=tr("Copied") if (name, text) in self.copied else tr("Copy"))
             cell.grid(row=row, column=0, sticky="ew", pady=(0, 12))
             button.grid(row=row, column=1, sticky="e", padx=(12, 0), pady=(0, 12))

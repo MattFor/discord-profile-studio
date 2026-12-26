@@ -2,6 +2,7 @@ import tkinter as tk
 from contextlib import nullcontext
 from tkinter import ttk
 
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.gui.components.tabs import Tabs
 from discord_profile_studio.gui.editor.sections.account import AccountSection
 from discord_profile_studio.gui.editor.sections.base import EditorSection
@@ -20,10 +21,10 @@ SECTIONS: tuple[type[EditorSection], ...] = (
     AccountSection,
 )
 TITLES = {
-    Section.RPC: "Presence",
-    Section.WIDGETS: "Widgets",
-    Section.PROFILE: "Profile",
-    Section.ACCOUNT: "Account",
+    Section.RPC: tr("Presence"),
+    Section.WIDGETS: tr("Widgets"),
+    Section.PROFILE: tr("Profile"),
+    Section.ACCOUNT: tr("Account"),
 }
 # The tab that edits each part of a favourite
 TAB_OF = {

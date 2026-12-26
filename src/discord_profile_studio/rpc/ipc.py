@@ -5,13 +5,15 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from io import FileIO, RawIOBase
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from _typeshed import ReadableBuffer
 
-from discord_profile_studio.core.exceptions import DiscordUnavailableError
+from discord_profile_studio.core import config
+from discord_profile_studio.core.exceptions import ConfigError, DiscordUnavailableError
 
 TIMEOUT = 5.0
 # Seconds between checks for an answer on a Windows pipe
@@ -130,14 +132,38 @@ def _open(path: str) -> RawIOBase:
 
 
 def discover() -> RawIOBase:
+    try:
+        wanted = config.load().discord_client
+    except ConfigError:
+        wanted = 0
+
     for path in candidate_sockets():
+        if wanted and not path.endswith(f"-ipc-{wanted - 1}"):
+            continue
+
         try:
             return _open(path)
         except OSError:
             continue
 
-    msg = "Discord is not running, or its IPC socket could not be found"
+    msg = (
+        f"Discord client {wanted} is not running, and the settings name no other"
+        if wanted
+        else "Discord is not running, or its IPC socket could not be found"
+    )
     raise DiscordUnavailableError(msg)
+
+
+# The numbers of the Discord clients that run, as the setting counts them
+def clients() -> list[int]:
+    found: set[int] = set()
+
+    for path in candidate_sockets():
+        with suppress(OSError):
+            _open(path).close()
+            found.add(int(path.rpartition("-")[2]) + 1)
+
+    return sorted(found)
 
 
 def is_discord_running() -> bool:

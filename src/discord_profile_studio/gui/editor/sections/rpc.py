@@ -9,6 +9,7 @@ from tkinter import ttk
 
 from discord_profile_studio.core.entry import parse_number, parse_time
 from discord_profile_studio.core.exceptions import ValidationError
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.core.validation import MAX_BUTTONS, validate_presence
 from discord_profile_studio.gui.components.rail import Rail, RailItem
 from discord_profile_studio.gui.components.rail_form import RailForm
@@ -33,36 +34,38 @@ from discord_profile_studio.models.presence import (
     Presence,
     StatusDisplay,
     TimestampMode,
+    When,
 )
 
 TYPES = {
-    ActivityType.PLAYING: "Playing",
-    ActivityType.LISTENING: "Listening to",
-    ActivityType.WATCHING: "Watching",
-    ActivityType.COMPETING: "Competing in",
+    ActivityType.PLAYING: tr("Playing"),
+    ActivityType.LISTENING: tr("Listening to"),
+    ActivityType.WATCHING: tr("Watching"),
+    ActivityType.COMPETING: tr("Competing in"),
 }
 DISPLAYS = {
-    StatusDisplay.NAME: "Name",
-    StatusDisplay.STATE: "State",
-    StatusDisplay.DETAILS: "Details",
+    StatusDisplay.NAME: tr("Name"),
+    StatusDisplay.STATE: tr("State"),
+    StatusDisplay.DETAILS: tr("Details"),
 }
 MODES = {
-    TimestampMode.NONE: "None",
-    TimestampMode.SINCE_START: "Since the presence started",
-    TimestampMode.SINCE_CONNECT: "Since connecting to Discord",
-    TimestampMode.SINCE_UPDATE: "Since the last update",
-    TimestampMode.LOCAL_TIME: "Local time of day",
-    TimestampMode.CUSTOM: "Custom",
+    TimestampMode.NONE: tr("None"),
+    TimestampMode.SINCE_START: tr("Since the presence started"),
+    TimestampMode.SINCE_CONNECT: tr("Since connecting to Discord"),
+    TimestampMode.SINCE_UPDATE: tr("Since the last update"),
+    TimestampMode.LOCAL_TIME: tr("Local time of day"),
+    TimestampMode.CUSTOM: tr("Custom"),
 }
 
 # In rail order, each key is also the name of its icon
 PAGES = {
-    "application": "Application",
-    "text": "Text",
-    "images": "Images",
-    "party": "Party",
-    "time": "Time",
-    "buttons": "Buttons",
+    "application": tr("Application"),
+    "text": tr("Text"),
+    "images": tr("Images"),
+    "party": tr("Party"),
+    "time": tr("Time"),
+    "buttons": tr("Buttons"),
+    "when": tr("Automatic"),
 }
 # The page of a path in the model, by the path's first part
 PAGE_OF = {
@@ -79,12 +82,21 @@ PAGE_OF = {
     "party": "party",
     "timestamps": "time",
     "buttons": "buttons",
+    "when": "when",
 }
+TURNS = {False: tr("Takes no turns"), True: tr("Takes turns with the others")}
 PANEL: Placing = {"stacked": True, "surface": "Panel"}
 PAGE_PADDING = (20, 18)
 
-TIME_HINT = "Custom times are local, written as YYYY-MM-DD HH:MM:SS"
-MORE_BUTTONS = f"Buttons after number {MAX_BUTTONS} are kept, but cannot be edited here"
+WHEN_HINT = tr(
+    "Presence > Switch automatically shows the favourite whose conditions all hold. "
+    "A program counts more than a time of day, and a time more than taking turns."
+)
+TIME_HINT = tr("Custom times are local, written as YYYY-MM-DD HH:MM:SS")
+MORE_BUTTONS = tr(
+    "Buttons after number {count} are kept, but cannot be edited here",
+    count=MAX_BUTTONS,
+)
 
 CUSTOM_TIMES = ("timestamps.start", "timestamps.end")
 # Problems of a whole group are shown under its last field
@@ -133,18 +145,25 @@ def _listed(texts: Iterable[str], empty: str) -> str:
     return ", ".join(line for text in texts if (line := " ".join(text.split()))) or empty
 
 
+def _condition(when: When) -> str:
+    hours = f"{when.start or '00:00'} - {when.end or '24:00'}" if when.start or when.end else ""
+    turns = tr("Takes turns") if when.rotate else ""
+    return _listed([when.program, hours, turns], tr("Never"))
+
+
 def _summaries(presence: Presence) -> dict[str, str]:
     party = presence.party
 
     return {
-        "application": _listed([presence.name], "No name yet"),
-        "text": _listed([presence.details, presence.state], "No lines"),
-        "images": _listed([presence.large_image.key, presence.small_image.key], "No images"),
-        "party": f"{party.size} of {party.maximum}"
+        "application": _listed([presence.name], tr("No name yet")),
+        "text": _listed([presence.details, presence.state], tr("No lines")),
+        "images": _listed([presence.large_image.key, presence.small_image.key], tr("No images")),
+        "party": tr("{size} of {maximum}", size=party.size, maximum=party.maximum)
         if party.size and party.maximum
-        else "Not shown",
+        else tr("Not shown"),
         "time": MODES[presence.timestamps.mode],
-        "buttons": _listed([button.label for button in presence.buttons], "No buttons"),
+        "buttons": _listed([button.label for button in presence.buttons], tr("No buttons")),
+        "when": _condition(presence.when),
     }
 
 
@@ -190,6 +209,7 @@ class RpcSection(EditorSection):
         self._build_party()
         self._build_time()
         self._build_buttons()
+        self._build_when()
         self.read()
         self.open_page(next(iter(PAGES)))
 
@@ -274,27 +294,27 @@ class RpcSection(EditorSection):
 
     def _build_application(self) -> None:
         page = self._page("application")
-        self._add("client_id", LabelledEntry(page, "Client ID", limit=None, **PANEL), CLIENT_ID)
-        self._add("name", LabelledEntry(page, "Name", limit=None, **PANEL))
+        self._add("client_id", LabelledEntry(page, tr("Client ID"), limit=None, **PANEL), CLIENT_ID)
+        self._add("name", LabelledEntry(page, tr("Name"), limit=None, **PANEL))
         row = self._row(page)
-        kind = LabelledCombo(row, "Type", list(TYPES.values()), **PANEL)
-        shown = LabelledCombo(row, "Member list shows", list(DISPLAYS.values()), **PANEL)
+        kind = LabelledCombo(row, tr("Type"), list(TYPES.values()), **PANEL)
+        shown = LabelledCombo(row, tr("Member list shows"), list(DISPLAYS.values()), **PANEL)
         self._pair(row, kind, shown)
         self._watch("activity_type", kind, _choice(TYPES))
         self._watch("status_display", shown, _choice(DISPLAYS))
 
     def _build_text(self) -> None:
         page = self._page("text")
-        self._add("details", LabelledEntry(page, "Details", limit=None, **PANEL))
-        self._add("details_url", LabelledEntry(page, "Details link", limit=None, **PANEL))
-        self._add("state", LabelledEntry(page, "State", limit=None, **PANEL))
-        self._add("state_url", LabelledEntry(page, "State link", limit=None, **PANEL))
+        self._add("details", LabelledEntry(page, tr("Details"), limit=None, **PANEL))
+        self._add("details_url", LabelledEntry(page, tr("Details link"), limit=None, **PANEL))
+        self._add("state", LabelledEntry(page, tr("State"), limit=None, **PANEL))
+        self._add("state_url", LabelledEntry(page, tr("State link"), limit=None, **PANEL))
 
     def _build_images(self) -> None:
         page = self._page("images")
         self.pickers = []
 
-        for path, label in (("large_image", "Large image"), ("small_image", "Small image")):
+        for path, label in (("large_image", tr("Large image")), ("small_image", tr("Small image"))):
             picker = AssetPicker(page, label, lambda: self._presence.client_id)
             picker.build()
             picker.pack(fill="x", pady=(STACK_GAP, 0))
@@ -308,8 +328,8 @@ class RpcSection(EditorSection):
 
     def _build_party(self) -> None:
         row = self._row(self._page("party"))
-        size = LabelledEntry(row, "Size", limit=None, **PANEL)
-        maximum = LabelledEntry(row, "Maximum", limit=None, **PANEL)
+        size = LabelledEntry(row, tr("Size"), limit=None, **PANEL)
+        maximum = LabelledEntry(row, tr("Maximum"), limit=None, **PANEL)
         self._pair(row, size, maximum)
         self._watch("party.size", size, NUMBER)
         self._watch("party.maximum", maximum, NUMBER)
@@ -318,16 +338,36 @@ class RpcSection(EditorSection):
         page = self._page("time")
         self._add(
             "timestamps.mode",
-            LabelledCombo(page, "Time shown", list(MODES.values()), **PANEL),
+            LabelledCombo(page, tr("Time shown"), list(MODES.values()), **PANEL),
             _choice(MODES),
         )
         row = self._row(page)
-        start = LabelledEntry(row, "Custom start", limit=None, **PANEL)
-        end = LabelledEntry(row, "Custom end", limit=None, **PANEL)
+        start = LabelledEntry(row, tr("Custom start"), limit=None, **PANEL)
+        end = LabelledEntry(row, tr("Custom end"), limit=None, **PANEL)
         self._pair(row, start, end)
         self._watch("timestamps.start", start, TIME)
         self._watch("timestamps.end", end, TIME)
         self._note(page, "Panel.Muted.TLabel", TIME_HINT).pack(fill="x", pady=(8, 0))
+
+    def _build_when(self) -> None:
+        page = self._page("when")
+        self._add(
+            "when.program",
+            LabelledEntry(page, tr("While this program runs"), limit=None, **PANEL),
+            TEXT,
+        )
+        row = self._row(page)
+        start = LabelledEntry(row, tr("From"), limit=None, **PANEL)
+        end = LabelledEntry(row, tr("Until"), limit=None, **PANEL)
+        self._pair(row, start, end)
+        self._watch("when.start", start, TEXT)
+        self._watch("when.end", end, TEXT)
+        self._add(
+            "when.rotate",
+            LabelledCombo(page, tr("Turns"), list(TURNS.values()), **PANEL),
+            Format(lambda value: TURNS[bool(value)], lambda text: text == TURNS[True]),
+        )
+        self._note(page, "Panel.Muted.TLabel", WHEN_HINT).pack(fill="x", pady=(8, 0))
 
     def _build_buttons(self) -> None:
         page = self._page("buttons")
@@ -483,8 +523,7 @@ class RpcSection(EditorSection):
 
         for key, title in PAGES.items():
             count = counts[key]
-            to_fix = f"{count} field{'' if count == 1 else 's'} to fix"
-            summary = to_fix if count else summaries[key]
+            summary = tr("To fix: {count}", count=count) if count else summaries[key]
             items.append(RailItem(key, title, summary, icon=key, problem=count > 0))
 
         self.rail.set_items(items)
@@ -497,8 +536,10 @@ class RpcSection(EditorSection):
             group, *rest = path.split(".")
 
             if group == "buttons":
-                caption = "URL" if rest[-1:] == ["url"] else "label"
-                where = f"button {int(rest[0]) + 1} {caption}: " if rest else ""
+                number = int(rest[0]) + 1 if rest else 0
+                url = tr("Button {number} URL", number=number)
+                label = tr("Button {number} label", number=number)
+                where = f"{url if rest[-1:] == ['url'] else label}: " if rest else ""
                 lines.append(_sentence(where + problem))
 
         if len(self._presence.buttons) > MAX_BUTTONS:

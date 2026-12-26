@@ -4,6 +4,7 @@ from PIL import Image, ImageTk
 
 from discord_profile_studio.core.color import to_int
 from discord_profile_studio.core.exceptions import ValidationError
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.gui.motion import blend
 from discord_profile_studio.gui.preview.images import TOP, ImageStore, mask
 from discord_profile_studio.gui.preview.renderer import CARD, MUTED, TEXT, TILE, Ink, Renderer
@@ -18,7 +19,7 @@ RING = 6
 NAME_INK = Ink(TEXT, HEADING)
 LINE_INK = Ink(TEXT, "TkDefaultFont")
 MUTED_INK = Ink(MUTED, "TkDefaultFont")
-PLACEHOLDER = "Display name"
+PLACEHOLDER = tr("Display name")
 ABOUT_LINES = 8
 STATUS_LINES = 2
 # Without a banner Discord takes a colour from the avatar

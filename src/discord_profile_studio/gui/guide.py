@@ -3,6 +3,7 @@ from collections.abc import Callable
 from tkinter import font as tkfont, ttk
 
 from discord_profile_studio.assets import GUIDE
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.gui import theme
 from discord_profile_studio.gui.components.scrollable import ScrollableFrame
 from discord_profile_studio.gui.markdown import Block, Span, parse, plain, slug
@@ -32,7 +33,7 @@ class Guide(tk.Toplevel):
         self.owner = master
         self.browse = browse
         self.withdraw()
-        self.title(f"User guide - {TITLE}")
+        self.title(tr("User guide - {TITLE}", TITLE=TITLE))
         self.minsize(*MIN_SIZE)
         self.buttons: dict[str, ttk.Button] = {}
         self.tables: list[str] = []

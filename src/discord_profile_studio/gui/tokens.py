@@ -7,16 +7,17 @@ from discord_profile_studio.auth.encrypted_store import EncryptedFileStore
 from discord_profile_studio.auth.redaction import scrub
 from discord_profile_studio.auth.store import TokenStore, open_store
 from discord_profile_studio.core.exceptions import AuthError, StudioError
+from discord_profile_studio.core.language import tr
 from discord_profile_studio.gui.components import prompt
 from discord_profile_studio.gui.components.background import run_in_background
 from discord_profile_studio.gui.errors import unexpected
 
-TITLE = "Token store"
-ASK = "Passphrase of the encrypted token store"
-ASK_NEW = "Creating a new encrypted token store at {path}\n\nNew store passphrase"
-ASK_AGAIN = "Repeat the new passphrase"
-EMPTY = "The passphrase must not be empty"
-MISMATCH = "The two passphrases do not match"
+TITLE = tr("Token store")
+ASK = tr("Passphrase of the encrypted token store")
+ASK_NEW = tr("Creating a new encrypted token store at {path}\n\nNew store passphrase")
+ASK_AGAIN = tr("Repeat the new passphrase")
+EMPTY = tr("The passphrase must not be empty")
+MISMATCH = tr("The two passphrases do not match")
 
 # Held while a dialog is open, the window passes its own so nothing else runs behind the dialog
 type Guard = Callable[[], AbstractContextManager[None]]
