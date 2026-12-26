@@ -3,6 +3,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -127,6 +129,54 @@ def test_os_errors_are_one_line_without_a_traceback(tmp_path: Path):
     assert result.exit_code == 1
     assert "No such file or directory" in result.stderr
     assert "Traceback" not in result.output
+
+
+def test_an_os_error_without_a_file_is_one_line_without_its_secret(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    def refused() -> bool:
+        msg = "the session bus refused token=abcdefghijkl"
+        raise OSError(msg)
+
+    monkeypatch.setattr(tray_cli, "_studio_running", refused)
+
+    result = dps("tray", "status")
+
+    assert result.exit_code == 1
+    assert result.stderr.strip() == "error the session bus refused token=********ijkl"
+
+
+@pytest.mark.posix
+@pytest.mark.parametrize("command", ["config path", "presence pipe"])
+def test_a_reader_that_goes_away_ends_the_command_without_a_word(tmp_path: Path, command: str):
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+
+    with os.fdopen(write_end, "wb") as gone:
+        result = subprocess.run(  # noqa: S603
+            [sys.executable, "-m", "discord_profile_studio", *command.split()],
+            input=b"{}\n",
+            stdout=gone,
+            stderr=subprocess.PIPE,
+            env={**os.environ, "HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path)},
+            check=False,
+        )
+
+    assert (result.returncode, result.stderr) == (1, b"")
+
+
+def test_a_dps_file_that_cannot_be_read_is_named(repository: FavouriteRepository, tmp_path: Path):
+    broken, empty = tmp_path / "broken.json", tmp_path / "empty.json"
+    broken.write_text("{broken")
+    empty.write_text('{"version": 1, "favourites": []}')
+
+    unreadable = dps("fav", "import", "--source", "dps", str(broken))
+    nothing = dps("fav", "import", "--source", "dps", str(empty))
+
+    assert (unreadable.exit_code, nothing.exit_code) == (1, 1)
+    assert "broken.json: not valid JSON" in unreadable.stderr
+    assert "no favourites found in empty.json" in nothing.stderr
+    assert repository.all() == []
 
 
 def test_a_file_that_is_not_text_fails_cleanly(tmp_path: Path):
@@ -491,6 +541,23 @@ def test_a_terminal_prompt_goes_to_stderr(monkeypatch: pytest.MonkeyPatch, token
     assert "Bot token" in result.stderr
 
 
+def test_a_terminal_question_goes_to_stderr_and_takes_the_answer(
+    monkeypatch: pytest.MonkeyPatch, repository: FavouriteRepository
+):
+    monkeypatch.setattr(console_cli, "interactive", lambda: True)
+    repository.add(Favourite(name="Coding"))
+
+    kept = dps("fav", "delete", "Coding", prompt="\n")
+    assert len(repository.all()) == 1
+
+    removed = dps("fav", "delete", "Coding", prompt="y\n")
+
+    assert repository.all() == []
+    assert (kept.exit_code, removed.exit_code) == (0, 0)
+    assert "'Coding'" in removed.stderr
+    assert "[y/N]" in removed.stderr
+
+
 def test_bad_backend_is_a_usage_error_before_any_prompt():
     result = dps("widget", "token", "--backend", "floppy", prompt="secret\n")
 
@@ -534,6 +601,18 @@ def test_completion_of_names_and_widget_ids(repository: FavouriteRepository):
 
     assert options.complete_favourite("Co") == ["Coding"]
     assert ids.stdout.split() == ["111", WIDGET_APP]
+
+
+def test_completion_of_the_import_formats():
+    env = {
+        "_DPS_COMPLETE": "complete_bash",
+        "COMP_WORDS": "dps fav import --source c",
+        "COMP_CWORD": "4",
+    }
+
+    result = runner.invoke(app, [], env=env, prog_name="dps")
+
+    assert result.stdout.split() == ["customrp"]
 
 
 def test_streams_that_cannot_encode_a_name_do_not_crash(monkeypatch: pytest.MonkeyPatch):
@@ -603,6 +682,65 @@ def test_git_bash_secret_prompt_repeats_when_confirmation_does_not_match(
     assert "do not match" in stderr.getvalue()
 
 
+def test_git_bash_secret_prompt_asks_again_after_an_empty_answer(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(console_cli, "_msys_pty", lambda _: True)
+    monkeypatch.setattr(console_cli, "_stty", lambda _: True)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\n\ns3cr3t\n"))
+
+    assert console_cli.ask("Bot token", secret=True) == "s3cr3t"
+
+
+def test_git_bash_secret_prompt_turns_the_echo_on_again_when_the_input_ends(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    stty_modes: list[str] = []
+    monkeypatch.setattr(console_cli, "_msys_pty", lambda _: True)
+    monkeypatch.setattr(console_cli, "_stty", lambda mode: stty_modes.append(mode) or True)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+
+    with pytest.raises(console_cli.typer.Abort):
+        console_cli.ask("Bot token", secret=True)
+
+    assert stty_modes == ["-echo", "echo"]
+
+
+@pytest.mark.posix
+def test_git_bash_secret_prompt_hides_the_input_of_a_real_terminal(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    import pty  # noqa: PLC0415
+    import termios  # noqa: PLC0415
+
+    keyboard, terminal = pty.openpty()
+
+    def echoes() -> bool:
+        return bool(termios.tcgetattr(terminal)[3] & termios.ECHO)
+
+    hidden: list[bool] = []
+
+    def type_once_hidden() -> None:
+        deadline = time.monotonic() + 5
+
+        while echoes() and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+        hidden.append(not echoes())
+        os.write(keyboard, b"s3cr3t\n")
+
+    monkeypatch.setattr(console_cli, "_msys_pty", lambda _: True)
+
+    with os.fdopen(terminal, "r") as stdin:
+        monkeypatch.setattr(sys, "stdin", stdin)
+        assert echoes()
+        threading.Thread(target=type_once_hidden, daemon=True).start()
+
+        assert console_cli.ask("Bot token", secret=True) == "s3cr3t"
+        assert hidden == [True]
+        assert echoes()
+
+    os.close(keyboard)
+
+
 def test_git_bash_secret_prompt_refuses_to_echo_when_stty_is_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -623,9 +761,16 @@ def test_git_bash_confirm_writes_prompt_to_stderr_and_defaults_to_no(
     monkeypatch.setattr(sys, "stdin", io.StringIO("\n"))
     assert console_cli.confirm("Delete 'Coding'?") is False
 
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    assert console_cli.confirm("Delete 'Coding'?") is False
+
     monkeypatch.setattr(sys, "stdin", io.StringIO("yes\n"))
     assert console_cli.confirm("Delete 'Coding'?") is True
     assert "Delete 'Coding'? [y/N]:" in stderr.getvalue()
+
+    monkeypatch.setattr(sys, "stdin", io.StringIO("maybe\ny\n"))
+    assert console_cli.confirm("Delete 'Coding'?") is True
+    assert "invalid input" in stderr.getvalue()
 
 
 @pytest.mark.windows

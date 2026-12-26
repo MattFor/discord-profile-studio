@@ -1,4 +1,6 @@
 import asyncio
+import json
+import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -59,6 +61,40 @@ def test_an_agent_reads_why_a_presence_was_refused(source: PresenceSource, clien
     assert result.is_error
     assert "details: use at most 128 characters" in result.content[0].text
     assert client.sent == []
+
+
+def test_an_agent_reads_why_the_favourites_cannot_be_listed(source: PresenceSource, store: Path):
+    store.write_text("{broken", encoding="utf-8")
+
+    result = call(source, "list_favourites")
+
+    assert result.is_error
+    assert "not valid JSON" in result.content[0].text
+
+
+def test_a_real_process_speaks_mcp_on_stdin_and_stdout():
+    hello = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        },
+    }
+
+    result = subprocess.run(
+        [sys.executable, "-m", "discord_profile_studio", "mcp"],
+        input=json.dumps(hello) + "\n",
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+
+    (answer,) = map(json.loads, result.stdout.splitlines())
+    assert answer["result"]["serverInfo"]["name"] == "discord-profile-studio"
 
 
 @pytest.mark.parametrize("found", [None, ModuleType("mcp.server")], ids=["none", "version-1"])
