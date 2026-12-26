@@ -51,6 +51,11 @@
 - A Discord socket that belongs to another user of the computer is ignored.
 - An encrypted token store with an extreme iteration count is refused instead of blocking for hours.
 - A damaged token store or an invalid token reply gives an error message instead of a traceback.
+- `dps presence run` and `dps presence apply` refuse an incomplete client ID. A presence that starts in the background
+  warns when Discord is not running.
+- `dps fav save` checks a second button that has no first one, and warns about a start or end time that the time mode
+  does not use.
+- The login entry stays as it was when switching autostart fails.
 
 ## [1.0.0] - 19:24 CEST 23-08-2026
 
