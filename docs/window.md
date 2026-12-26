@@ -193,7 +193,9 @@ A click on Start/stop presence while the presence starts or stops waits until th
 
 While the window is hidden or in the back, the studio sends a desktop notification for the result of a presence
 action. Linux needs `notify-send` or `gdbus` for it. On Windows it comes from the tray icon, so there is none with
-`--no-tray`.
+`--no-tray`. On macOS, start the studio from the application that `dps menu install` makes. macOS then asks once to
+allow the notifications, which have the name of the studio. A click on one opens the window. In other cases they come
+from Script Editor.
 
 ### Close to tray
 
