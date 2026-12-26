@@ -1,4 +1,5 @@
 import queue
+import tkinter as tk
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING
 
@@ -31,6 +32,7 @@ class TrayBridge:
         self.actions: queue.Queue[Action] = queue.Queue()
         self.closed = False
         self.poll_job: str | None = None
+        self.menu_shown: tk.Menu | None = None
 
     @property
     def tray_alive(self) -> bool:
@@ -47,6 +49,24 @@ class TrayBridge:
             toggle_presence=self.toggle_presence,
             quit_app=self.root.request_quit,
         )
+
+    # Safe from any thread
+    def popup(self, x: int, y: int) -> None:
+        self.enqueue(lambda: self.show_menu(x, y))
+
+    def show_menu(self, x: int, y: int) -> None:
+        if self.menu_shown is not None:
+            self.menu_shown.destroy()
+
+        self.menu_shown = tk.Menu(self.root, tearoff=False)
+
+        for item in self.menu().items:
+            if item.separator:
+                self.menu_shown.add_separator()
+            else:
+                self.menu_shown.add_command(label=item.label, command=item.action or "")
+
+        self.menu_shown.tk_popup(x, y)
 
     def install(self, *, minimized: bool = False) -> None:
         self.root.on_quit = self.quit
