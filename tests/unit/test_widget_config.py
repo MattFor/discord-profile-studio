@@ -1,3 +1,6 @@
+import json
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -171,20 +174,77 @@ def test_applied_keeps_the_values_that_fit_and_takes_the_sample_over_them():
     assert applied.surfaces == config.surfaces
 
 
-def test_a_file_holds_a_copied_config_or_sample_data():
+@pytest.mark.parametrize("config", [{}, {"surfaces": {"widget_top": {}}}])
+def test_a_config_without_fields_never_takes_stored_values_with_it(config: dict[str, object]):
+    empty = read_config(config)
+    widget = Widget(APP, "Stats", [WidgetField("rank", FieldType.TEXT, "Gold")])
+
+    with pytest.raises(WidgetError, match=r"delete the stored values of: rank; to drop them"):
+        empty.applied(widget, [])
+
+    widget.fields[0].value = " "
+    assert empty.applied(widget, []).fields == []
+
+
+def test_a_fallback_has_no_fallback_of_its_own():
+    entry = data("rank")
+    for _ in range(5000):
+        entry = data("rank", fallback=entry)
+
+    slot = slot_of(entry)
+
+    assert slot is not None
+    assert slot.fallback == Slot(Source.DATA, FieldType.TEXT, "rank")
+
+
+@pytest.fixture
+def file(tmp_path: Path) -> Callable[[str | bytes], Path]:
+    def write(content: str | bytes) -> Path:
+        path = tmp_path / "widget.json"
+        path.write_bytes(content.encode() if isinstance(content, str) else content)
+        return path
+
+    return write
+
+
+def test_a_file_holds_a_copied_config_or_sample_data(file: Callable[[str | bytes], Path]):
     copied = {"_type": "discord-widget", "version": 2, "assets": {}, **WIDGET_CONFIG}
-    config, sample = read_file(copied)
+    config, sample = read_file(file("\ufeff" + json.dumps(copied)))
 
     assert config is not None
     assert list(config.fields) == ["rank", "level", "cover"]
     assert sample == []
-    assert read_file({"data": {"dynamic": [{"name": "a", "type": 1, "value": "x"}]}}) == (
+    assert read_file(file('{"data": {"dynamic": [{"name": "a", "type": 1, "value": "x"}]}}')) == (
         None,
         [WidgetField("a", FieldType.TEXT, "x")],
     )
 
 
-@pytest.mark.parametrize("content", [{}, [], "x", None, {"name": "x"}])
-def test_any_other_file_is_refused(content: object):
-    with pytest.raises(WidgetError, match="expected a copied widget config or sample data"):
-        read_file(content)
+@pytest.mark.parametrize("content", ["{}", "[]", '"x"', "null", '{"name": "x"}'])
+def test_any_other_file_is_refused(file: Callable[[str | bytes], Path], content: str):
+    with pytest.raises(WidgetError, match=r"widget\.json: expected a copied widget config or"):
+        read_file(file(content))
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        pytest.param("{", "not valid JSON", id="cut-off"),
+        pytest.param("", "not valid JSON", id="empty"),
+        pytest.param(b"\xff\xfe\x00", "cannot read", id="not-utf-8"),
+        pytest.param('{"data": {"primary": {"\\ud800": 1}}}', "cannot read", id="half-a-pair"),
+        pytest.param('{"data": ' + "9" * 5000 + "}", "not valid JSON", id="huge-number"),
+        pytest.param("[" * 200_000, "not valid JSON", id="deep"),
+        pytest.param('{"surfaces": 5}', "surfaces is not an object", id="wrong-shape"),
+    ],
+)
+def test_a_file_from_anybody_ends_in_a_message(
+    file: Callable[[str | bytes], Path], content: str | bytes, message: str
+):
+    with pytest.raises(WidgetError, match=message):
+        read_file(file(content))
+
+
+def test_a_file_that_is_gone_ends_in_a_message(tmp_path: Path):
+    with pytest.raises(WidgetError, match=r"cannot read widget\.json"):
+        read_file(tmp_path / "widget.json")

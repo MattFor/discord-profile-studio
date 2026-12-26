@@ -251,10 +251,11 @@ def _body(response: httpx.Response) -> Any:
         return None
 
 
-def _code(response: httpx.Response) -> object:
+def _code(response: httpx.Response) -> int | None:
     body = _body(response)
+    code = cast("dict[str, object]", body).get("code") if type(body) is dict else None
 
-    return cast("dict[str, object]", body).get("code") if type(body) is dict else None
+    return code if type(code) is int else None
 
 
 def _explain(response: httpx.Response, hints: Mapping[int, str]) -> str:
@@ -274,10 +275,14 @@ def _explain(response: httpx.Response, hints: Mapping[int, str]) -> str:
     if reasons:
         text += f" ({'; '.join(reasons)})"
 
-    code, wait = error.get("code"), error.get("retry_after")
-    hint = hints.get(code) if type(code) is int else None
+    code, wait = _code(response), error.get("retry_after")
+    hint = hints.get(code) if code is not None else None
 
-    if response.status_code == RATE_LIMITED and isinstance(wait, int | float):
+    if (
+        response.status_code == RATE_LIMITED
+        and isinstance(wait, int | float)
+        and math.isfinite(wait)
+    ):
         hint = f"try again in {math.ceil(wait)} s"
 
     return f"{text}, {hint}" if hint else text

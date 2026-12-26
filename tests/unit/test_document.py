@@ -63,7 +63,14 @@ def test_dumps_refuses_duplicate_names(favourite: Favourite):
         document.to_text([favourite, dataclasses.replace(favourite)])
 
 
-@pytest.mark.parametrize("text", ["", "   \n", "{", '{"version": 1,'])
+@pytest.mark.parametrize(
+    "text",
+    [
+        *("", "   \n", "{", '{"version": 1,'),
+        pytest.param("9" * 5000, id="huge-number"),
+        pytest.param("[" * 200_000, id="deep"),
+    ],
+)
 def test_loads_refuses_text_that_is_not_json(text: str):
     with pytest.raises(StorageError, match=re.escape("not valid JSON")):
         document.from_text(text)

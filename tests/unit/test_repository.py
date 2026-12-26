@@ -80,6 +80,20 @@ def test_all_reads_a_file_with_a_bom(store: Path, favourite: Favourite):
     assert FavouriteRepository(store).all() == [favourite]
 
 
+def test_text_that_utf8_cannot_hold_is_refused_and_leaves_the_file(
+    store: Path, favourite: Favourite
+):
+    repo = FavouriteRepository(store)
+    repo.add(favourite)
+    before, files = store.read_bytes(), sorted(store.parent.iterdir())
+
+    with pytest.raises(StorageError, match=re.escape("cannot write")):
+        repo.add(dataclasses.replace(favourite, name="Half a pair \ud83d"))
+
+    assert store.read_bytes() == before
+    assert sorted(store.parent.iterdir()) == files
+
+
 def test_add_then_get_returns_the_favourite(store: Path, favourite: Favourite):
     repo = FavouriteRepository(store)
     repo.add(favourite)

@@ -1,4 +1,3 @@
-import json
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, override
@@ -27,10 +26,10 @@ from discord_profile_studio.cli.options import (
     Command,
     complete_field,
 )
-from discord_profile_studio.core.exceptions import StorageError, TokenNotFoundError, WidgetError
+from discord_profile_studio.core.exceptions import TokenNotFoundError
 from discord_profile_studio.core.paths import favourites_file
 from discord_profile_studio.models.favourite import Favourite
-from discord_profile_studio.models.widget import Source, Widget, WidgetField
+from discord_profile_studio.models.widget import Source, Widget
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.storage.serializers import widget_to_dict
 from discord_profile_studio.widgets.api import (
@@ -97,18 +96,6 @@ def _places(config: WidgetConfig, name: str) -> list[str]:
 
 def _label(widget: Widget) -> str:
     return widget.name or f"Widget {widget.application_id}"
-
-
-def _file(path: Path) -> tuple[WidgetConfig | None, list[WidgetField]]:
-    try:
-        data: object = json.loads(path.read_text(encoding="utf-8-sig"))
-    except json.JSONDecodeError as e:
-        fail(f"{path}: not valid JSON: {e}")
-    except UnicodeDecodeError as e:
-        msg = f"cannot read {path}: {e}"
-        raise StorageError(msg) from e
-
-    return read_file(data)
 
 
 @app.command(
@@ -257,8 +244,11 @@ def add(
 
     repository = _repository()
     repository.get(favourite)
-    given = _file(sample)[1] if sample else []
-    wanted, name, icon = _file(config)[0] if config else None, "", ""
+    mistaken, given = read_file(sample) if sample else (None, [])
+    wanted, name, icon = read_file(config)[0] if config else None, "", ""
+
+    if mistaken is not None:
+        fail(f"{sample}: a widget config, use --config for it")
 
     if config and wanted is None:
         fail(f"{config}: not a widget config, use --sample for sample data")
@@ -289,13 +279,6 @@ def add(
         for field in held.fields
         if field.value.strip() and not fits(field, layout(widget.fields))
     )
-
-    if dropped and not widget.fields:
-        msg = (
-            f"the widget config of {application_id} has no data fields, updating would delete "
-            f"the stored values of: {dropped}; to drop them, use: dps widget remove"
-        )
-        raise WidgetError(msg)
 
     if current is None:
         stored.widgets.append(widget)

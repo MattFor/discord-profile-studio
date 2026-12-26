@@ -37,7 +37,8 @@ def free_name(name: str, taken: Collection[str]) -> str:
 def from_text(text: str) -> list[Favourite]:
     try:
         data: object = json.loads(text, object_pairs_hook=_unique_keys)
-    except json.JSONDecodeError as e:
+    # Also a number of thousands of digits, and lists nested too deep
+    except (ValueError, RecursionError) as e:
         msg = f"not valid JSON: {e}"
         raise StorageError(msg) from e
     if type(data) is not dict:

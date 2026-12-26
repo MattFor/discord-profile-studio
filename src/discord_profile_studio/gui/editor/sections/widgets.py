@@ -1,4 +1,3 @@
-import json
 import threading
 import tkinter as tk
 import webbrowser
@@ -550,28 +549,21 @@ class WidgetsSection(EditorSection):
         if path is None:
             return
 
-        try:
-            config, sample = read_file(json.loads(path.read_text(encoding="utf-8-sig")))
-        except json.JSONDecodeError as e:
-            self.status.set(f"{path.name}: not valid JSON: {e}")
-            return
-        except (OSError, UnicodeDecodeError) as e:
-            self.status.set(f"could not read {path.name}: {e}")
-            return
-        except WidgetError as e:
-            self.status.set(f"{path.name}: {e}")
-            return
-
         index = self._index(application_id)
-
         current = Widget(application_id) if index is None else self.cards[index].model()
 
-        if config is not None:
-            widget = config.applied(replace(current, name=current.name or config.name), [])
-        else:
-            # Later entries win in fit, so the sample's values replace the stored ones
-            wanted = layout(sample if index is None else current.fields)
-            widget = replace(current, fields=fit([*current.fields, *sample], wanted))
+        try:
+            config, sample = read_file(path)
+
+            if config is not None:
+                widget = config.applied(replace(current, name=current.name or config.name), [])
+            else:
+                # Later entries win in fit, so the sample's values replace the stored ones
+                wanted = layout(sample if index is None else current.fields)
+                widget = replace(current, fields=fit([*current.fields, *sample], wanted))
+        except WidgetError as e:
+            self.status.set(str(e))
+            return
 
         self._place(index, widget)
         self.application.variable.set("")
@@ -659,9 +651,15 @@ class WidgetsSection(EditorSection):
         # The values as they are now, so nothing typed while Discord answered is lost
         index = self._index(application.id)
         known = [] if index is None else self.cards[index].model().fields
-        widget = config.applied(
-            Widget(application.id, application.name, known, application.icon), []
-        )
+
+        try:
+            widget = config.applied(
+                Widget(application.id, application.name, known, application.icon), []
+            )
+        except WidgetError as e:
+            self.status.set(str(e))
+            return
+
         self._place(index, widget)
 
         # Another ID typed meanwhile stays

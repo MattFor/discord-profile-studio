@@ -357,6 +357,23 @@ def test_add_refuses_sample_data_as_a_config(repository: FavouriteRepository, tm
     assert repository.get("Coding").widgets == []
 
 
+@pytest.mark.parametrize("offline", [True, False])
+def test_add_refuses_a_config_as_sample_data(
+    repository: FavouriteRepository, discord: FakeDiscord, tmp_path: Path, *, offline: bool
+):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(WIDGET_CONFIG))
+
+    result = dps(
+        "add", "Coding", WIDGET_APP, "--sample", str(path), *(["--offline"] if offline else [])
+    )
+
+    assert result.exit_code == 1
+    assert "a widget config, use --config for it" in " ".join(result.output.split())
+    assert repository.get("Coding").widgets == []
+    assert discord.calls == []
+
+
 @pytest.mark.usefixtures("discord")
 def test_add_stores_the_layout_and_icon_for_the_preview(
     repository: FavouriteRepository, discord: FakeDiscord

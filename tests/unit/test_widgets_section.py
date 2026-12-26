@@ -1172,7 +1172,7 @@ def test_a_sample_fills_an_existing_widget_where_it_fits(
         (b"{}", "sample.json: expected a copied widget config or sample data"),
         (b'{"data": {}}', "sample.json: sample data: "),
         (b'{"surfaces": 5}', "sample.json: widget config: surfaces is not an object"),
-        (b"\xff\xfe\x00", "could not read sample.json: "),
+        (b"\xff\xfe\x00", "cannot read sample.json: "),
     ],
 )
 def test_a_broken_sample_changes_nothing(
@@ -1400,6 +1400,38 @@ def test_an_optional_field_says_so_and_may_stay_empty(section: WidgetsSection, s
     assert section.to_model()[0].fields == [
         WidgetField("played", FieldType.DURATION, "soon", optional=True)
     ]
+
+
+def test_a_file_without_fields_keeps_the_stored_values(
+    section: WidgetsSection, state: AppState, tmp_path: Path, mocker: MockerFixture
+):
+    filled(state)
+    section.read()
+    path = tmp_path / "widget.json"
+    path.write_text('{"surfaces": {}}')
+    mocker.patch.object(filedialog, "askopenfilename", return_value=str(path))
+    section.application.variable.set(WIDGET_APP)
+
+    section.add_file()
+
+    assert "would delete the stored values of: rank, level, cover" in section.status.get()
+    assert [field.value for field in state.current.widgets[0].fields][:2] == ["Gold", "7"]
+    assert state.dirty is False
+
+
+def test_a_refresh_without_fields_keeps_the_stored_values(
+    root: tk.Tk, section: WidgetsSection, state: AppState, discord: FakeDiscord
+):
+    filled(state)
+    section.read()
+    discord.routes["GET", CONFIG_URL] = httpx.Response(200, json=[{"config_id": "9"}])
+
+    section.fetch(WIDGET_APP)
+    settle(root, section)
+
+    assert "would delete the stored values of: rank, level, cover" in section.status.get()
+    assert [field.value for field in state.current.widgets[0].fields][:2] == ["Gold", "7"]
+    assert state.dirty is False
 
 
 def test_a_push_without_widgets_says_what_to_do(section: WidgetsSection, state: AppState):

@@ -1,4 +1,6 @@
+import json
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import cast
 
 from discord_profile_studio.core.exceptions import WidgetError
@@ -37,9 +39,18 @@ class WidgetConfig:
     def fields(self) -> Spec:
         return spec(self.surfaces)
 
-    # The widget with this layout, and the values that still fit it
+    # The widget with this layout, and the values that still fit it. A layout without fields is
+    # most likely a draft that lost its parts, so it never takes stored values with it
     def applied(self, widget: Widget, sample: list[WidgetField]) -> Widget:
         fields = fit([*widget.fields, *sample], self.fields)
+        stored = ", ".join(entry.name for entry in widget.fields if entry.value.strip())
+
+        if stored and not fields:
+            msg = (
+                f"the widget config of {widget.application_id} has no data fields, updating would "
+                f"delete the stored values of: {stored}; to drop them, remove the widget"
+            )
+            raise WidgetError(msg)
 
         return Widget(widget.application_id, widget.name, fields, widget.icon, self.surfaces)
 
@@ -69,8 +80,28 @@ def read_config(config: dict[str, object], application_id: str = "") -> WidgetCo
     )
 
 
-# What the Developer Portal copies or generates: a widget config, or sample data for one
-def read_file(data: object) -> tuple[WidgetConfig | None, list[WidgetField]]:
+# What the Developer Portal copies or generates: a widget config, or sample data for one.
+# The file can come from anybody, so whatever is wrong with it ends in a message
+def read_file(path: Path) -> tuple[WidgetConfig | None, list[WidgetField]]:
+    try:
+        data: object = json.loads(path.read_text(encoding="utf-8-sig"))
+        # Half of a surrogate pair can be written in JSON, but not be saved or sent
+        json.dumps(data, ensure_ascii=False).encode()
+    except (OSError, UnicodeError) as e:
+        msg = f"cannot read {path.name}: {e}"
+        raise WidgetError(msg) from e
+    except (ValueError, RecursionError) as e:
+        msg = f"{path.name}: not valid JSON: {e}"
+        raise WidgetError(msg) from e
+
+    try:
+        return _read(data)
+    except WidgetError as e:
+        msg = f"{path.name}: {e}"
+        raise WidgetError(msg) from e
+
+
+def _read(data: object) -> tuple[WidgetConfig | None, list[WidgetField]]:
     content = cast("dict[str, object]", data) if type(data) is dict else {}
 
     if "surfaces" in content:
@@ -109,12 +140,9 @@ def _slot(entry: dict[str, object], assets: dict[str, str]) -> Slot | None:
         case Source.DATA:
             kind = _kind(value, entry.get("presentation_type"))
             fallback = entry.get("fallback")
-            instead = (
-                _slot(cast("dict[str, object]", fallback), assets)
-                if type(fallback) is dict
-                else None
-            )
-            return Slot(Source.DATA, kind, value, instead)
+            instead = cast("dict[str, object]", fallback) if type(fallback) is dict else {}
+            # A fallback has no fallback of its own
+            return Slot(Source.DATA, kind, value, _slot({**instead, "fallback": None}, assets))
         case Source.TEXT:
             return Slot(Source.TEXT, FieldType.TEXT, value)
         case Source.ASSET:

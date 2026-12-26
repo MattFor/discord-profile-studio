@@ -243,6 +243,15 @@ def test_problems_counts_the_custom_values_that_discord_takes():
     assert problems(fields, wanted(*fields)) == ["31 custom values, Discord takes at most 30"]
 
 
+def test_problems_names_a_field_whose_name_is_too_long_for_discord():
+    longest, longer = (WidgetField("n" * length, TEXT, "x") for length in (100, 101))
+
+    assert problems([longest], wanted(longest)) == []
+    assert problems([longer], wanted(longer)) == [
+        f"{'n' * 20}...: the name is longer than 100 characters"
+    ]
+
+
 def test_problems_measures_the_values_together():
     fields = [
         WidgetField(f"picture {i}", IMAGE, f"https://example.com/{'a' * 1000}") for i in range(11)

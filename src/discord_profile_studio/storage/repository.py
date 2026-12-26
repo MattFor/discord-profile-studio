@@ -79,7 +79,8 @@ class FavouriteRepository:
         text = to_text(favourites)
         try:
             write_private(self.path, text)
-        except OSError as e:
+        # Also text that UTF-8 has no bytes for
+        except (OSError, UnicodeError) as e:
             msg = f"cannot write {self.path}: {e}"
             raise StorageError(msg) from e
 

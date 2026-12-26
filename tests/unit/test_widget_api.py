@@ -1,4 +1,5 @@
 import copy
+import json
 import re
 from typing import Any, cast
 from urllib.parse import parse_qs, urlparse
@@ -145,11 +146,11 @@ def test_identity_is_the_player_id_that_the_profile_already_has(
 
 
 # The write that follows says what is wrong, or works because it makes the first identity
-@pytest.mark.parametrize("status", [403, 404])
+@pytest.mark.parametrize(("status", "code"), [(403, 0), (404, 0), (404, []), (404, None)])
 def test_identity_is_a_new_one_when_discord_lists_none(
-    api: WidgetApi, discord: FakeDiscord, status: int
+    api: WidgetApi, discord: FakeDiscord, status: int, code: object
 ):
-    discord.routes[IDENTITIES] = httpx.Response(status, json={"code": 0, "message": "Unknown"})
+    discord.routes[IDENTITIES] = httpx.Response(status, json={"code": code, "message": "Unknown"})
 
     assert api.identity(WIDGET_APP, WIDGET_OWNER) == "0"
 
@@ -251,12 +252,14 @@ def test_rejected_body_shows_discords_field_errors(api: WidgetApi, discord: Fake
     [
         ({"message": "You are being rate limited.", "retry_after": 3.2}, "try again in 4 s"),
         ({"message": "You are being rate limited."}, "rate limited."),
+        ({"message": "You are being rate limited.", "retry_after": 1e999}, "rate limited."),
+        ({"message": "You are being rate limited.", "code": []}, "rate limited."),
     ],
 )
 def test_a_rate_limit_says_how_long_to_wait(
     api: WidgetApi, discord: FakeDiscord, body: dict[str, object], expected: str
 ):
-    discord.routes[ME] = httpx.Response(429, json=body)
+    discord.routes[ME] = httpx.Response(429, content=json.dumps(body))
 
     with pytest.raises(WidgetError) as caught:
         api.application()

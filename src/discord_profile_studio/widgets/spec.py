@@ -98,7 +98,9 @@ def problems(fields: list[WidgetField], wanted: Spec) -> list[str]:
     for name, need in wanted.items():
         field = given.get(name)
 
-        if field is None:
+        if len(name) > TEXT_LIMIT:
+            found.append(f"{name[:20]}...: the name is longer than {TEXT_LIMIT} characters")
+        elif field is None:
             if not need.optional:
                 found.append(f"{name}: missing, the widget shows {_word(need.kind)} here")
         elif not fits(field, wanted):
