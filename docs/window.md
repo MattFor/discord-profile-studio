@@ -77,6 +77,7 @@ see the last eight. The console never shows a token, the text of a request or th
 
 View > Language... lists the languages. Type a part of the name to find one, and choose Use. The studio downloads the
 file of that language from `dps.mattfor.com`, and shows it after a restart. No other language is on the computer.
+Languages with a script of their own, such as Japanese, Korean, Chinese, Arabic and Hindi, also bring a font of 1 to 6 MB.
 
 The first start takes the language of the system by itself, and the quick guide names it. The studio opens in English when
 it does not have that language, or when the file cannot be reached.

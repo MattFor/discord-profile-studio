@@ -41,6 +41,43 @@ def serve(monkeypatch: pytest.MonkeyPatch, response: httpx.Response | Exception)
     return asked
 
 
+def test_a_language_brings_the_font_of_its_script(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.setattr(languages, "data_dir", lambda: tmp_path)
+    given: dict[str, bytes | None] = {
+        "fa.json": json.dumps({"texts": {"Save": "ذخیره"}}).encode(),
+        "ar.ttf": languages.TRUETYPE + b"regular",
+        "ar-strong.ttf": None,
+    }
+    asked: list[str] = []
+
+    def get(address: str, _: float) -> bytes:
+        name = address.rpartition("/")[2]
+        asked.append(name)
+        data = given[name]
+
+        if data is None:
+            msg = "no network"
+            raise StorageError(msg)
+
+        return data
+
+    monkeypatch.setattr(languages, "_get", get)
+    languages.install("fa")
+    assert languages.load("fa") == {"Save": "ذخیره"}
+    assert languages.outdated("fa")
+
+    # The next start gets only what is missing. A page of an error is no font
+    given["ar-strong.ttf"] = b"<html>"
+    languages.install("fa")
+    assert languages.outdated("fa")
+
+    given["ar-strong.ttf"] = languages.TRUETYPE + b"strong"
+    languages.install("fa")
+    assert not languages.outdated("fa")
+    assert asked.count("ar.ttf") == 1
+    assert [path.read_bytes()[4:] for path in languages.font_files("ur")] == [b"regular", b"strong"]
+
+
 def test_a_text_without_a_translation_stays_english():
     language.use(TEXTS)
 

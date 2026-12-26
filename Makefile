@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test build extension languages icons clean
+.PHONY: install lint format typecheck test build extension languages fonts icons clean
 
 install:
 	pip install -e ".[dev]"
@@ -25,6 +25,10 @@ extension:
 # After a change of a text in the window, or of a file in site/languages
 languages:
 	python tools/languages.py
+
+# From the free fonts they are built of. The ones for site/languages/fonts are not in git
+fonts:
+	uv run tools/fonts.py
 
 # Needs cairosvg, which is not in the dev extra
 icons:

@@ -28,6 +28,9 @@ with other names in braces is dropped.
 `python tools/languages.py --missing CODE` prints the texts that a language lacks. A new language also needs a line in
 `storage/languages.py`.
 
+`make fonts` builds the fonts of the window from free ones, with [uv](https://docs.astral.sh/uv/). It is needed when a
+translation has a character that they lack. Then a test fails, or the command prints the character.
+
 In the code, `tr("Text {name}", name=name)` marks a text of the window. Give it a whole sentence and never a joined one,
 because the order of words differs between languages.
 
