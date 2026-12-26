@@ -18,7 +18,17 @@ def _linux() -> AutostartBackend:
     return LinuxAutostart()
 
 
-PLATFORMS: dict[str, Callable[[], AutostartBackend]] = {"win32": _windows, "linux": _linux}
+def _macos() -> AutostartBackend:
+    from discord_profile_studio.system.autostart.macos import MacAutostart  # noqa: PLC0415
+
+    return MacAutostart()
+
+
+PLATFORMS: dict[str, Callable[[], AutostartBackend]] = {
+    "win32": _windows,
+    "linux": _linux,
+    "darwin": _macos,
+}
 
 
 def supported() -> bool:
