@@ -8,7 +8,9 @@ The window designs a favourite: a named presence with its widgets. It shows a li
 - To show a presence, run the Discord desktop app on the same computer.
 - A presence needs a client ID. It is the Application ID of an application in the Discord Developer Portal. Create the
   application there and copy the number from its General Information page.
-- A widget needs the Application ID of an application that has a widget, and the bot token of that application.
+- A widget needs the Application ID of an application that has a widget, and the bot token of that application. Discord
+  offers widgets to games that are claimed in the Developer Portal and have the Social SDK enabled. Only the team of
+  an application sees a draft widget.
 
 ## Start the window
 
@@ -43,7 +45,8 @@ Enter or Space. A red ring marks a page with a problem.
 
 The bottom row shows the last message and the state of the presence, then the buttons Show presence, Stop, Save as
 and Save. Drag the borders to resize the panes. The window remembers its size and pane widths. The View menu switches
-the theme between dark and light. The preview cards follow it.
+the theme between dark and light. The preview cards follow it. View > Accent colour... changes the colour of the main
+button, the open item and the focused field. The colour gets lighter or darker where it is too close to the background.
 
 ### Menus and keys
 
@@ -139,13 +142,38 @@ Widgets show on your Discord profile. Each widget belongs to one application in 
 1. Enter the Application ID and choose Add widget. The window fetches the fields of the widget from Discord.
 2. Enter the bot token of the application when the window asks. Discord confirms it before it is stored. The token
    serves every favourite.
-3. Fill in the fields. Each value is checked as you type.
-4. Choose Push widgets to send the values to your profile.
+3. Choose Authorise app... once and accept the request in the browser. Discord then lets the application write to your
+   profile.
+4. Fill in the fields. Each value is checked as you type.
+5. Choose Push widgets to send the values to your profile.
 
-Add from sample reads the fields and values from a JSON sample file instead. Each widget has its own page with Refresh
-(fetch the fields again and keep the values that fit), Up and Down (the order is the order on the profile), Replace
-bot token, Forget bot token and Remove widget. The preview shows a card for each widget and outlines the open one.
-Push widgets sends nothing while a value is missing or wrong.
+Add from file... needs no bot token. It reads the JSON that the widget editor in the Developer Portal copies: the
+config of the widget, or its sample data. A config also brings the layout.
+
+Each widget has its own page:
+
+| Button                                 | Result                                                                         |
+|----------------------------------------|--------------------------------------------------------------------------------|
+| Up, Down                               | Move the widget. The order is the order on the profile.                        |
+| Refresh                                | Fetch the fields and the layout again. Values that still fit stay.             |
+| Load values                            | Fill in the values that Discord stores now.                                    |
+| Edit layout...                         | Open the widget editor of the application in the Developer Portal.             |
+| Authorise app...                       | Open the page that lets the application write to your profile.                 |
+| Replace bot token..., Forget bot token | Change or remove the stored token. Every favourite with this widget uses it.   |
+| Remove widget                          | Remove the widget from the favourite. The profile on Discord keeps its values. |
+
+A field has one of four types:
+
+- Text: at most 100 characters.
+- Number: the profile shows it short, 1500 as 1.5K.
+- Duration: write `6h 30m`, or a number of milliseconds.
+- Image: an `http` or `https` address that Discord can reach.
+
+An optional field has a fallback in the layout. Discord shows the fallback while the field is empty. Push widgets sends
+nothing while a value is missing or wrong.
+
+The preview draws each widget with its layout and outlines the open one. A widget that was saved without a layout shows
+as a list of its fields: choose Refresh to get the layout.
 
 ## The Account tab
 

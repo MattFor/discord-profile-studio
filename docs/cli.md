@@ -61,6 +61,7 @@ to your account where the system allows it.
 | Key                      | Type   | Default   | Meaning                                                                          |
 |--------------------------|--------|-----------|----------------------------------------------------------------------------------|
 | `theme`                  | text   | `dark`    | Window theme, `dark` or `light`. Changed by View > Theme.                        |
+| `accent`                 | text   | empty     | Accent colour like `#EA580C`. Empty: the colour of the theme.                    |
 | `token_backend`          | text   | `keyring` | Token store: `keyring`, `encrypted-file` or `auto`. Changed by `dps auth store`. |
 | `close_to_tray`          | switch | `true`    | Closing the window hides it in the tray. The window reads it at each close.      |
 | `autostart`              | switch | `false`   | Start the studio hidden in the tray at login.                                    |
@@ -429,7 +430,8 @@ Forget the stored bot token of an app. Every favourite with its widget uses that
 
 `dps widget show [--backend NAME] [--json] APP_ID`
 
-Show the user data that the widget's config on Discord asks for. It needs the bot token.
+Show the fields that the widget's config on Discord asks for: the type, whether the field can stay empty, and where the
+widget shows it. It needs the bot token.
 
 ### dps widget list
 
@@ -441,25 +443,32 @@ List the widgets of a favourite in profile order, with their values.
 
 `dps widget add [OPTIONS] FAVOURITE APP_ID`
 
-Add an app's widget to a favourite. The fields come from its config on Discord. Adding it again refreshes the fields
-and keeps the values that still fit.
+Add an app's widget to a favourite. The fields and the layout come from its config on Discord. Adding it again
+refreshes them and keeps the values that still fit. With `--config` the command needs no bot token.
 
-| Option                 | Meaning                                                                               |
-|------------------------|---------------------------------------------------------------------------------------|
-| `--sample FILE`        | Sample data, JSON like `{"data": {"dynamic": [...]}}`. Matching values are filled in. |
-| `--offline`            | Take the fields from `--sample` instead of Discord. `dps widget push` checks them.    |
-| `-b`, `--backend NAME` | Token store for this run.                                                             |
+| Option                 | Meaning                                                                                  |
+|------------------------|------------------------------------------------------------------------------------------|
+| `--config FILE`        | Widget config that the widget editor in the Developer Portal copied, instead of Discord. |
+| `--sample FILE`        | Sample data, JSON like `{"data": {"dynamic": [...]}}`. Matching values are filled in.    |
+| `--offline`            | Take the fields from `--sample` instead of Discord. `dps widget push` checks them.       |
+| `-b`, `--backend NAME` | Token store for this run.                                                                |
 
 ### dps widget set
 
 `dps widget set FAVOURITE APP_ID FIELD VALUE`
 
-Set one field. The value is checked against the type of the field: text, a number, or an `http(s)` image URL. `FIELD`
-is the name that `dps widget list` shows.
+Set one field. The value is checked against the type of the field: text, a number, a duration like `6h 30m`, or an
+`http(s)` image URL. `FIELD` is the name that `dps widget list` shows.
 
 ```console
 $ dps widget set Coding 123456789012345678 title "Docs"
 ```
+
+### dps widget pull
+
+`dps widget pull [--backend NAME] FAVOURITE APP_ID`
+
+Fill in the values that Discord stores for a widget. A field that Discord has no value for keeps its own.
 
 ### dps widget move
 
