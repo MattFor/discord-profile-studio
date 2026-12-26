@@ -19,6 +19,11 @@ make test
 To see the window as on a new computer, run `dps gui --first-launch`. It opens beside a running studio, with the default
 size and the quick guide, and saves no layout. The favourites and the settings are the real ones.
 
+## Website
+
+`make site` builds [dps.mattfor.com](https://dps.mattfor.com) into `dist/site`, from the pages in `site` and the texts in
+`docs`. It needs [uv](https://docs.astral.sh/uv/).
+
 ## Translations
 
 The texts of the window are in `site/languages/CODE.json`, one file for each language: the English text, then the

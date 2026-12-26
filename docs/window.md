@@ -209,18 +209,6 @@ The Custom start and Custom end fields are active only in the Custom mode. They 
 that time. The preview shows the time since the start, the time left with an hourglass, or a progress bar for listening
 and watching.
 
-## The Widgets tab
-
-Widgets show on a Discord profile. Each widget belongs to one application in the Developer Portal.
-
-1. Enter the Application ID and choose Add widget. The window fetches the fields of the widget from Discord.
-2. Enter the bot token of the application when the window asks. Discord confirms it before it is stored. The token
-   serves every favourite.
-3. Choose Authorise app... once and accept the request in the browser. Discord then lets the application write to the
-   profile.
-4. Fill in the fields. Each value is checked while it changes.
-5. Choose Push widgets to send the values to the profile.
-
 ### Automatic
 
 Presence > Switch automatically lets the studio pick the favourite. The Automatic page says when a favourite fits:
@@ -244,6 +232,18 @@ the application, the images and the buttons. The page about the [command line](c
 
 Presence > Discord client lists the clients that run on the computer, for example Discord and Discord PTB with two
 accounts. The presence goes to the one that is picked. _First that answers_ is right when only one runs.
+
+## The Widgets tab
+
+Widgets show on a Discord profile. Each widget belongs to one application in the Developer Portal.
+
+1. Enter the Application ID and choose Add widget. The window fetches the fields of the widget from Discord.
+2. Enter the bot token of the application when the window asks. Discord confirms it before it is stored. The token
+   serves every favourite.
+3. Choose Authorise app... once and accept the request in the browser. Discord then lets the application write to the
+   profile.
+4. Fill in the fields. Each value is checked while it changes.
+5. Choose Push widgets to send the values to the profile.
 
 ### Design a widget
 

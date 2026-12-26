@@ -12,10 +12,12 @@ editor.
 
 - Write the activity card of the profile: text, images, a party, a timer and buttons. The preview follows each key.
 - Make a profile widget for a game from a list of statistics, without the Developer Portal's editor.
-- Keep each design as a favourite. Point at one to preview it, click it to load it. CustomRP presets import too.
-- Take the bot tokens of applications from the clipboard or a project folder. The system keyring stores them.
+- Save whole profiles as favourites. Switch between them by hand, by program or by time. CustomRP presets import too.
 - Close the window and keep the presence. The tray icon shows its state, and the studio can start at login.
 - Show what [a browser tab, an AI agent or another program](docs/sources.md) does, with the look of a favourite.
+- Play and save the favourite GIFs of a Discord account.
+
+The window speaks 63 languages. [dps.mattfor.com](https://dps.mattfor.com) has the browser extension and a card to try.
 
 ## Requirements
 
@@ -59,8 +61,8 @@ Lists and states also print as JSON for scripts, with `--json`.
 
 ### Help
 
-The [window guide](docs/window.md) and the [command line reference](docs/cli.md) explain every page and command. Report a
-problem in the [issues](https://github.com/MattFor/discord-profile-studio/issues).
+The [guide](https://dps.mattfor.com/guide.html) and the [commands](https://dps.mattfor.com/commands.html) explain every
+page. Report a problem in the [issues](https://github.com/MattFor/discord-profile-studio/issues).
 
 [![Support MattFor on Ko-fi](https://img.shields.io/badge/Ko--fi-Support_MattFor-465686?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/mattfor)
 
@@ -79,6 +81,5 @@ what comes next.
 ## License
 
 MIT, see [LICENSE](LICENSE). By [MattFor](https://github.com/MattFor) and [KamilKlimas](https://github.com/KamilKlimas).
-The fonts are built from Barlow, Chakra Petch, IBM Plex, M PLUS and Noto, which are under the
-[SIL Open Font License](https://openfontlicense.org).
+The fonts come from Barlow, Chakra Petch, IBM Plex, M PLUS and Noto, under the [OFL](https://openfontlicense.org).
 Discord and its logo are trademarks of Discord Inc. This project is not affiliated with Discord.

@@ -74,6 +74,7 @@
 - `dps fav save` sets every field of the Presence tab: name, type, image texts and links, party, times and two buttons.
 - `dps widget list`, `dps widget move`, `dps widget forget`, and `dps widget add --offline --sample`.
 - `--json` on `dps fav list`, `dps widget list`, `dps widget show`, `dps auth status` and `dps auth list`.
+- [dps.mattfor.com](https://dps.mattfor.com) has the guide, the downloads of the browser extension and a card to edit.
 - A browser extension for Firefox 140, Chrome 120 and their forks (Edge, Brave, Vivaldi, Opera, Waterfox) shows what a
   site plays, with the look of a favourite chosen for that site. It can read only the sites that were allowed.
   `dps browser install` sets it up.
