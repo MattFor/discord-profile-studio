@@ -105,6 +105,7 @@ class Guide(tk.Toplevel):
                 self._put([Span(f"{marker}\t"), *block.spans, Span("\n")], "item")
             elif block.kind == "code":
                 self._put([Span(f"{block.text}\n")], "console")
+                self._put([Span("\n")], "gap")
             else:
                 self._put([*block.spans, Span("\n")], "paragraph")
 

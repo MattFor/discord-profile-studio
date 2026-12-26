@@ -4,7 +4,7 @@ import time
 import tkinter as tk
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from tkinter import messagebox, simpledialog
+from tkinter import messagebox
 from unittest.mock import MagicMock
 
 import keyring.core
@@ -19,6 +19,7 @@ from discord_profile_studio.auth.token import Token
 from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import AuthError
 from discord_profile_studio.gui import tokens as tokens_module
+from discord_profile_studio.gui.components import prompt
 from discord_profile_studio.gui.tokens import EMPTY, MISMATCH, TokenAccess
 
 pytestmark = pytest.mark.gui
@@ -52,11 +53,11 @@ def access(root: tk.Tk) -> TokenAccess:
 
 
 def answers(mocker: MockerFixture, *given: str | None) -> MagicMock:
-    return mocker.patch.object(simpledialog, "askstring", side_effect=list(given))
+    return mocker.patch.object(prompt, "ask_secret", side_effect=list(given))
 
 
 def prompts(ask: MagicMock) -> list[str]:
-    return [call.args[1] for call in ask.call_args_list]
+    return [call.args[2] for call in ask.call_args_list]
 
 
 def existing(path: Path) -> None:
@@ -248,7 +249,7 @@ def test_every_token_store_dialog_is_held_open_by_the_guard(
     def answer(*_: object, **__: object) -> None:
         seen.append((context.__enter__.call_count, context.__exit__.call_count))
 
-    mocker.patch.object(simpledialog, "askstring", side_effect=answer)
+    mocker.patch.object(prompt, "ask_secret", side_effect=answer)
     mocker.patch.object(messagebox, "showerror", side_effect=answer)
     access = TokenAccess(root, guard)
 

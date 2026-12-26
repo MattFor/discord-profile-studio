@@ -6,6 +6,7 @@ from discord_profile_studio.gui.components.entry import bind_select_all, select_
 from discord_profile_studio.gui.components.status_bar import sentence
 
 ENTRY_WIDTH = 40
+WRAP = 420
 
 # Returns what is wrong with the text, None when it is fine
 type Check = Callable[[str], str | None]
@@ -30,6 +31,7 @@ class TextPrompt(tk.Toplevel):
         self.prompt = prompt
         self.value = tk.StringVar(value=initial)
         self.check: Check | None = check
+        self.secret = False
         self.result: str | None = None
         self.title(title)
 
@@ -40,8 +42,13 @@ class TextPrompt(tk.Toplevel):
         body = ttk.Frame(self, padding=16)
         body.pack(fill="both", expand=True)
 
-        ttk.Label(body, text=self.prompt).pack(anchor="w")
-        self.entry = ttk.Entry(body, textvariable=self.value, width=ENTRY_WIDTH)
+        ttk.Label(body, text=self.prompt, wraplength=WRAP).pack(anchor="w")
+        self.entry = ttk.Entry(
+            body,
+            textvariable=self.value,
+            width=ENTRY_WIDTH,
+            show="\N{BULLET}" if self.secret else "",
+        )
         self.entry.pack(fill="x", pady=(6, 2))
         self.problem = ttk.Label(body, style="Error.TLabel")
         self.problem.pack(anchor="w")
@@ -72,7 +79,8 @@ class TextPrompt(tk.Toplevel):
         return self.result
 
     def ok(self) -> None:
-        text = self.value.get().strip()
+        # A passphrase can start or end with a space
+        text = self.value.get() if self.secret else self.value.get().strip()
         problem = self.check(text) if self.check is not None else None
 
         if problem:
@@ -119,5 +127,13 @@ def ask_text(
     check: Check | None = None,
 ) -> str | None:
     dialog = TextPrompt(parent, title, prompt, initial, check)
+    dialog.build()
+    return dialog.show()
+
+
+# The text is never shown, and comes back as it was typed
+def ask_secret(parent: tk.Misc, title: str, prompt: str) -> str | None:
+    dialog = TextPrompt(parent, title, prompt)
+    dialog.secret = True
     dialog.build()
     return dialog.show()

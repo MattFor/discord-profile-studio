@@ -926,7 +926,7 @@ def _surfaces(style: ttk.Style, c: dict[str, str]) -> None:
 
 
 def _options(root: tk.Misc, c: dict[str, str]) -> None:
-    # Plain tk widgets: menus, the canvas behind scrolled frames, simpledialog prompts
+    # Plain tk widgets: menus, the canvas behind scrolled frames, the dialogs of Tk on X11
     options = {
         "*Menu.background": c["menu"],
         "*Menu.foreground": c["text"],

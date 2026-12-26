@@ -7,7 +7,7 @@ import webbrowser
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, ttk
 from typing import final
 from unittest.mock import MagicMock
 from urllib.parse import parse_qs, urlparse
@@ -30,6 +30,7 @@ from discord_profile_studio.core import config
 from discord_profile_studio.core.config import Settings
 from discord_profile_studio.core.exceptions import AuthError, ConfigError
 from discord_profile_studio.gui import tokens as tokens_module
+from discord_profile_studio.gui.components import prompt
 from discord_profile_studio.gui.editor import find_form as find_module
 from discord_profile_studio.gui.editor.account_dialogs import (
     BUSY_EVENT,
@@ -451,7 +452,7 @@ def test_the_tab_loads_when_it_is_first_shown(root: tk.Tk, section: AccountSecti
 def test_an_empty_encrypted_store_asks_for_nothing(
     root: tk.Tk, section: AccountSection, mocker: MockerFixture
 ):
-    ask = mocker.patch.object(simpledialog, "askstring")
+    ask = mocker.patch.object(prompt, "ask_secret")
 
     assert loaded(root, section) == []
     assert ask.call_count == 0
@@ -462,7 +463,7 @@ def test_a_locked_store_stays_locked_until_asked_again(
     root: tk.Tk, section: AccountSection, tmp_path: Path, mocker: MockerFixture
 ):
     EncryptedFileStore(tmp_path / "tokens.enc", PASSPHRASE).set("main", Token(access_token=ACCESS))
-    ask = mocker.patch.object(simpledialog, "askstring", return_value=None)
+    ask = mocker.patch.object(prompt, "ask_secret", return_value=None)
     root.deiconify()
     section.pack()
     wait(root, lambda: section.status.get() == LOCKED)
@@ -807,7 +808,7 @@ def test_a_cancelled_passphrase_opens_no_sign_in_form(
     root: tk.Tk, section: AccountSection, tmp_path: Path, mocker: MockerFixture
 ):
     EncryptedFileStore(tmp_path / "tokens.enc", PASSPHRASE).set("main", Token(access_token=ACCESS))
-    mocker.patch.object(simpledialog, "askstring", return_value=None)
+    mocker.patch.object(prompt, "ask_secret", return_value=None)
 
     section.sign_in()
     settle(root, section)
@@ -1228,7 +1229,7 @@ def test_bot_tokens_changed_in_the_widgets_tab_show_in_the_account_tab(
     root: tk.Tk, state: AppState, mocker: MockerFixture
 ):
     mocker.patch.object(messagebox, "askyesno", return_value=True)
-    mocker.patch.object(simpledialog, "askstring", return_value=BOT)
+    mocker.patch.object(prompt, "ask_secret", return_value=BOT)
     account, widgets = editor(root, state)
     assert len(loaded(root, account)) == 3
 
@@ -1486,7 +1487,7 @@ def test_finding_opens_no_store_and_a_cancelled_passphrase_stores_nothing(
     root: tk.Tk, section: AccountSection, monkeypatch: pytest.MonkeyPatch
 ):
     asked = MagicMock(return_value=None)
-    monkeypatch.setattr(simpledialog, "askstring", asked)
+    monkeypatch.setattr(prompt, "ask_secret", asked)
     form = open_find(section, bot_token(APP))
     assert not asked.called
 

@@ -397,3 +397,14 @@ def test_a_scrollable_frame_takes_the_colour_of_its_surface(root: tk.Tk, name: s
     assert str(frame.canvas.cget("background")) == theme.palette(name)["panel"]
     assert frame.inner.cget("style") == "Panel.TFrame"
     assert frame.scrollbar.cget("style") == "Panel.Idle.Vertical.TScrollbar"
+
+
+def test_a_secret_is_hidden_and_keeps_its_spaces(root: tk.Tk):
+    prompt = TextPrompt(root, "Token store", "Passphrase")
+    prompt.secret = True
+    prompt.build()
+    prompt.value.set(" pass phrase ")
+
+    assert prompt.entry.cget("show") not in {"", " "}
+    prompt.ok()
+    assert prompt.result == " pass phrase "
