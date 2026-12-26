@@ -14,6 +14,7 @@ from discord_profile_studio.cli.console import (
     print_json,
     success,
     table,
+    warning,
 )
 from discord_profile_studio.cli.options import (
     ACTIVITY_NAME,
@@ -184,23 +185,34 @@ def _choice[T: Enum](kind: type[T]) -> Callable[[str], T]:
     return read
 
 
-# An empty label and link together remove the button. True when this call adds a button
-def _set_buttons(
-    presence: Presence, slots: tuple[tuple[str | None, str | None], ...], was: int
-) -> bool:
+# The stored favourite or a new one, with the call that saves it
+def _open(
+    repository: FavouriteRepository, name: str
+) -> tuple[Favourite, Callable[[Favourite], object]]:
+    # Stripped like the window does for a new favourite, an import can store one with spaces
+    if name not in {favourite.name for favourite in repository.all()}:
+        name = name.strip()
+
+    if not name:
+        msg = "a favourite needs a name"
+        raise ValidationError(msg)
+
+    try:
+        return repository.get(name), repository.update
+    except FavouriteNotFoundError:
+        return Favourite(name=name), repository.add
+
+
+def _filled(presence: Presence) -> list[Button]:
+    return [button for button in presence.buttons if button.label or button.url]
+
+
+def _set_buttons(presence: Presence, slots: tuple[tuple[str | None, str | None], ...]) -> None:
     for slot, (label, url) in enumerate(slots):
         if label is not None or url is not None:
             presence.buttons += [Button() for _ in range(slot + 1 - len(presence.buttons))]
             presence.buttons[slot].label = presence.buttons[slot].label if label is None else label
             presence.buttons[slot].url = presence.buttons[slot].url if url is None else url
-
-    if all(value is None for pair in slots for value in pair):
-        return False
-
-    presence.buttons = [button for button in presence.buttons if button.label or button.url]
-
-    # A stored extra button stays, only a call that adds one can break the limit
-    return len(presence.buttons) > was
 
 
 @app.command(
@@ -243,19 +255,7 @@ def save(
     button2_label: str | None = BUTTON2_LABEL,
     button2_url: str | None = BUTTON2_URL,
 ) -> None:
-    repository = _repository()
-
-    try:
-        favourite = repository.get(name)
-        store = repository.update
-    except FavouriteNotFoundError:
-        # Stripped like the window does for a new favourite
-        favourite = Favourite(name=name.strip())
-        store = repository.add
-
-        if not favourite.name:
-            msg = "a favourite needs a name"
-            raise ValidationError(msg) from None
+    favourite, store = _open(_repository(), name)
 
     # Options left out keep the stored value
     presence = favourite.presence
@@ -293,7 +293,7 @@ def save(
         if any(value is not None for value in pair):
             passed |= {f"buttons.{slot}.label", f"buttons.{slot}.url"}
 
-    filled = sum(1 for button in presence.buttons if button.label or button.url)
+    filled = len(_filled(presence))
     wrong: list[str] = []
 
     def edit(target: object, field: str, option: str, text: str | None, read: Reader) -> None:
@@ -306,7 +306,6 @@ def save(
             wrong.append(f"{option}: {e}")
 
     for target, field, option, text in (
-        (presence, "client_id", "--client-id", client_id),
         (presence, "details", "--details", details),
         (presence, "state", "--state", state),
         (presence.large_image, "key", "--large-image", large_image),
@@ -321,6 +320,7 @@ def save(
     ):
         edit(target, field, option, text, str)
 
+    edit(presence, "client_id", "--client-id", client_id, str.strip)
     edit(presence, "activity_type", "--type", activity_type, _choice(ActivityType))
     edit(presence, "status_display", "--status-display", status_display, _choice(StatusDisplay))
     edit(presence.party, "size", "--party-size", party_size, parse_number)
@@ -329,7 +329,10 @@ def save(
     edit(presence.timestamps, "start", "--start", start, parse_time)
     edit(presence.timestamps, "end", "--end", end, parse_time)
 
-    if _set_buttons(presence, slots, filled):
+    _set_buttons(presence, slots)
+
+    # A stored extra button stays, only a call that adds one can break the limit
+    if len(_filled(presence)) > filled:
         passed.add("buttons")
 
     for path, problem in validate_presence(presence).items():
@@ -342,8 +345,15 @@ def save(
 
         raise typer.Exit(1)
 
+    # After the checks, which know a button by its place. An empty label and link remove it
+    if any(value is not None for pair in slots for value in pair):
+        presence.buttons = _filled(presence)
+
     store(favourite)
     success(f"Saved {favourite.name!r}")
+
+    if (start or end) and presence.timestamps.mode is not TimestampMode.CUSTOM:
+        warning("--start and --end show nothing without --timestamps custom")
 
 
 @app.command(cls=Command, help="Rename a favourite.")
