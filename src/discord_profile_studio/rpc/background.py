@@ -1,5 +1,4 @@
 import subprocess
-import sys
 import time
 from collections.abc import Callable
 from contextlib import suppress
@@ -12,7 +11,7 @@ from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.paths import last_presence_file, write_private
 from discord_profile_studio.rpc import control
 from discord_profile_studio.rpc.control import Message
-from discord_profile_studio.system.launcher import start
+from discord_profile_studio.system.launcher import program_command, start
 
 # Seconds a new runner must stay up to count as started
 STARTUP = 2.0
@@ -51,8 +50,7 @@ def last() -> str | None:
 
 def spawn(name: str) -> subprocess.Popen[Any]:
     # "--" so a name that starts with a dash is not read as an option
-    command = [sys.executable, "-m", "discord_profile_studio", "presence", "run", "--", name]
-    return start(command)
+    return start([*program_command(), "presence", "run", "--", name])
 
 
 @dataclass(frozen=True, slots=True)
