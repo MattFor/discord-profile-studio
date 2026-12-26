@@ -110,8 +110,9 @@ def test_windows_has_no_notifications(monkeypatch: pytest.MonkeyPatch):
     assert ran.commands == []
 
 
-def test_no_tool_means_no_notification(monkeypatch: pytest.MonkeyPatch):
-    tools(monkeypatch, "linux")
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_no_tool_means_no_notification(monkeypatch: pytest.MonkeyPatch, platform: str):
+    tools(monkeypatch, platform)
 
     assert not notifications.supported()
     assert not notifications.notify("Title", "Text")

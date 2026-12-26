@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import errno
+import json
+import os
 import stat
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, final
@@ -147,9 +150,14 @@ def test_keyring_delete_missing_account_raises(keyring_store: KeyringStore):
         keyring_store.delete("missing")
 
 
-def test_keyring_rejects_the_reserved_account_name(keyring_store: KeyringStore):
+@pytest.mark.parametrize("account", [INDEX_KEY, ""])
+def test_keyring_rejects_a_reserved_or_empty_account_name(
+    keyring_store: KeyringStore, account: str
+):
     with pytest.raises(AuthError):
-        keyring_store.set(INDEX_KEY, make_token())
+        keyring_store.set(account, make_token())
+
+    assert keyring_store.accounts() == []
 
 
 @pytest.fixture
@@ -175,6 +183,44 @@ def test_a_locked_keyring_still_counts_as_available(
 
     with pytest.raises(AuthError, match="Failed to unlock the collection"):
         keyring_store.accounts()
+
+
+def test_a_keyring_that_fails_to_answer_is_not_available(
+    keyring_store: KeyringStore, memory: MemoryKeyring
+):
+    memory.read_error = RuntimeError("the bus went away")
+
+    assert not keyring_store.available()
+
+
+def test_keyring_lists_an_account_once_when_its_token_is_replaced(keyring_store: KeyringStore):
+    keyring_store.set("main", make_token())
+    keyring_store.set("main", make_token(access="another-access-token"))
+
+    assert keyring_store.accounts() == ["main"]
+    assert keyring_store.get("main").access_token == "another-access-token"
+
+
+@pytest.mark.parametrize("index", ["{broken", '{"main": 1}'])
+def test_a_broken_keyring_index_does_not_stop_a_new_sign_in(
+    keyring_store: KeyringStore, memory: MemoryKeyring, index: str
+):
+    memory.entries[(SERVICE, INDEX_KEY)] = index
+
+    assert keyring_store.accounts() == []
+
+    keyring_store.set("main", make_token())
+
+    assert keyring_store.accounts() == ["main"]
+
+
+def test_a_corrupted_keyring_entry_is_reported_with_its_account(
+    keyring_store: KeyringStore, memory: MemoryKeyring
+):
+    memory.entries[(SERVICE, "main")] = "{broken"
+
+    with pytest.raises(AuthError, match="'main' is corrupted"):
+        keyring_store.get("main")
 
 
 def test_a_backend_error_becomes_an_auth_error_without_the_secret(
@@ -206,11 +252,18 @@ def test_deleting_a_token_removed_outside_the_app_clears_the_index(
     assert keyring_store.accounts() == []
 
 
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        PasswordDeleteError("Can't delete password in keychain: denied"),
+        RuntimeError("the bus went away"),
+    ],
+)
 def test_a_refused_delete_keeps_the_token_listed(
-    keyring_store: KeyringStore, memory: MemoryKeyring
+    keyring_store: KeyringStore, memory: MemoryKeyring, refusal: Exception
 ):
     keyring_store.set("main", make_token())
-    memory.delete_error = PasswordDeleteError("Can't delete password in keychain: denied")
+    memory.delete_error = refusal
 
     with pytest.raises(AuthError, match="Could not remove the keyring entry") as caught:
         keyring_store.delete("main")
@@ -326,6 +379,73 @@ def test_encrypted_store_rejects_an_iteration_count_that_is_no_integer(
 
     with pytest.raises(AuthError, match="malformed"):
         EncryptedFileStore(token_path, PASSPHRASE).accounts()
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"version": 2}, "Unsupported token store version 2"),
+        ({"kdf": "argon2id"}, "Unsupported key derivation 'argon2id'"),
+        ({"salt": "not base64!"}, "malformed"),
+    ],
+)
+def test_encrypted_store_never_overwrites_a_file_it_cannot_read(
+    file_store: EncryptedFileStore, token_path: Path, change: dict[str, object], message: str
+):
+    file_store.set("main", make_token())
+    written = json.dumps(json.loads(token_path.read_text(encoding="utf-8")) | change)
+    token_path.write_text(written, encoding="utf-8")
+
+    with pytest.raises(AuthError, match=message):
+        EncryptedFileStore(token_path, PASSPHRASE).set("other", make_token())
+
+    assert token_path.read_text(encoding="utf-8") == written
+
+
+def test_encrypted_store_rejects_a_file_that_holds_no_record(
+    file_store: EncryptedFileStore, token_path: Path
+):
+    token_path.parent.mkdir(parents=True)
+    token_path.write_text("[]", encoding="utf-8")
+
+    with pytest.raises(AuthError, match="malformed"):
+        file_store.accounts()
+
+
+def test_encrypted_store_rejects_an_empty_account_name(file_store: EncryptedFileStore):
+    with pytest.raises(AuthError, match="account name is required"):
+        file_store.set("", make_token())
+
+    assert not file_store.initialized
+
+
+def test_encrypted_store_get_missing_account_raises(file_store: EncryptedFileStore):
+    with pytest.raises(TokenNotFoundError, match="'missing'"):
+        file_store.get("missing")
+
+
+def test_encrypted_store_is_not_available_where_its_folder_cannot_exist(token_path: Path):
+    assert EncryptedFileStore(token_path).available()
+
+    token_path.parent.rmdir()
+    token_path.parent.write_text("a file in the way", encoding="utf-8")
+
+    assert not EncryptedFileStore(token_path).available()
+
+
+def test_a_full_disk_keeps_the_tokens_written_before(
+    file_store: EncryptedFileStore, monkeypatch: pytest.MonkeyPatch
+):
+    def full(_: int) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    file_store.set("main", make_token())
+    monkeypatch.setattr(os, "fsync", full)
+
+    with pytest.raises(AuthError, match=r"Could not write the token store .*No space left"):
+        file_store.set("other", make_token())
+
+    assert file_store.accounts() == ["main"]
 
 
 def test_locked_store_raises(token_path: Path):
@@ -449,6 +569,24 @@ def test_open_store_falls_back_when_the_keyring_is_missing(
     monkeypatch.setattr(KeyringStore, "available", lambda _: False)
 
     assert open_store().name == ENCRYPTED_FILE
+
+
+@pytest.mark.parametrize("settings", ["{broken", '{"token_backend": "vault"}'])
+@pytest.mark.parametrize(("works", "expected"), [(True, KEYRING), (False, ENCRYPTED_FILE)])
+def test_open_store_picks_a_backend_when_the_settings_name_none(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    settings: str,
+    works: bool,  # noqa: FBT001
+    expected: str,
+):
+    path = tmp_path / "settings.json"
+    path.write_text(settings, encoding="utf-8")
+    monkeypatch.setattr(store_module.config, "settings_file", lambda: path)
+    monkeypatch.setattr(store_module, "token_file", lambda: tmp_path / "tokens.enc")
+    monkeypatch.setattr(KeyringStore, "available", lambda _: works)
+
+    assert open_store().name == expected
 
 
 def test_open_store_refuses_an_unavailable_keyring_when_asked_for_it(

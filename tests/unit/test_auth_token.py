@@ -109,9 +109,10 @@ def test_from_dict_rejects_an_unknown_kind():
         Token.from_dict({"access_token": ACCESS, "kind": "magic"})
 
 
-def test_from_dict_rejects_a_broken_expiry():
-    with pytest.raises(AuthError):
-        Token.from_dict({"access_token": ACCESS, "expires_at": "tomorrow"})
+@pytest.mark.parametrize("expiry", ["tomorrow", [2026], float("nan"), 1e30])
+def test_from_dict_rejects_a_broken_expiry(expiry: object):
+    with pytest.raises(AuthError, match="Invalid expiry timestamp"):
+        Token.from_dict({"access_token": ACCESS, "expires_at": expiry})
 
 
 def test_from_response_reads_a_discord_payload():

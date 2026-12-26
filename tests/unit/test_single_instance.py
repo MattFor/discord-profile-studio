@@ -1,4 +1,5 @@
 import contextlib
+import errno
 import os
 import signal
 import socket
@@ -367,6 +368,26 @@ def test_a_broken_listener_is_retried_without_spinning(
         time.sleep(0.5)
 
     assert 2 <= len(accepts) <= 20
+
+
+def test_a_start_that_cannot_store_its_key_keeps_nobody_out(
+    lock: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def full(*_: object) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    guard = SingleInstance(lock)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(single_instance, "write_private", full)
+
+        with pytest.raises(OSError, match="No space left"):
+            guard.acquire()
+
+    assert not guard.held()
+
+    with SingleInstance(lock) as second:
+        assert second.acquired
 
 
 def test_release_frees_the_lock_and_the_key(first: SingleInstance, lock: Path):

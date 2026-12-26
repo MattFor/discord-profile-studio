@@ -52,7 +52,7 @@ def load(path: Path | None = None) -> Settings:
 
     try:
         loaded: Any = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as e:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
         msg = f"Could not read the settings at {target}: {e}"
         raise ConfigError(msg) from e
 

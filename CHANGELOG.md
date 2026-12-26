@@ -62,7 +62,9 @@
 - A refused presence with another client ID no longer removes the one shown before.
 - Linux and macOS: a Discord socket that belongs to another user of the computer is ignored.
 - An encrypted token store with an extreme iteration count is refused instead of blocking for hours.
-- A damaged token store or an invalid token reply gives an error message instead of a traceback.
+- A damaged token store, an invalid token reply or a settings file that is not text gives an error message instead of a
+  traceback.
+- Linux and macOS: Ctrl+C ends `dps presence run` at once, not after two seconds.
 - `dps presence run` and `dps presence apply` refuse an incomplete client ID. A presence that starts in the background
   warns when Discord is not running.
 - `dps fav save` checks a second button that has no first one, and warns about a start or end time that the time mode
