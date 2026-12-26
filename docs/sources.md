@@ -1,8 +1,8 @@
 # Presences from other programs
 
-A browser extension, an AI agent or another program can show a presence through Discord Profile Studio. Each one
-has its own connection to Discord and does not touch the favourite from `dps presence apply`. Its presence ends when
-the program ends.
+A browser extension, a desktop player, an AI agent or another program can show a presence through Discord Profile
+Studio. Each one has its own connection to Discord and does not touch the favourite from `dps presence apply`. Its
+presence ends when the program ends.
 
 The look comes from a favourite: client ID, name, type, images and buttons. The program replaces only what changes,
 such as the title of a song. So first save a favourite with a client ID, in the window or with `dps fav save`.
@@ -47,6 +47,34 @@ there.
 
 To remove it, remove the extension in the browser and run `dps browser remove`. A browser from Flatpak or Snap may not
 be able to start `dps`.
+
+## Desktop players
+
+`dps` can show what a music or video player on the desktop plays: title, artist, cover and time. Save a favourite with a
+client ID and the type `listening`, then run:
+
+```bash
+dps presence players NAME
+```
+
+It stays until Ctrl+C. `dps presence players --list` prints what the players have open, and sends nothing to Discord.
+
+| System  | Players                                                        | Cover                         |
+|---------|----------------------------------------------------------------|-------------------------------|
+| Linux   | Players with MPRIS, such as VLC, Spotify, Rhythmbox and Elisa. | When the player gives a link. |
+| Windows | Players that show in the media controls of Windows.            | No.                           |
+| macOS   | Music and Spotify.                                             | Spotify only.                 |
+
+- With several players, the one that started last is shown.
+- A pause of more than 10 seconds ends the presence. It comes back when the player plays again.
+- Discord loads a cover only from a link that starts with `https://`. Without one, the image of the favourite stays.
+- Browsers are left out, because any page can play something. The [browser extension](#the-browser-extension) shows only
+  the sites that are allowed.
+- A new name for the favourite ends the presence at the next track.
+
+On macOS, a question appears the first time: allow the terminal or the studio to control Music or Spotify. The setting is
+in System Settings > Privacy & Security > Automation. Music may not tell the title of a song that plays from Apple Music
+and is not in the library.
 
 ## AI agents (MCP)
 

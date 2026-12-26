@@ -89,6 +89,7 @@ def test_macos_bundle_starts_the_python_of_this_environment(
 
     info = plistlib.loads(bundle.info.read_bytes())
     assert info["CFBundleName"] == "Discord Profile Studio"
+    assert info["NSAppleEventsUsageDescription"]
     assert bundle.launcher.name == info["CFBundleExecutable"]
     assert Image.open(bundle.bundle / "Contents/Resources/icon.icns").size == (1024, 1024)
 

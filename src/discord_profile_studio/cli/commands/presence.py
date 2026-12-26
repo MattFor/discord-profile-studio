@@ -9,8 +9,15 @@ from typing import Any
 import typer
 from rich.markup import escape
 
-from discord_profile_studio.cli.console import console, fail, print_json, success, warning
-from discord_profile_studio.cli.options import JSON_OUTPUT, NAME, Command
+from discord_profile_studio.cli.console import (
+    console,
+    fail,
+    line,
+    print_json,
+    success,
+    warning,
+)
+from discord_profile_studio.cli.options import JSON_OUTPUT, NAME, Command, complete_favourite
 from discord_profile_studio.core.exceptions import (
     AlreadyRunningError,
     DiscordUnavailableError,
@@ -21,6 +28,7 @@ from discord_profile_studio.core.logging import get
 from discord_profile_studio.core.paths import favourites_file
 from discord_profile_studio.core.validation import validate_client_id
 from discord_profile_studio.models.favourite import Favourite
+from discord_profile_studio.players import PlayerPresence, Status, Track, connect
 from discord_profile_studio.rpc import PresenceClient, PresenceSession, background, control
 from discord_profile_studio.rpc.background import BackgroundPresence
 from discord_profile_studio.rpc.control import Message
@@ -37,6 +45,16 @@ log = get(__name__)
 
 TICK = 1.0  # Short waits so Ctrl+C lands promptly on Windows too
 REPLY_TIMEOUT = 10.0
+# Longer than a player or Discord may take to answer
+ENDING = 6.0
+
+OPTIONAL_NAME = typer.Argument(
+    None,
+    metavar="NAME",
+    help="Name of a saved favourite. Not needed with --list.",
+    autocompletion=complete_favourite,
+    show_default=False,
+)
 
 type Inbox = Queue[tuple[Message, Queue[Message]]]
 
@@ -187,6 +205,85 @@ def pipe() -> None:
         for text in sys.stdin.buffer:
             if text.strip():
                 typer.echo(json.dumps(source.answer_text(text)))
+
+
+def _title(track: Track) -> str:
+    title = repr(track.title or track.player)
+    return f"{title} by {track.artist}" if track.artist else title
+
+
+def _list_players() -> None:
+    try:
+        with closing(connect()) as opened:
+            tracks = opened.tracks()
+    except StudioError as e:
+        fail(str(e))
+
+    if not tracks:
+        console.print("Nothing plays")
+
+    for track in tracks.values():
+        line(f"{track.player}: {_title(track)}{'' if track.playing else ', paused'}")
+
+
+def _describe(status: Status) -> str:
+    if status.track is None:
+        return "Nothing plays"
+
+    shown = "Showing" if status.shown else "Waiting for Discord to show"
+    return f"{shown} {_title(status.track)}, from {status.track.player}"
+
+
+# Says each change once, until the presence ends
+def _follow(presence: PlayerPresence) -> None:
+    said = ""
+
+    while (status := presence.status).running:
+        text = status.problem or _describe(status)
+
+        if text != said:
+            said = text
+            (warning if status.problem else line)(text)
+
+        time.sleep(TICK)
+
+    fail(status.problem)
+
+
+@app.command(
+    cls=Command,
+    help="Show what a desktop player plays, with the look of a favourite.\n\n"
+    "Title, artist, cover and time come from the player. It stays until Ctrl+C.",
+)
+def players(
+    name: str | None = OPTIONAL_NAME,
+    show_list: bool = typer.Option(
+        False, "--list", help="Print what the players have open now, without Discord."
+    ),
+) -> None:
+    if show_list:
+        _list_players()
+        return
+
+    if name is None:
+        msg = "name a saved favourite, or use --list"
+        raise typer.BadParameter(msg, param_hint="'NAME'")
+
+    try:
+        _load(name)
+    except StudioError as e:
+        fail(str(e))
+
+    presence = PlayerPresence(FavouriteRepository(favourites_file()), name)
+    presence.start()
+
+    try:
+        console.print("Press Ctrl+C to stop")
+        _follow(presence)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        presence.stop(wait=ENDING)
 
 
 @app.command(cls=Command, help="Stop the running presence and clear it from the profile.")

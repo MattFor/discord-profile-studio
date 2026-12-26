@@ -51,6 +51,11 @@ class PresenceSource:
         except (StudioError, RecursionError) as e:
             return {"error": str(e)}
 
+    # Discord had the current presence when it was last asked
+    @property
+    def shown(self) -> bool:
+        return self.session.client.connected and not self._held
+
     # The favourite gives the client ID and the look, changes replaces whole fields of it
     def show(self, favourite: str | None, changes: Message) -> Message:
         presence = presence_from_dict(changes)
@@ -70,10 +75,8 @@ class PresenceSource:
             raise ValidationError("; ".join(problems))
 
         with self._lock:
-            shown = self.session.client.connected and not self._held
-
             # Sent again it would restart a "since update" timer
-            if shown and presence == self.session.current:
+            if self.shown and presence == self.session.current:
                 return {"shown": True}
 
             if delay := self.session.delay():

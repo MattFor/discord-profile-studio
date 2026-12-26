@@ -22,6 +22,10 @@ class DiscordUnavailableError(RpcError):
     pass
 
 
+class PlayerError(StudioError):
+    pass
+
+
 class ValidationError(StudioError):
     pass
 

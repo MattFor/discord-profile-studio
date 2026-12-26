@@ -20,8 +20,9 @@ from typer.testing import CliRunner, Result
 from discord_profile_studio.cli import app
 from discord_profile_studio.cli.commands import config as config_cli, presence as presence_cli
 from discord_profile_studio.core import config
-from discord_profile_studio.core.exceptions import AlreadyRunningError, RpcError
+from discord_profile_studio.core.exceptions import AlreadyRunningError, PlayerError, RpcError
 from discord_profile_studio.models import Favourite, Presence
+from discord_profile_studio.players import PlayerPresence, Players, Track
 from discord_profile_studio.rpc import PresenceSession, background, control, ipc
 from discord_profile_studio.rpc.background import BackgroundPresence, Shown, spawn
 from discord_profile_studio.rpc.control import Message
@@ -276,6 +277,78 @@ def test_pipe_answers_each_line_and_ends_with_the_input(
     assert replies[1]["error"].startswith("not valid JSON")
     assert replies[2:] == [{"shown": False}]
     assert discord_ipc.activities[-1]["state"] == "日本語"
+
+
+class FakePlayers(Players):
+    def tracks(self) -> dict[str, Track]:
+        return {
+            "vlc": Track("VLC", "[b]Song", "Band", position=30, length=200),
+            "mpv": Track("mpv", playing=False),
+        }
+
+    def close(self) -> None:
+        pass
+
+
+def test_players_lists_what_is_open_without_discord(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(presence_cli, "connect", FakePlayers)
+    monkeypatch.setattr(presence_cli, "PlayerPresence", pytest.fail)
+
+    assert dps("presence", "players", "--list").output.splitlines() == [
+        "VLC: '[b]Song' by Band",
+        "mpv: 'mpv', paused",
+    ]
+
+
+def test_players_says_when_nothing_plays(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(FakePlayers, "tracks", lambda _: {})
+    monkeypatch.setattr(presence_cli, "connect", FakePlayers)
+
+    assert dps("presence", "players", "--list").output == "Nothing plays\n"
+
+
+def test_players_needs_a_favourite():
+    assert "or use --list" in dps("presence", "players").output
+    assert "Nowhere" in dps("presence", "players", "Nowhere").output
+
+
+@pytest.mark.posix
+@pytest.mark.usefixtures("saved", "ctrl_c")
+def test_players_shows_the_track_until_ctrl_c(
+    discord_ipc: DiscordIpc, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(presence_cli, "TICK", 0.05)
+    monkeypatch.setattr(
+        presence_cli, "PlayerPresence", partial(PlayerPresence, players=FakePlayers)
+    )
+
+    def interrupt() -> None:
+        while not discord_ipc.activities:
+            time.sleep(0.01)
+
+        time.sleep(0.2)
+        _thread.interrupt_main()
+
+    threading.Thread(target=interrupt, daemon=True).start()
+    result = dps("presence", "players", "Coding")
+
+    assert result.exit_code == 0, result.output
+    assert "Showing '[b]Song' by Band, from VLC" in result.output
+    assert discord_ipc.activities[0]["state"] == "Band"
+
+
+@pytest.mark.usefixtures("saved", "no_discord")
+def test_players_ends_with_the_problem_that_ended_it(monkeypatch: pytest.MonkeyPatch):
+    def broken() -> Players:
+        msg = "no D-Bus session"
+        raise PlayerError(msg)
+
+    monkeypatch.setattr(presence_cli, "TICK", 0.05)
+    monkeypatch.setattr(presence_cli, "PlayerPresence", partial(PlayerPresence, players=broken))
+    result = dps("presence", "players", "Coding")
+
+    assert result.exit_code == 1
+    assert "no D-Bus session" in result.stderr
 
 
 @pytest.mark.usefixtures("channel")

@@ -377,6 +377,20 @@ $ echo '{"cmd": "favourites"}' | dps presence pipe
 {"favourites": ["Coding"]}
 ```
 
+### dps presence players
+
+`dps presence players [--list] [NAME]`
+
+Show what a desktop player plays, with the look of a favourite. It stays until Ctrl+C. See
+[Desktop players](sources.md#desktop-players) for the players of each system. The type `listening` fits music.
+
+`--list` prints the title, artist and player of everything that is open, without Discord.
+
+```console
+$ dps presence players --list
+VLC media player: 'Song' by Band
+```
+
 ### dps presence clear
 
 Stop the running presence and clear it from the profile.
