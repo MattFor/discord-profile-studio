@@ -54,7 +54,7 @@ def status() -> None:
         shown = "no presence is running"
     else:
         link = "connected to Discord" if presence.connected else "waiting for Discord"
-        shown = f"showing {presence.name!r}, {link}"
+        shown = f"showing {', '.join(map(repr, presence.names))}, {link}"
 
     console.print(f"{studio}, {shown}", markup=False)
 

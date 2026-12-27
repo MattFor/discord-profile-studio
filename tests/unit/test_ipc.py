@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from discord_profile_studio.core import config
-from discord_profile_studio.core.exceptions import DiscordUnavailableError
+from discord_profile_studio.core.exceptions import DiscordBusyError, DiscordUnavailableError
 from discord_profile_studio.rpc import PresenceClient, ipc
 from tests.conftest import DiscordIpc
 
@@ -193,18 +193,20 @@ def test_windows_pipe_reports_a_discord_that_closed_the_pipe(
 
 @pytest.mark.windows
 @pytest.mark.usefixtures("discord_pipe")
-def test_windows_presence_client_gives_up_on_a_discord_that_never_answers(
+def test_windows_presence_client_waits_in_line_for_a_discord_that_does_not_answer(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setattr(ipc, "TIMEOUT", 0.2)
+    monkeypatch.setattr("discord_profile_studio.rpc.client.PROMPT", 0.2)
     client = PresenceClient("123")
     started = time.monotonic()
 
-    with pytest.raises(DiscordUnavailableError, match="Lost the connection"):
-        client.connect()
+    for _ in range(2):
+        with pytest.raises(DiscordBusyError):
+            client.connect()
 
     assert time.monotonic() - started < 3
     assert not client.connected
+    client.close()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the pipes are named by the system")

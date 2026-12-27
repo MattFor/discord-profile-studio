@@ -20,7 +20,7 @@ function follow() {
     if (open !== chapter) {
         parts.forEach((part, i) => {
             part.setAttribute("aria-pressed", i === open);
-            part.style.setProperty("--done", 0);
+            part.style.setProperty("--done", i < open ? 1 : 0);
         });
         chapter = open;
     }
@@ -55,7 +55,15 @@ film.addEventListener("pause", () => (toggle.textContent = "Play"));
 film.addEventListener("seeked", follow);
 parts.forEach((part, i) =>
     part.addEventListener("click", () => {
-        film.currentTime = starts[i];
+        const jump = () => (film.currentTime = starts[i]);
+
+        // A jump before the recording has loaded would be lost
+        if (film.readyState) {
+            jump();
+        } else {
+            film.addEventListener("loadedmetadata", jump, { once: true });
+        }
+
         play();
     }),
 );

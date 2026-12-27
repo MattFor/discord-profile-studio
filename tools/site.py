@@ -206,6 +206,12 @@ TRAIN = (
 # What the parts of the window do, with an icon in the style of the program where it has none
 SIGNS = {
     "browser": "M3 5h18v14H3zM3 9.500h18M6 7.200h.01M8.500 7.200h.01",
+    "favourite": "M12 4l2.500 5.200 5.700.800-4.100 4 1 5.700"
+    "-5.100-2.700-5.100 2.700"
+    " 1-5.700-4.100-4 5.700-.800z",
+    "widget": "M3 20h18M5.500 20v-6M10 20V5M14.500 20V9.500M19 20v-8",
+    "profile": "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"
+    "M4.500 20.500c.600-4 3.700-6 7.500-6s6.900 2 7.500 6",
     "terminal": "M5 7l5 5-5 5M12.500 17H19",
     "tray": "M3 14v5h18v-5h-5l-1.500 2.500h-5L8 14zM12 4v7M9 8.500l3 3 3-3",
     "key": "M11.500 12.500a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM11.500 12.500H21"
@@ -313,6 +319,22 @@ def bullet(name: str, place: int) -> str:
     )
 
 
+# A part of the recording: its gear turns while the brush of the logo paints the line after it
+def wheel(name: str) -> str:
+    half = 4 + DEPTH
+    box = f"{-half} {-half} {2 * half} {2 * half}"
+    # The brush without its handle, which stops behind the gear of the logo
+    head = "".join(re.findall(r"<path[^>]*/>", tools())[1:4])
+    return (
+        f'<svg class="wheel" viewBox="{box}" aria-hidden="true"><path d="{gear(8)}"/>'
+        f'<path class="icon" transform="scale(.19) translate(-12 -12)" d="{icon(name)}"/></svg>'
+        f'<svg class="brush" viewBox="30 5 125 125" aria-hidden="true">'
+        f'<path stroke="#6f7893" stroke-width="15" stroke-linecap="round" '
+        'd="M70 71 146 147"/>'
+        f"{head}</svg>"
+    )
+
+
 # Pictures of a design come from the site itself
 def picture(url: str) -> str:
     return escape(url.removeprefix(ADDRESS).replace(".png", ".svg"))
@@ -351,7 +373,11 @@ def presence_card(presence: Presence) -> str:
         + f'</span><div class="card-lines"><p class="card-title">{escape(title)}</p>'
         + "".join(shown)
         + "</div></div>"
-        + "".join(f'<p class="card-button">{escape(one.label)}</p>' for one in presence.buttons)
+        + "".join(
+            f'<a class="card-button" href="{escape(one.url)}" target="_blank" rel="noopener">'
+            f"{escape(one.label)}</a>"
+            for one in presence.buttons
+        )
         + "</div>"
     )
 
@@ -544,6 +570,7 @@ def main() -> None:
         body = re.sub(
             r"\{\{bullet (\w+) (\d)\}\}", lambda found: bullet(found[1], int(found[2])), body
         )
+        body = re.sub(r"\{\{wheel (\w+)\}\}", lambda found: wheel(found[1]), body)
 
         page(source.name, title, description, body, head if mark_ else "")
         paths.append(source.name)

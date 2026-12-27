@@ -22,8 +22,9 @@ from discord_profile_studio.cli.commands import config as config_cli, presence a
 from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import AlreadyRunningError, PlayerError, RpcError
 from discord_profile_studio.models import Favourite, Presence
+from discord_profile_studio.models.presence import ActivityType
 from discord_profile_studio.players import PlayerPresence, Players, Track
-from discord_profile_studio.rpc import PresenceSession, background, control, ipc
+from discord_profile_studio.rpc import background, control, ipc
 from discord_profile_studio.rpc.background import BackgroundPresence, Shown, spawn
 from discord_profile_studio.rpc.control import Message
 from discord_profile_studio.storage.repository import FavouriteRepository
@@ -119,19 +120,28 @@ def test_run_shows_the_favourite_until_cleared(
     favourite: Favourite,
 ):
     with runner_of("Coding") as results:
-        assert wait_for_runner() == {"name": "Coding", "connected": True}
-        assert background.last() == "Coding"
+        assert wait_for_runner() == {"names": ["Coding"], "connected": True}
+        assert background.last() == ["Coding"]
         assert discord_ipc.activities[-1]["details"] == "Writing tests"
 
         favourite.name, favourite.presence.details = "Docs", "Writing docs"
         repository.add(favourite)
-        assert control.ask({"cmd": "apply", "name": "Docs"}) == {"name": "Docs"}
+        reply = control.ask({"cmd": "apply", "name": "Docs"})
+        assert reply == {"name": "Docs", "shown": True, "replaced": ["Coding"]}
         assert discord_ipc.activities[-1]["details"] == "Writing docs"
-        assert background.last() == "Docs"
+        assert background.last() == ["Docs"]
+
+        favourite.name, favourite.presence.activity_type = "Radio", ActivityType.LISTENING
+        repository.add(favourite)
+        reply = control.ask({"cmd": "apply", "name": "Radio"})
+        assert reply == {"name": "Radio", "shown": True}
+        assert background.last() == ["Docs", "Radio"]
+        assert control.ask({"cmd": "clear", "name": "Docs"}) == {"names": ["Docs"]}
+        assert control.ask({"cmd": "clear", "name": "Docs"}) == {"error": "'Docs' is not shown"}
         assert control.ask({"cmd": "apply", "name": "Missing"}) == {
             "error": "no favourite named 'Missing'",
         }
-        assert control.ask({"cmd": "clear"}) == {"name": "Docs"}
+        assert control.ask({"cmd": "clear"}) == {"names": ["Radio"]}
 
     assert results[0].exit_code == 0, results[0].output
     assert control.ask({"cmd": "status"}) is None
@@ -140,7 +150,7 @@ def test_run_shows_the_favourite_until_cleared(
 @pytest.mark.usefixtures("channel", "saved", "no_discord")
 def test_run_waits_for_discord():
     with runner_of("Coding") as results:
-        assert wait_for_runner() == {"name": "Coding", "connected": False}
+        assert wait_for_runner() == {"names": ["Coding"], "connected": False}
 
     assert "it shows once Discord is running" in " ".join(results[0].output.split())
 
@@ -151,10 +161,10 @@ def test_a_waiting_run_shows_the_favourite_once_discord_starts(
     sock_dir: Path, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setattr(presence_cli, "TICK", 0.01)
-    monkeypatch.setattr(presence_cli, "PresenceSession", partial(PresenceSession, interval=0.05))
+    monkeypatch.setattr("discord_profile_studio.rpc.presences.INTERVAL", 0.05)
 
     with runner_of("Coding"):
-        assert wait_for_runner() == {"name": "Coding", "connected": False}
+        assert wait_for_runner() == {"names": ["Coding"], "connected": False}
         time.sleep(0.2)
         discord = DiscordIpc(sock_dir / "discord-ipc-0")
         deadline = time.monotonic() + 5
@@ -165,7 +175,7 @@ def test_a_waiting_run_shows_the_favourite_once_discord_starts(
         status = control.ask({"cmd": "status"})
         discord.close()
 
-    assert status == {"name": "Coding", "connected": True}
+    assert status == {"names": ["Coding"], "connected": True}
     assert discord.activities[0]["details"] == "Writing tests"
 
 
@@ -175,7 +185,7 @@ def test_run_refuses_an_unknown_command_and_goes_on():
         wait_for_runner()
 
         assert control.ask({"cmd": "dance"}) == {"error": "unknown command 'dance'"}
-        assert control.ask({"cmd": "status"}) == {"name": "Coding", "connected": False}
+        assert control.ask({"cmd": "status"}) == {"names": ["Coding"], "connected": False}
 
 
 @pytest.mark.posix
@@ -477,7 +487,7 @@ def test_a_request_that_is_no_object_does_not_stop_the_runner(request_: bytes):
 
 @pytest.mark.usefixtures("channel")
 def test_status_and_clear_talk_to_the_runner():
-    listener = control.listen(lambda _: {"name": "[x] Coding", "connected": False})
+    listener = control.listen(lambda _: {"names": ["[x] Coding", "Radio"], "connected": False})
 
     try:
         status = dps("presence", "status")
@@ -485,13 +495,13 @@ def test_status_and_clear_talk_to_the_runner():
     finally:
         listener.close()
 
-    assert "Showing '[x] Coding', waiting for Discord" in status.output
-    assert "Cleared '[x] Coding'" in clear.output
+    assert "Showing '[x] Coding', 'Radio', waiting for Discord" in status.output
+    assert "Cleared '[x] Coding', 'Radio'" in clear.output
 
 
 @pytest.mark.usefixtures("channel")
 def test_status_json_holds_what_the_text_shows():
-    listener = control.listen(lambda _: {"name": "[x] Coding", "connected": False})
+    listener = control.listen(lambda _: {"names": ["[x] Coding", "Radio"], "connected": False})
 
     try:
         result = dps("presence", "status", "--json")
@@ -500,7 +510,7 @@ def test_status_json_holds_what_the_text_shows():
 
     data = json.loads(result.output)
     assert data["running"] is True
-    assert data["name"] == "[x] Coding"
+    assert data["names"] == ["[x] Coding", "Radio"]
     assert data["connected"] is False
     assert isinstance(data["discord_running"], bool)
 
@@ -511,7 +521,7 @@ def test_status_json_without_a_runner(monkeypatch: pytest.MonkeyPatch):
 
     data = json.loads(dps("presence", "status", "--json").output)
 
-    assert data == {"running": False, "name": None, "connected": None, "discord_running": True}
+    assert data == {"running": False, "names": [], "connected": None, "discord_running": True}
 
 
 @pytest.mark.usefixtures("channel")

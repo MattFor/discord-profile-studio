@@ -556,7 +556,7 @@ def test_show_warns_when_a_new_runner_waits_for_discord(
 
 # Not after the whole start-up time
 def test_show_is_done_once_the_new_runner_answers(runner: FakeRunner):
-    replies: list[Message | None] = [None, None, {"name": "Coding", "connected": True}]
+    replies: list[Message | None] = [None, None, {"names": ["Coding"], "connected": True}]
     presence = BackgroundPresence(ask=lambda _: replies.pop(0), start=runner.start, startup=60)
 
     assert presence.show("Coding") == Shown("Coding", started=True)
@@ -604,11 +604,11 @@ def test_show_leaves_other_problems_to_discord(
     assert runner.started == ["Coding"]
 
 
-def test_stop_reports_the_name_or_none(controller: StudioController, runner: FakeRunner):
-    assert controller.stop() is None
+def test_stop_reports_the_names(controller: StudioController, runner: FakeRunner):
+    assert controller.stop() == []
 
-    runner.replies["clear"] = {"name": "Coding"}
-    assert controller.stop() == "Coding"
+    runner.replies["clear"] = {"names": ["Coding", "Music"]}
+    assert controller.stop() == ["Coding", "Music"]
 
 
 @pytest.mark.parametrize("command", ["clear", "status"])
@@ -631,9 +631,9 @@ def test_presence_status_reads_the_runner_and_reaps_ended_children(
 ):
     controller.show("Coding")
     runner.children[0].running = False
-    runner.replies["status"] = {"name": "Coding", "connected": True}
+    runner.replies["status"] = {"names": ["Coding"], "connected": True}
 
-    assert controller.presence_status() == Status("Coding", connected=True)
+    assert controller.presence_status() == Status(("Coding",), connected=True)
     assert presence.children == []
 
     runner.replies["status"] = None

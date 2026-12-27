@@ -1,6 +1,6 @@
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
@@ -24,28 +24,30 @@ type Ask = Callable[[Message], Message | None]
 type Spawn = Callable[[str], subprocess.Popen[Any]]
 
 
-# The runner keeps the name for the next start of the studio, None once it is told to stop.
-# After a crash, a logout or a power cut the name is still there
-def remember(name: str | None) -> None:
+# The runner keeps the names for the next start of the studio, and none once it is told to stop.
+# After a crash, a logout or a power cut they are still there
+def remember(names: Iterable[str]) -> None:
     path = last_presence_file()
 
     try:
-        if name is None:
-            path.unlink(missing_ok=True)
+        if text := "\n".join(names):
+            write_private(path, text)
         else:
-            write_private(path, name)
+            path.unlink(missing_ok=True)
     except OSError as e:
-        log.warning("could not keep the name of the presence: %s", e)
+        log.warning("could not keep the names of the presences: %s", e)
 
 
-def last() -> str | None:
+def last() -> list[str]:
     try:
-        return last_presence_file().read_text(encoding="utf-8") or None
+        text = last_presence_file().read_text(encoding="utf-8")
     except FileNotFoundError:
-        return None
+        return []
     except (OSError, UnicodeDecodeError) as e:
-        log.warning("could not read the name of the last presence: %s", e)
-        return None
+        log.warning("could not read the names of the last presences: %s", e)
+        return []
+
+    return [name for name in text.split("\n") if name]
 
 
 def spawn(name: str) -> subprocess.Popen[Any]:
@@ -55,7 +57,7 @@ def spawn(name: str) -> subprocess.Popen[Any]:
 
 @dataclass(frozen=True, slots=True)
 class Status:
-    name: str
+    names: tuple[str, ...]
     connected: bool
 
 
@@ -65,6 +67,8 @@ class Shown:
     # Set when Discord is not running yet, the runner shows it once Discord starts
     warning: str = ""
     started: bool = False
+    # Those whose place it took, because Discord shows only one of them
+    replaced: tuple[str, ...] = ()
 
 
 # The detached `dps presence run` process, seen from another process
@@ -90,9 +94,9 @@ class BackgroundPresence:
         if "error" in reply:
             raise RpcError(str(reply["error"]))
 
-        return Status(str(reply.get("name", "")), bool(reply.get("connected")))
+        return Status(tuple(reply.get("names", ())), bool(reply.get("connected")))
 
-    # Hands the name to a running presence, or starts one in the background
+    # Adds the favourite to the running presences, or starts the first one in the background
     def show(self, name: str) -> Shown:
         with activity.record("IPC", f"SET_ACTIVITY {name}") as call:
             shown = self._show(name)
@@ -104,10 +108,7 @@ class BackgroundPresence:
         reply = self.ask({"cmd": "apply", "name": name})
 
         if reply is not None:
-            if "error" in reply:
-                raise RpcError(str(reply["error"]))
-
-            return Shown(str(reply.get("name", name)), str(reply.get("warning", "")))
+            return self._answered(reply, name)
 
         child = self.start(name)
         status = self._started(child, name)
@@ -121,13 +122,21 @@ class BackgroundPresence:
         reply = self._handoff(name)
 
         if reply is not None:
-            if "error" in reply:
-                raise RpcError(str(reply["error"]))
-
-            return Shown(str(reply.get("name", name)), str(reply.get("warning", "")))
+            return self._answered(reply, name)
 
         msg = f"the presence stopped right away, see why with: dps presence run {name!r}"
         raise RpcError(msg)
+
+    @staticmethod
+    def _answered(reply: Message, name: str) -> Shown:
+        if "error" in reply:
+            raise RpcError(str(reply["error"]))
+
+        return Shown(
+            str(reply.get("name", name)),
+            str(reply.get("warning", "")),
+            replaced=tuple(reply.get("replaced", ())),
+        )
 
     # Its first answer comes once the presence is shown or waits for Discord, None when it ended
     def _started(self, child: subprocess.Popen[Any], name: str) -> Message | None:
@@ -139,7 +148,7 @@ class BackgroundPresence:
                 return None
 
             status = self.ask({"cmd": "status"})
-            answered = status is not None and status.get("name") == name
+            answered = status is not None and name in status.get("names", ())
 
             if answered or time.monotonic() >= deadline:
                 return status
@@ -155,22 +164,22 @@ class BackgroundPresence:
 
             time.sleep(RETRY)
 
-    # The name it showed, None when no presence was running
-    def stop(self) -> str | None:
+    # Ends one, or all without a name. Returns the names of those that ended
+    def stop(self, name: str | None = None) -> list[str]:
         with activity.record("IPC", "clear activity") as call:
-            reply = self.ask({"cmd": "clear"})
+            reply = self.ask({"cmd": "clear", "name": name})
             self.reap()
 
             if reply is None:
                 call.result = "not running"
-                return None
+                return []
 
             if "error" in reply:
                 raise RpcError(str(reply["error"]))
 
             call.result = "sent"
 
-        return str(reply.get("name", ""))
+        return list(reply.get("names", ()))
 
     # A runner that ended stays a zombie until its parent waits for it
     def reap(self) -> None:

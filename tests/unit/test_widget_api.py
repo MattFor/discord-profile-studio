@@ -251,7 +251,7 @@ def test_rejected_body_shows_discords_field_errors(api: WidgetApi, discord: Fake
 @pytest.mark.parametrize(
     ("body", "expected"),
     [
-        ({"message": "You are being rate limited.", "retry_after": 3.2}, "try again in 4 s"),
+        ({"message": "You are being rate limited.", "retry_after": 63.2}, "try again in 64 s"),
         ({"message": "You are being rate limited."}, "rate limited."),
         ({"message": "You are being rate limited.", "retry_after": 1e999}, "rate limited."),
         ({"message": "You are being rate limited.", "code": []}, "rate limited."),
@@ -267,6 +267,87 @@ def test_a_rate_limit_says_how_long_to_wait(
 
     assert str(caught.value).startswith("Discord rejected the request: 429 You are being rate")
     assert str(caught.value).endswith(expected)
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.slept: list[float] = []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    clock = Clock()
+    monkeypatch.setattr("discord_profile_studio.widgets.api.time", clock)
+    return clock
+
+
+def limited(seconds: float) -> httpx.Response:
+    return httpx.Response(429, json={"message": "Slow down.", "retry_after": seconds})
+
+
+def test_a_short_rate_limit_is_waited_for(
+    api: WidgetApi, discord: FakeDiscord, clock: Clock, monkeypatch: pytest.MonkeyPatch
+):
+    answers = [limited(2), httpx.Response(429, headers={"Retry-After": "3"}), discord.routes[ME]]
+    monkeypatch.setattr(httpx, "request", lambda *_, **__: answers.pop(0))
+
+    assert api.application().id == WIDGET_APP
+    assert clock.slept == [2, 3]
+
+
+def test_a_rate_limit_that_goes_on_ends_after_three_tries(
+    api: WidgetApi, discord: FakeDiscord, clock: Clock
+):
+    discord.routes[ME] = limited(2)
+
+    with pytest.raises(WidgetError, match=r"429 Slow down\., try again in 2 s"):
+        api.application()
+
+    assert (len(discord.calls), clock.slept) == (3, [2, 2])
+
+
+def test_nothing_is_sent_during_a_long_rate_limit(
+    api: WidgetApi, discord: FakeDiscord, clock: Clock
+):
+    answer, discord.routes[ME] = discord.routes[ME], limited(60)
+
+    for _ in range(2):
+        with pytest.raises(WidgetError, match="try again in 60 s"):
+            api.application()
+
+    assert (len(discord.calls), clock.slept) == (1, [])
+
+    discord.routes[ME] = answer
+    clock.now += 60
+    assert api.application().id == WIDGET_APP
+
+
+def test_the_last_free_request_makes_the_next_one_wait(
+    api: WidgetApi, discord: FakeDiscord, clock: Clock
+):
+    left = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset-After": "1.5"}
+    discord.routes[IDENTITY] = httpx.Response(204, headers=left)
+
+    for _ in range(3):
+        api.push(WIDGET_APP, WIDGET_OWNER, [])
+
+    assert (len(discord.calls), clock.slept) == (3, [1.5, 1.5])
+
+
+def test_an_error_at_the_end_of_a_limit_keeps_its_reason(api: WidgetApi, discord: FakeDiscord):
+    left = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset-After": "1.5"}
+    discord.routes[IDENTITIES] = httpx.Response(401, json=UNAUTHORIZED, headers=left)
+
+    with pytest.raises(WidgetError, match="finish its Social SDK form"):
+        api.identity(WIDGET_APP, WIDGET_OWNER)
 
 
 @pytest.mark.parametrize("body", [b"<html>Bad gateway</html>", b"[]", b""])

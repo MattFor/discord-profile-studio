@@ -24,6 +24,8 @@ function draw() {
     put("details", game ? details : "");
     put("state", state);
     put("button", form.button.value.trim());
+    const link = form.link.value.trim();
+    /^https?:/i.test(link) && URL.canParse(link) ? (part("button").href = link) : part("button").removeAttribute("href");
     part("time").hidden = !form.time.checked;
     part("icon").setAttribute("href", `/images/icons.svg#${ICONS[type] || "playing"}`);
 }
@@ -65,7 +67,7 @@ function show() {
     const [file] = form.picture.files;
     URL.revokeObjectURL(picture);
     picture = file ? URL.createObjectURL(file) : "";
-    part("picture").src = picture || "/images/cover.svg";
+    part("picture").src = picture || "/images/relaxy.png";
 
     if (!quiet.matches) {
         part("picture").animate([{ scale: 0.86, opacity: 0 }, { scale: 1, opacity: 1 }], MOVE);
@@ -89,7 +91,7 @@ function favourite() {
                 details_url: "",
                 state: form.state.value.trim(),
                 state_url: "",
-                large_image: none,
+                large_image: { ...none, key: picture ? "" : part("picture").src },
                 small_image: none,
                 party: { size: 0, maximum: 0 },
                 timestamps: { mode: form.time.checked ? "since_start" : "none", start: null, end: null },

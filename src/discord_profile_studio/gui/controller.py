@@ -11,6 +11,7 @@ from discord_profile_studio.core.exceptions import (
     FavouriteNotFoundError,
     RpcError,
     StorageError,
+    StudioError,
     ValidationError,
 )
 from discord_profile_studio.core.language import tr
@@ -167,8 +168,8 @@ class StudioController:
 
         self.repository.rename(name, new_name)
 
-        if background.last() == name:
-            background.remember(new_name)
+        if name in (last := background.last()):
+            background.remember(new_name if each == name else each for each in last)
 
         if self.state.current.name == name:
             self.state.current.name = new_name
@@ -297,19 +298,35 @@ class StudioController:
 
     # What was on when the computer or the studio stopped, None when something is on already
     def resume(self) -> Shown | None:
-        name = background.last()
+        names = background.last()
 
-        if name is None or self._presence().status() is not None:
+        if not names or self._presence().status() is not None:
             return None
 
-        return self.show(name)
+        return self.show_all(names)
+
+    # One that cannot show does not keep the others back. Returns the last one that shows
+    def show_all(self, names: Sequence[str]) -> Shown:
+        shown: Shown | None = None
+        problem: StudioError | None = None
+
+        for name in names:
+            try:
+                shown = self.show(name)
+            except StudioError as e:
+                problem = problem or e
+
+        if shown is None:
+            raise problem or RpcError(tr("No presence is running"))
+
+        return shown
 
     def apply_current(self) -> Shown:
         return self.show(self.check_current())
 
-    # The name that was shown, None when no presence was running
-    def stop(self) -> str | None:
-        return self._presence().stop()
+    # Ends one, or all without a name. Returns the names of those that ended
+    def stop(self, name: str | None = None) -> list[str]:
+        return self._presence().stop(name)
 
     def presence_status(self) -> Status | None:
         return None if self.presence is None else self.presence.status()

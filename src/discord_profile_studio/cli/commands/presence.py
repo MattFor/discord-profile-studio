@@ -20,7 +20,6 @@ from discord_profile_studio.cli.console import (
 from discord_profile_studio.cli.options import JSON_OUTPUT, NAME, Command, complete_favourite
 from discord_profile_studio.core.exceptions import (
     AlreadyRunningError,
-    DiscordUnavailableError,
     StudioError,
     ValidationError,
 )
@@ -29,7 +28,7 @@ from discord_profile_studio.core.paths import favourites_file
 from discord_profile_studio.core.validation import validate_client_id
 from discord_profile_studio.models.favourite import Favourite
 from discord_profile_studio.players import PlayerPresence, Status, Track, connect
-from discord_profile_studio.rpc import PresenceClient, PresenceSession, background, control
+from discord_profile_studio.rpc import Presences, background, control
 from discord_profile_studio.rpc.background import BackgroundPresence
 from discord_profile_studio.rpc.control import Message
 from discord_profile_studio.rpc.ipc import is_discord_running
@@ -56,6 +55,14 @@ OPTIONAL_NAME = typer.Argument(
     show_default=False,
 )
 
+CLEARED = typer.Argument(
+    None,
+    metavar="[NAME]",
+    help="The favourite to stop. All of them when it is left out.",
+    autocompletion=complete_favourite,
+    show_default=False,
+)
+
 type Inbox = Queue[tuple[Message, Queue[Message]]]
 
 
@@ -73,23 +80,22 @@ def _load(name: str) -> Favourite:
     return favourite
 
 
-def _apply(session: PresenceSession, name: str) -> Message:
+def _apply(presences: Presences, name: str) -> Message:
     try:
-        session.apply(_load(name).presence)
-    except DiscordUnavailableError as e:
-        return {"name": name, "warning": f"{e}; it shows once Discord is running"}
+        return {"name": name, **presences.show(name, _load(name).presence)}
     except StudioError as e:
         return {"error": str(e)}
-
-    return {"name": name}
 
 
 def _report(reply: Message) -> None:
     if "error" in reply:
         fail(reply["error"])
 
-    if "warning" in reply:
+    if reply.get("warning"):
         warning(reply["warning"])
+    elif reply.get("replaced"):
+        others = ", ".join(map(repr, reply["replaced"]))
+        success(f"Showing {reply['name']!r} in place of {others}, Discord shows one of them")
     else:
         success(f"Showing {reply['name']!r}")
 
@@ -104,35 +110,27 @@ def _relay(inbox: Inbox, message: Message) -> Message:
         return {"error": "the running presence did not answer"}
 
 
-def _hold(session: PresenceSession, inbox: Inbox, name: str) -> None:
-    refreshed = time.monotonic()
+def _hold(presences: Presences, inbox: Inbox) -> None:
+    while presences.sessions:
+        presences.refresh()
 
-    while True:
         try:
-            message, reply = inbox.get(timeout=TICK)
+            message, reply = inbox.get(timeout=min(TICK, presences.pause()))
         except Empty:
-            if time.monotonic() - refreshed >= session.interval:
-                refreshed = time.monotonic()
-
-                try:
-                    session.refresh()
-                except StudioError as e:
-                    log.warning("%s", e)
-
             continue
 
         match message.get("cmd"):
             case "apply":
-                answer = _apply(session, str(message.get("name")))
-                name = answer.get("name", name)
-                background.remember(name)
+                answer = _apply(presences, str(message.get("name")))
+                background.remember(presences.sessions)
                 reply.put(answer)
             case "status":
-                reply.put({"name": name, "connected": session.client.connected})
+                reply.put({"names": list(presences.sessions), "connected": presences.connected})
             case "clear":
-                background.remember(None)
-                reply.put({"name": name})
-                return
+                name = message.get("name")
+                ended = presences.stop(name)
+                background.remember(presences.sessions)
+                reply.put({"names": ended} if ended else {"error": f"{name!r} is not shown"})
             case other:
                 reply.put({"error": f"unknown command {other!r}"})
 
@@ -146,32 +144,34 @@ def _hold(session: PresenceSession, inbox: Inbox, name: str) -> None:
 )
 def run(name: str = NAME) -> None:
     inbox: Inbox = Queue()
-    session = PresenceSession(PresenceClient(""))
+    presences = Presences()
 
     try:
         listener = control.listen(lambda message: _relay(inbox, message))
     except AlreadyRunningError:
-        fail(f"a presence is already running, switch it with: dps presence apply {name}")
+        fail(f"a presence is already running, add this one with: dps presence apply {name}")
     except OSError as e:
         fail(f"could not listen for other dps commands: {e}")
 
     try:
-        _report(_apply(session, name))
-        background.remember(name)
+        _report(_apply(presences, name))
+        background.remember(presences.sessions)
         console.print("Press Ctrl+C to stop")
-        _hold(session, inbox, name)
+        _hold(presences, inbox)
     except KeyboardInterrupt:
-        background.remember(None)
+        background.remember(())
     finally:
         listener.close()
-        session.stop()
+        presences.stop()
 
 
 @app.command(
     cls=Command,
     help=(
         "Show a favourite as the presence in the background. "
-        "A presence that already runs switches to it."
+        "Presences that already run stay beside it.\n\n"
+        "Discord shows any number of presences, but only one that is Playing: a second one takes "
+        "the place of the first."
     ),
 )
 def apply(name: str = NAME) -> None:
@@ -190,11 +190,7 @@ def apply(name: str = NAME) -> None:
         if shown.warning:
             warning(shown.warning)
     else:
-        _report(
-            {"name": shown.name, "warning": shown.warning}
-            if shown.warning
-            else {"name": shown.name}
-        )
+        _report({"name": shown.name, "warning": shown.warning, "replaced": shown.replaced})
 
 
 @app.command(
@@ -289,9 +285,9 @@ def players(
         presence.stop(wait=ENDING)
 
 
-@app.command(cls=Command, help="Stop the running presence and clear it from the profile.")
-def clear() -> None:
-    reply = control.ask({"cmd": "clear"})
+@app.command(cls=Command, help="Stop a presence, or all of them, and clear it from the profile.")
+def clear(name: str | None = CLEARED) -> None:
+    reply = control.ask({"cmd": "clear", "name": name})
 
     if reply is None:
         console.print("No presence is running")
@@ -300,10 +296,10 @@ def clear() -> None:
     if "error" in reply:
         fail(reply["error"])
 
-    success(f"Cleared {reply['name']!r}")
+    success(f"Cleared {', '.join(map(repr, reply['names']))}")
 
 
-@app.command(cls=Command, help="Show which favourite the presence shows and if Discord has it.")
+@app.command(cls=Command, help="Show which favourites are presences now and if Discord has them.")
 def status(as_json: bool = JSON_OUTPUT) -> None:
     reply = control.ask({"cmd": "status"})
 
@@ -314,7 +310,7 @@ def status(as_json: bool = JSON_OUTPUT) -> None:
         print_json(
             {
                 "running": reply is not None,
-                "name": None if reply is None else reply["name"],
+                "names": [] if reply is None else reply["names"],
                 "connected": None if reply is None else bool(reply["connected"]),
                 "discord_running": is_discord_running(),
             }
@@ -327,4 +323,4 @@ def status(as_json: bool = JSON_OUTPUT) -> None:
         return
 
     link = "connected to Discord" if reply["connected"] else "waiting for Discord"
-    console.print(f"Showing {escape(repr(reply['name']))}, {link}")
+    console.print(f"Showing {escape(', '.join(map(repr, reply['names'])))}, {link}")

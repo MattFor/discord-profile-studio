@@ -24,17 +24,17 @@ widgets and the text of a profile, and shows each change as Discord draws it.</p
 <label>Type
 <span class="field"><select name="type"><option value="0">Playing</option><option value="2">Listening</option><option value="3">Watching</option><option value="5">Competing</option></select></span></label>
 <label>Name
-<span class="field"><input name="name" maxlength="128" value="Ableton Live"></span></label>
+<span class="field"><input name="name" maxlength="128" value="Relaxy!"></span></label>
 </div>
 <label>Details
-<span class="field"><input name="details" maxlength="128" value="Night shift"></span></label>
+<span class="field"><input name="details" maxlength="128" value="Moderation, music and tickets"></span></label>
 <label>State
-<span class="field"><input name="state" maxlength="128" value="Two tracks left"></span></label>
+<span class="field"><input name="state" maxlength="128" value="Every feature is free"></span></label>
 <div class="pair">
 <label>Button
-<span class="field"><input name="button" maxlength="32" value="Hear the demo"></span></label>
+<span class="field"><input name="button" maxlength="32" value="Invite Relaxy!"></span></label>
 <label>Link of the button
-<span class="field"><input name="link" type="url" maxlength="512" value="https://example.com/demo"></span></label>
+<span class="field"><input name="link" type="url" maxlength="512" value="https://relaxy.xyz/"></span></label>
 </div>
 <div class="pair">
 <label>Picture
@@ -42,22 +42,22 @@ widgets and the text of a profile, and shows each change as Discord draws it.</p
 <label class="tick"><input name="time" type="checkbox" checked> Show the time since the start</label>
 </div>
 <p class="buttons"><button class="button strong" id="save">Save as a favourite</button></p>
-<p class="note">The studio opens the file with File &gt; Import. The picture stays in this browser: Discord takes one from
-a web address or from the Developer Portal.</p>
+<p class="note">The studio opens the file with File &gt; Import. A picture from this computer stays in this browser: Discord takes
+one from a web address or from the Developer Portal.</p>
 </form>
 <div class="stage" aria-live="off">
 <div class="card" id="card">
 <p class="card-top" id="card-top">Playing</p>
 <div class="card-row">
-<img id="card-picture" src="/images/cover.svg" width="64" height="64" alt="">
+<img id="card-picture" src="/images/relaxy.png" width="64" height="64" alt="">
 <div class="card-lines">
-<p class="card-title" id="card-title">Ableton Live</p>
-<p id="card-details">Night shift</p>
-<p id="card-state">Two tracks left</p>
+<p class="card-title" id="card-title">Relaxy!</p>
+<p id="card-details">Moderation, music and tickets</p>
+<p id="card-state">Every feature is free</p>
 <p class="card-time" id="card-time"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><use id="card-icon" href="/images/icons.svg#playing"></use></svg><span id="card-clock">0:00</span></p>
 </div>
 </div>
-<p class="card-button" id="card-button">Hear the demo</p>
+<a class="card-button" id="card-button" href="https://relaxy.xyz/" target="_blank" rel="noopener">Invite Relaxy!</a>
 </div>
 </div>
 </section>
@@ -71,28 +71,21 @@ a web address or from the Developer Portal.</p>
 <p class="buttons"><a class="button" href="/designs.html">All 12 designs</a></p>
 </section>
 
-<section>
+<section class="film">
 <h2>The window at work</h2>
-<div class="film">
-<div>
-<ol id="film-parts">
-<li><button type="button" data-start="0"><b>Presence</b> The card follows each key.</button></li>
-<li><button type="button" data-start="4.2"><b>Favourites</b> Each presence is saved under a name. The pointer on one
-shows its card.</button></li>
-<li><button type="button" data-start="8.9"><b>Widgets</b> A list of statistics becomes a profile widget. Numbers,
-durations, images and progress bars show as on Discord.</button></li>
-<li><button type="button" data-start="14.4"><b>Whole profiles</b> Display name, pronouns, description, pictures and
-colours are saved together, ready for the next change of identity.</button></li>
-</ol>
-<p class="buttons"><button type="button" class="button" id="film-toggle">Play</button></p>
-</div>
 <video id="film" width="1120" height="770" muted loop playsinline preload="none" poster="/images/window.webp"
 aria-label="A recording of the window: a presence, the favourites, a widget and a profile">
 <source src="/images/window.webm" type="video/webm" media="(prefers-color-scheme: dark)">
 <source src="/images/window.mp4" type="video/mp4" media="(prefers-color-scheme: dark)">
 <source src="/images/window-light.webm" type="video/webm">
 <source src="/images/window-light.mp4" type="video/mp4"></video>
-</div>
+<ol id="film-parts">
+<li><button type="button" data-start="0">{{wheel application}}<b>Presence</b></button></li>
+<li><button type="button" data-start="4.2">{{wheel favourite}}<b>Favourites</b></button></li>
+<li><button type="button" data-start="8.9">{{wheel widget}}<b>Widgets</b></button></li>
+<li><button type="button" data-start="14.4">{{wheel profile}}<b>Profiles</b></button></li>
+</ol>
+<p><button type="button" class="button" id="film-toggle">Play</button></p>
 </section>
 
 <section>

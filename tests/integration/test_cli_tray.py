@@ -67,7 +67,7 @@ def test_status_reports_nothing_running():
 
 
 def test_status_reports_a_running_studio_and_its_presence(lock: Path, presence: FakePresence):
-    presence.shown = Status("Coding", connected=True)
+    presence.shown = Status(("Coding",), connected=True)
 
     with SingleInstance(lock):
         result = dps("tray", "status")
@@ -78,7 +78,7 @@ def test_status_reports_a_running_studio_and_its_presence(lock: Path, presence: 
 
 @pytest.mark.usefixtures("lock")
 def test_status_reports_a_presence_waiting_for_discord(presence: FakePresence):
-    presence.shown = Status("Coding", connected=False)
+    presence.shown = Status(("Coding",), connected=False)
 
     assert "waiting for Discord" in dps("tray", "status").stdout
 

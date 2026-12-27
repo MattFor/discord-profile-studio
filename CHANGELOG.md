@@ -28,6 +28,10 @@
   Japanese, come with their language.
 - Presence > Switch automatically shows a favourite while a program runs, at a time of day, or in turns with others. The
   new Automatic page sets the conditions.
+- Several presences at once: Show presence adds a favourite beside the ones that run. One that Discord would hide, such as
+  a second Playing one, makes room for the newer one. Stop ends one of them or all.
+- Limits of Discord: over five changes in 20 seconds, the newest state waits and shows as soon as Discord takes it. A
+  presence that Discord lets wait keeps its place in the line. A widget request waits for a short limit by itself.
 - Presence > Discord client picks one of several clients that run at the same time.
 - Presence > Music from players shows what a music player on the computer plays, as `dps presence players` does.
 - The Profile tab saves a whole Discord profile with a favourite: names, texts, pictures and colours. Use this profile

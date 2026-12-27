@@ -428,6 +428,7 @@ class FakeDiscord:
 def discord(monkeypatch: pytest.MonkeyPatch) -> FakeDiscord:
     fake = FakeDiscord()
     monkeypatch.setattr(httpx, "request", fake)
+    monkeypatch.setattr("discord_profile_studio.widgets.api.free_at", {})
     return fake
 
 
@@ -478,6 +479,7 @@ class FakePortal(FakeDiscord):
 def portal(monkeypatch: pytest.MonkeyPatch) -> FakePortal:
     fake = FakePortal()
     monkeypatch.setattr(httpx, "request", fake)
+    monkeypatch.setattr("discord_profile_studio.widgets.api.free_at", {})
     return fake
 
 

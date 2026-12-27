@@ -22,6 +22,11 @@ class DiscordUnavailableError(RpcError):
     pass
 
 
+# The connection is open, but Discord lets it wait
+class DiscordBusyError(DiscordUnavailableError):
+    pass
+
+
 class PlayerError(StudioError):
     pass
 

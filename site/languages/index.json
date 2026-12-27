@@ -4,495 +4,495 @@
   "name": "العربية",
   "english": "Arabic",
   "percent": 100,
-  "bytes": 41334,
-  "sha256": "ecf72acff1c430d255d8cf921d549a79df592e873d2ccab0dead6c4344463d11"
+  "bytes": 41371,
+  "sha256": "e04c1216e1dc22c80ca7e83a56231ad96c93096f6c49dc13681ccbea526eb6f3"
  },
  {
   "code": "az",
   "name": "Azərbaycanca",
   "english": "Azerbaijani",
   "percent": 100,
-  "bytes": 36298,
-  "sha256": "91a40949d15bc5905779e2e5dd3ada43686480166b34110388385508317a51d1"
+  "bytes": 36337,
+  "sha256": "d3597ef3cdf4e1b00499c62f3b985466cc49c546822cb03e8f71d5dd2ac5bdfa"
  },
  {
   "code": "be",
   "name": "Беларуская",
   "english": "Belarusian",
   "percent": 100,
-  "bytes": 44865,
-  "sha256": "4632e5bad034c30b11152870cac89860ae7a0241cc234183559e41ac48688085"
+  "bytes": 44904,
+  "sha256": "e9471cd54c2e078c1bfb774bd495b771e06945d3daf896c5569e857ad42f0e29"
  },
  {
   "code": "bg",
   "name": "Български",
   "english": "Bulgarian",
   "percent": 100,
-  "bytes": 46064,
-  "sha256": "d550dbefa18b9eb005bfb8af9998cd80f9d0963c923cbc016604721b4868bf42"
+  "bytes": 46103,
+  "sha256": "43343061e387347a9958294a7098110cd5e75a5de45bff78f22117438066ef82"
  },
  {
   "code": "bn",
   "name": "বাংলা",
   "english": "Bengali",
   "percent": 100,
-  "bytes": 55681,
-  "sha256": "18d8cfbb3af90d9b94ffec7b85e204b66db27b7fb332e4b87ced8d461ba84581"
+  "bytes": 55721,
+  "sha256": "85d5c39262366448b9310bebc13a7e8d2be973abad18ec07406640e07cb78169"
  },
  {
   "code": "bs",
   "name": "Bosanski",
   "english": "Bosnian",
   "percent": 100,
-  "bytes": 34406,
-  "sha256": "44efe921c90c3e1dccd5dbecf27453caf88bd55d320362d19ff24ed7fc636114"
+  "bytes": 34436,
+  "sha256": "189b2f6c03941200cb78974efbeb56a846177b574f8f5dce0f934571ecd35007"
  },
  {
   "code": "ca",
   "name": "Català",
   "english": "Catalan",
   "percent": 100,
-  "bytes": 36126,
-  "sha256": "faf0dd1fd9f9bb214814fcd96b45bf340260e7f1e5f88f809b45f7319d1b3a9f"
+  "bytes": 36156,
+  "sha256": "f3fd397b5ee9e0ff38a65fc66ba08f47708ab26a36858377616ebdc58073e500"
  },
  {
   "code": "cs",
   "name": "Čeština",
   "english": "Czech",
   "percent": 100,
-  "bytes": 35393,
-  "sha256": "234d27d89ae3adfb9bd8c2a29247c1807286f3166d91a7e838def61436d01ce3"
+  "bytes": 35424,
+  "sha256": "707c3191b152655ee7b3712a5587913ad1c0e311cb8885d36ef2abad9234bd5d"
  },
  {
   "code": "cy",
   "name": "Cymraeg",
   "english": "Welsh",
   "percent": 100,
-  "bytes": 34864,
-  "sha256": "88f3872640d0d55429aae635981addf74a31c4bf8a9c3116dcca6372f72b23a3"
+  "bytes": 34895,
+  "sha256": "885a0a94e79a54cbc903ce0b02d93ac88487e2bbe6312d020076df4fc7b74b00"
  },
  {
   "code": "da",
   "name": "Dansk",
   "english": "Danish",
   "percent": 100,
-  "bytes": 33876,
-  "sha256": "051c98e60fb41ea835b13078370afe94cf61e14cfc66d1f6837f924af71d3efc"
+  "bytes": 33903,
+  "sha256": "ca151683b33b14488dd934f6338ad5497ba0ff2cd918c19afdf08c131687fad6"
  },
  {
   "code": "de",
   "name": "Deutsch",
   "english": "German",
   "percent": 100,
-  "bytes": 35761,
-  "sha256": "18e5e04c8ca9c4c695f4137b85d3f96585fd5406b22405c971ef1e70e41f8819"
+  "bytes": 35791,
+  "sha256": "02c6df51515d917c2cd8385cdeabd508748e7a46619bde820f5201118f660523"
  },
  {
   "code": "de-CH",
   "name": "Deutsch (Schweiz)",
   "english": "German (Switzerland)",
   "percent": 100,
-  "bytes": 35765,
-  "sha256": "f931901d4156d47fd51d198f83a0e7fb3d4a92ef657a716554d328f59e3bef31"
+  "bytes": 35795,
+  "sha256": "69864b2cdbba57d980a69df66f6dd87cd4cdd6c8c91f26b3ca5f641e87dc26ec"
  },
  {
   "code": "el",
   "name": "Ελληνικά",
   "english": "Greek",
   "percent": 100,
-  "bytes": 49827,
-  "sha256": "8f2321028eef3ddd37050863cc211ea8a826b826c660590500244dfebd5429c2"
+  "bytes": 49868,
+  "sha256": "2cabe84868271c4ca6b2f6967b97c16721ea55e1d4c59a431fe2af2e41756946"
  },
  {
   "code": "es",
   "name": "Español",
   "english": "Spanish",
   "percent": 100,
-  "bytes": 35673,
-  "sha256": "159741e2fb7847d92c2e9381633b837653977324d3e42db3a90260eda6bb4068"
+  "bytes": 35703,
+  "sha256": "0541f5367d9bc952b0b0b0571d177bc89de04697e7d7893473cea22f493e91cb"
  },
  {
   "code": "et",
   "name": "Eesti",
   "english": "Estonian",
   "percent": 100,
-  "bytes": 34032,
-  "sha256": "06288e0a4d4125060f6ba335d0ecb4f9c9d8f42f4687c5324a62f59257aa8621"
+  "bytes": 34061,
+  "sha256": "2eaba4601b9cebb0aacddb87b71536e629fcf20a555cb5a597f924955f94a5cd"
  },
  {
   "code": "fa",
   "name": "فارسی",
   "english": "Persian",
   "percent": 100,
-  "bytes": 44359,
-  "sha256": "1e991f226be8f1a9db37a7ec08420df9cdc9af4b147340ad3758f6e6309d9fb0"
+  "bytes": 44392,
+  "sha256": "8a4afc7a8368866c06e0deea96ce981448a004931695cfdd40c28c9498a5d1ba"
  },
  {
   "code": "fi",
   "name": "Suomi",
   "english": "Finnish",
   "percent": 100,
-  "bytes": 35655,
-  "sha256": "b67fdb814bc1eecdc8523330250eae9fbc8e68f205b98b0638f52c5e6214d1e0"
+  "bytes": 35689,
+  "sha256": "3fe5e95de6d4dd6adad76728e6fb5781c47f5a0ae6ada58458f933f38dbcc0f6"
  },
  {
   "code": "fil",
   "name": "Filipino",
   "english": "Filipino",
   "percent": 100,
-  "bytes": 36736,
-  "sha256": "abfb24112d15a9017391d6c81b1dcd5d85eeb637ddf5abb457858729755688df"
+  "bytes": 36766,
+  "sha256": "3c4cdf884167fc1d89caaf1d8cfece6f842246eb92d122f8631add75812f3566"
  },
  {
   "code": "fr",
   "name": "Français",
   "english": "French",
   "percent": 100,
-  "bytes": 36217,
-  "sha256": "d52492289991e427a63c1adef423e17045a14f0261ce86b50c3b8ebdb799cfbb"
+  "bytes": 36248,
+  "sha256": "30d18bd12309fd72f3a3025b5eb485fde983fd591f2697a732ea576ff338b57a"
  },
  {
   "code": "gl",
   "name": "Galego",
   "english": "Galician",
   "percent": 100,
-  "bytes": 35294,
-  "sha256": "292c6d0a96751c10d5112c2ff99c4435d0786cce13bb293c2d4c9c99117214bf"
+  "bytes": 35323,
+  "sha256": "331a29c9879fa9a3a603957771b1de40649a3f3d723305a63d19918f51488a2c"
  },
  {
   "code": "he",
   "name": "עברית",
   "english": "Hebrew",
   "percent": 100,
-  "bytes": 39880,
-  "sha256": "5a268f0a423a4fe83c0d7fde6307c961181ea9fc92dc76e6e1220c1de1d78794"
+  "bytes": 39917,
+  "sha256": "6fe744b7a237a94ac3be62e300efd5c675293bcc5732855777604a974b9ee08f"
  },
  {
   "code": "hi",
   "name": "हिन्दी",
   "english": "Hindi",
   "percent": 100,
-  "bytes": 54450,
-  "sha256": "bdfb840f5716a95845e3b282bdb82d576c6d512c9cdc3bc5ce7ec8efb24ee836"
+  "bytes": 54493,
+  "sha256": "88a6e4a1bfbb9968f28a1029725b8fa48cf896712fc8608c34342329e747ea62"
  },
  {
   "code": "hr",
   "name": "Hrvatski",
   "english": "Croatian",
   "percent": 100,
-  "bytes": 34530,
-  "sha256": "ec86b15625868a69dee2865a64ed54bef038ae9b331df3a73d4a4bf1578abeb2"
+  "bytes": 34560,
+  "sha256": "6ba7b6f9ac7d143ba2123ff27fe55ebad31f2480f9b772266b5dc05939c960bf"
  },
  {
   "code": "hu",
   "name": "Magyar",
   "english": "Hungarian",
   "percent": 100,
-  "bytes": 36622,
-  "sha256": "c44362956b9697fbe2c3f0c93005914d781cf7c5012c43bcff39a7b9a90e3f0e"
+  "bytes": 36661,
+  "sha256": "23a5ce7c26df80c200a478a633033b130adda71b2cbd1e8e5bac7d1226165cd7"
  },
  {
   "code": "hy",
   "name": "Հայերեն",
   "english": "Armenian",
   "percent": 100,
-  "bytes": 46762,
-  "sha256": "106cd8123005ee17f97de8c194e9f0d16fd8d263e2bda8586d09f36e3589cfdc"
+  "bytes": 46813,
+  "sha256": "38ef566d275ff654cd2fd1bacb8e183d057d81c1aad19688f6d952bbe94bc2eb"
  },
  {
   "code": "id",
   "name": "Bahasa Indonesia",
   "english": "Indonesian",
   "percent": 100,
-  "bytes": 34267,
-  "sha256": "a6dea4f8aeb00ec1aec328a7ac3d0a8c2b152a42dc0f554fa2c5271b74cdd9c4"
+  "bytes": 34299,
+  "sha256": "bee48c4b05aa4b618a85f614fc3ba6209a3e05d761cc0e7b070ef601d805df4d"
  },
  {
   "code": "is",
   "name": "Íslenska",
   "english": "Icelandic",
   "percent": 100,
-  "bytes": 34624,
-  "sha256": "f20877e0aac6c5cde3f6fc983b268c7b37efd39b520111d255b613257e625916"
+  "bytes": 34655,
+  "sha256": "8fc9997ea3b79abff1a89b45ceb7ef5a25c38ce4c533a7c8961f056811bd4d7d"
  },
  {
   "code": "it",
   "name": "Italiano",
   "english": "Italian",
   "percent": 100,
-  "bytes": 35257,
-  "sha256": "ff3881526e0943c4855434cd6b2d67e8dcbc615781479d03b22c4b06a8042d2c"
+  "bytes": 35286,
+  "sha256": "48118257cbd205500183e5a15baff008edaf0b88de3bbd52481fb64c78fd0fbb"
  },
  {
   "code": "ja",
   "name": "日本語",
   "english": "Japanese",
   "percent": 100,
-  "bytes": 41571,
-  "sha256": "49b7080a7a9fa877cc803b9f4ab33d43528974d5ae1a72033732f39403a13a8a"
+  "bytes": 41604,
+  "sha256": "86e1e26209cb64a4421863b8191eb8ca014138d21de71301d9cd60abdd953036"
  },
  {
   "code": "ka",
   "name": "ქართული",
   "english": "Georgian",
   "percent": 100,
-  "bytes": 57581,
-  "sha256": "e27443e49e895733b756696c8bb398a0de8854eaf3128cbe4057cc8aaaa7a39c"
+  "bytes": 57642,
+  "sha256": "f5f336deba07782b7bd30581d982fc439e45b65ce4d313ea69740650c37d3ea2"
  },
  {
   "code": "kk",
   "name": "Қазақша",
   "english": "Kazakh",
   "percent": 100,
-  "bytes": 46545,
-  "sha256": "be1ca47707adf61edce938310d9e81039cf7e4dfff06ca7af90f003e31dc546e"
+  "bytes": 46594,
+  "sha256": "7cad5d0ada8ed9f70becba63a8c9b7ca583acec0586bd82ee07ddb6dcee67c5c"
  },
  {
   "code": "kn",
   "name": "ಕನ್ನಡ",
   "english": "Kannada",
   "percent": 100,
-  "bytes": 61016,
-  "sha256": "0e1b323fdc7732aaaff2b748730746969b8cc682be64d6f974bbf0e76139c078"
+  "bytes": 61086,
+  "sha256": "24a5f8d0d4f20adda1594bc93ca20b5646a0558b973d3b07f52a47ef3b6019d9"
  },
  {
   "code": "ko",
   "name": "한국어",
   "english": "Korean",
   "percent": 100,
-  "bytes": 38267,
-  "sha256": "2fee02cc96bfc04ed3e08f33ef969fed0f6466ea8e621b102c8e20438428c837"
+  "bytes": 38298,
+  "sha256": "bca2acba6e21843b3ae29f69d808c2d92d54b91e48e3bac2e57f0f05a7d0dd01"
  },
  {
   "code": "ku",
   "name": "Kurdî",
   "english": "Kurdish",
   "percent": 100,
-  "bytes": 35533,
-  "sha256": "6bbfaaf9d8e88234e5bb9cff9bc8c8111e4d5fc67f9cf94959dd8faf9cb6b5e8"
+  "bytes": 35570,
+  "sha256": "0509cf2ff5b3376ef4b0a8ff83d9d07224f0582d1503cbadb451e24143d0888a"
  },
  {
   "code": "lo",
   "name": "ລາວ",
   "english": "Lao",
   "percent": 100,
-  "bytes": 54580,
-  "sha256": "01394e4e7984e31c03550bd9c70294cdf76a1b6dd2ace8232f7bb30bc6e394c0"
+  "bytes": 54625,
+  "sha256": "aa52f428967f9aa93de318759d013daf2076275f5f6d7af78bfdbd6b1dd00a78"
  },
  {
   "code": "lt",
   "name": "Lietuvių",
   "english": "Lithuanian",
   "percent": 100,
-  "bytes": 35914,
-  "sha256": "1af7e3638da281fdc713b351f167f301ca6417dfca1a2afaf176ed2a3288def0"
+  "bytes": 35948,
+  "sha256": "f6246e94e387facb355561a688ba0c6074ba2c442dd6acb9b754faa0b7b27f7d"
  },
  {
   "code": "lv",
   "name": "Latviešu",
   "english": "Latvian",
   "percent": 100,
-  "bytes": 35356,
-  "sha256": "182e15ec5e8181c9c6d7ff5e8948fae7cdf8f6dbe9c673a2ec49e3d59b018bcd"
+  "bytes": 35388,
+  "sha256": "3c785bad88313b682e81cd47162bc32ec09be9668047a8dd52f575ac12c20200"
  },
  {
   "code": "mk",
   "name": "Македонски",
   "english": "Macedonian",
   "percent": 100,
-  "bytes": 46768,
-  "sha256": "194ad1b5e1e6b348eed361b0e6f95593d451936ae13ab33325fa328ca22ca094"
+  "bytes": 46807,
+  "sha256": "b055b0490be7ad145920b786631698f164b84cba2589609a76a9ee7b2831c521"
  },
  {
   "code": "ml",
   "name": "മലയാളം",
   "english": "Malayalam",
   "percent": 100,
-  "bytes": 64630,
-  "sha256": "70a6135ed4ec817b39a0d6b461ae975cfe79751b8c0575c9b7ee0b4fc6e59a88"
+  "bytes": 64691,
+  "sha256": "565b0e68e6ea67124278dab4a79c1c3ce2a40f360ca563362ca4174781477514"
  },
  {
   "code": "mn",
   "name": "Монгол",
   "english": "Mongolian",
   "percent": 100,
-  "bytes": 45405,
-  "sha256": "6a17871194c8307e9aa59a027056db2b0052cef898c75585cd21d94e384c5d0c"
+  "bytes": 45452,
+  "sha256": "119267df6c52a8ab22a4020d16470251d58b0f06c0450623c496bcfa7a038660"
  },
  {
   "code": "ms",
   "name": "Bahasa Melayu",
   "english": "Malay",
   "percent": 100,
-  "bytes": 34511,
-  "sha256": "fa50743d864b94a18f954c71ceb494baa1bb0758be581ea0ae98c39da564afc8"
+  "bytes": 34540,
+  "sha256": "31c4c7adec1e4773f571087e0b026a863c71f56fa7f59e5ca90b8a07eb74d28c"
  },
  {
   "code": "my",
   "name": "မြန်မာ",
   "english": "Burmese",
   "percent": 100,
-  "bytes": 63832,
-  "sha256": "caa01284ec6b60be943e5f80d2cdcb23995b290f0021ea463005c7b2fdbe070c"
+  "bytes": 63889,
+  "sha256": "c93841632cf8a2d0b71e9717b95e728b96927bebb5dfa893c9a64178cb3a2d8c"
  },
  {
   "code": "nl",
   "name": "Nederlands",
   "english": "Dutch",
   "percent": 100,
-  "bytes": 35274,
-  "sha256": "79d14698c0963bf11d93123dffa8314d763696b81b40fe655bc94eac22aa623a"
+  "bytes": 35305,
+  "sha256": "497f57363a3731d9609716a9b3a069a6c307aa0173f2ad4050c900c988077b57"
  },
  {
   "code": "no",
   "name": "Norsk",
   "english": "Norwegian",
   "percent": 100,
-  "bytes": 34153,
-  "sha256": "6a2b4d0617f2c3ff493c05d712f33fda6dca55490596a042776ccd9ea87a97f8"
+  "bytes": 34181,
+  "sha256": "ac9ca6baa358fb5514665aff1c8a6630b4507dc0e84025abd1873dd3f46cf1fe"
  },
  {
   "code": "pa",
   "name": "ਪੰਜਾਬੀ",
   "english": "Punjabi",
   "percent": 100,
-  "bytes": 53844,
-  "sha256": "15db456faf1a2d91c44e953b40e02043f2564e32f9d80d6c1c7eaf341a665d39"
+  "bytes": 53881,
+  "sha256": "9858a8f11db1dea2c704a04d61dcc13027b4cd56f1e596888560f87f98c8520d"
  },
  {
   "code": "pl",
   "name": "Polski",
   "english": "Polish",
   "percent": 100,
-  "bytes": 34758,
-  "sha256": "831c0b14a12be48cde14188e2ea65ac39f31fe9911a769c1859d3b87adc40f09"
+  "bytes": 34795,
+  "sha256": "110ef03e98da1401ca9ce5fa42bf84fa2924874191406edc9bd932bab5254098"
  },
  {
   "code": "pt",
   "name": "Português",
   "english": "Portuguese",
   "percent": 100,
-  "bytes": 35659,
-  "sha256": "46cd0631adc3ea3b16c8a6a96b3915c74882b32978e9efb9e53ce3d90d3fc388"
+  "bytes": 35687,
+  "sha256": "d2f6cfa7923b91fc8889474dcf9e563ac38e967631ecdc711db73a0947108b04"
  },
  {
   "code": "pt-BR",
   "name": "Português (Brasil)",
   "english": "Portuguese (Brazil)",
   "percent": 100,
-  "bytes": 35026,
-  "sha256": "9fdb09472637329db02f0bd31c5f8e652b6fa40ffdfd1d598b98c033c3d78c6e"
+  "bytes": 35054,
+  "sha256": "a179bec3c9c84955d09b2ad48a5b531e03b738f31585f1cab33995e26b165f3d"
  },
  {
   "code": "ro",
   "name": "Română",
   "english": "Romanian",
   "percent": 100,
-  "bytes": 35795,
-  "sha256": "1e2454a7ba7674ea74fc2e45f26206531c82c28d0aa072501323d56733daffb8"
+  "bytes": 35825,
+  "sha256": "62aa380fe04d3fb83a4dccdb04ee98e29ee3e85f3f28602ea07060f4bc5b891e"
  },
  {
   "code": "ru",
   "name": "Русский",
   "english": "Russian",
   "percent": 100,
-  "bytes": 46128,
-  "sha256": "368189382914189cff2a3bbcd46a4b6de71abc858245acf250622e72a51e74b9"
+  "bytes": 46173,
+  "sha256": "bab721643ff6fa1a33094f461dcc2376e93c05f059b5d55438a1a5276cc2a8b2"
  },
  {
   "code": "sk",
   "name": "Slovenčina",
   "english": "Slovak",
   "percent": 100,
-  "bytes": 35325,
-  "sha256": "d24f1b333ff1788fbcf4ce593296779a2b17905564b52ab8e8753bdd650a96ec"
+  "bytes": 35360,
+  "sha256": "ad5065ba83f04b39862ef804d3f2cb45bab4ab0e0e0e14623489aec6d006b0e9"
  },
  {
   "code": "sl",
   "name": "Slovenščina",
   "english": "Slovenian",
   "percent": 100,
-  "bytes": 34414,
-  "sha256": "14616ecdbff19c996988558ce7c98d2c256c242a12cc1ad3287eed30fa38d9cb"
+  "bytes": 34442,
+  "sha256": "195b1600178c7c8a18a31a77e70923d8b26ec4b76ccdf0fde0adeddf649736a7"
  },
  {
   "code": "sr",
   "name": "Српски",
   "english": "Serbian",
   "percent": 100,
-  "bytes": 44375,
-  "sha256": "d607bfa288da49da7f0c07c4421fdabcf69a2719bbfec94b4fbab3b03515c165"
+  "bytes": 44416,
+  "sha256": "86fd2f0d4b37da3f3fc082e3e406b2983cd5b062cabd8a1e3282c789d16c7d3e"
  },
  {
   "code": "sv",
   "name": "Svenska",
   "english": "Swedish",
   "percent": 100,
-  "bytes": 34270,
-  "sha256": "93f5a10d0b95249010d227893c213d75df280548f946c713777fbb0ad5238c8d"
+  "bytes": 34299,
+  "sha256": "05febbcaf713ab3e8d1fd28f1b0a06f63c123c585bd35d84e044a7c14ebd8303"
  },
  {
   "code": "ta",
   "name": "தமிழ்",
   "english": "Tamil",
   "percent": 100,
-  "bytes": 65202,
-  "sha256": "a8a1e4dd23244edea8105c04556e093886528a99deaad06985cdec800efe1933"
+  "bytes": 65278,
+  "sha256": "ff8f0f461ebe120e95872e49ca5578dfd004ad98c0fe8236249eede64318046c"
  },
  {
   "code": "th",
   "name": "ไทย",
   "english": "Thai",
   "percent": 100,
-  "bytes": 55344,
-  "sha256": "44bd732aaa7213e2ae33358ae309eae84b81ae127e804b5b4c28f4361e88e709"
+  "bytes": 55395,
+  "sha256": "5c19ba692f6e563ba42bea91ee6718f54c049f5688e03776091559c320da3b41"
  },
  {
   "code": "tr",
   "name": "Türkçe",
   "english": "Turkish",
   "percent": 100,
-  "bytes": 35639,
-  "sha256": "44a8ad36537e189a0a7471bb07315fabeda666a14a23e34dc1d469d3c76fba8c"
+  "bytes": 35673,
+  "sha256": "c6cfccd2c1a5dff4a681cee0ff33452361e46f954d4ba62a8f1c2846e878e5e2"
  },
  {
   "code": "uk",
   "name": "Українська",
   "english": "Ukrainian",
   "percent": 100,
-  "bytes": 45489,
-  "sha256": "4a9b06a543558bd22dd51140de500c74479b99f12391ab23a711c32b9be947fd"
+  "bytes": 45530,
+  "sha256": "7b869c301b301dae3ce4ba09b61adc696562023a1ad669173879687c989804c6"
  },
  {
   "code": "ur",
   "name": "اردو",
   "english": "Urdu",
   "percent": 100,
-  "bytes": 44219,
-  "sha256": "f9480b54c9c39e304ec209f7be5bdae3740c930795199291ad9c05408fb1e2e4"
+  "bytes": 44252,
+  "sha256": "dc73a11188e2b049ac88b8a12916603d4d9c39f0b6b8b87957c3b0e5436b935f"
  },
  {
   "code": "vi",
   "name": "Tiếng Việt",
   "english": "Vietnamese",
   "percent": 100,
-  "bytes": 38156,
-  "sha256": "d48cb1eb2b74379eb4b07875a7228868cc0ef71f6348559bbfe10571badf9aaf"
+  "bytes": 38191,
+  "sha256": "60d03bcca84fc6b217bc17f5896f759eb00a085a3d579fa0fd4b33617f3da6ae"
  },
  {
   "code": "zh-Hans",
   "name": "简体中文",
   "english": "Chinese (Simplified)",
   "percent": 100,
-  "bytes": 33664,
-  "sha256": "526e9989ced3013c22865d2280276f8249fb3677ef73ae1847ac9ae8e5d3b48c"
+  "bytes": 33694,
+  "sha256": "7dfca0189f677d860925755de5343720e215fb2d17326922dc9ab211c9d4b849"
  },
  {
   "code": "zh-Hant",
   "name": "繁體中文",
   "english": "Chinese (Traditional)",
   "percent": 100,
-  "bytes": 33838,
-  "sha256": "28044d7ccbaf861176b1cd74ea4f279f53b9cfca8ac2fe608d8089261754584f"
+  "bytes": 33868,
+  "sha256": "178cb6e20beb28767e08f30974876460e127879cb6efa442bcd47815e0da0aee"
  }
 ]
