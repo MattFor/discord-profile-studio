@@ -19,7 +19,7 @@ from discord_profile_studio.models import Favourite
 from discord_profile_studio.players import PlayerPresence, Players, Track, connect, macos, show
 from discord_profile_studio.players.base import LONGEST, artwork, is_browser, seconds, text
 from discord_profile_studio.players.show import describe, same
-from discord_profile_studio.rpc import PresenceSession
+from discord_profile_studio.rpc import Presences, PresenceSession
 from discord_profile_studio.rpc.source import PresenceSource
 from discord_profile_studio.storage.repository import FavouriteRepository
 from tests.unit.test_presence_session import FakeClient
@@ -177,7 +177,7 @@ def presence(
     favourite.presence.client_id = CLIENT_ID
     repository = FavouriteRepository(store)
     repository.add(favourite)
-    source = PresenceSource(repository, PresenceSession(client, interval=0.02))
+    source = PresenceSource(repository, Presences(lambda: PresenceSession(client, interval=0.02)))
     presence = PlayerPresence(
         repository, "Coding", source=source, players=lambda: players, clock=now
     )

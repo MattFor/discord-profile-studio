@@ -6,6 +6,7 @@ import webbrowser
 from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from tkinter import messagebox, ttk
 from typing import TYPE_CHECKING
@@ -68,6 +69,8 @@ from discord_profile_studio.system.launcher import TITLE, WINDOW_CLASS
 BUSY = tr("The presence is busy, try again in a moment")
 NEW_NAME = tr("New favourite")
 PRESENCE_POLL_MS = 3000
+# Names of presences in the bottom row, the rest is a number
+SHOWN_NAMES = 2
 # From an edit to its draft on the disk
 DRAFT_MS = 1000
 # After the window has opened, while nobody is likely to be clicking yet
@@ -372,7 +375,7 @@ class Application(tk.Tk):
     def _build_buttons(self) -> None:
         row = self.status.buttons
         self.show_button = ttk.Button(row, text=tr("Show presence"), command=self.show_presence)
-        self.stop_button = ttk.Button(row, text=tr("Stop"), command=self.stop_presence)
+        self.stop_button = ttk.Button(row, text=tr("Stop"), command=self.choose_stop)
         save_as = ttk.Button(row, text=tr("Save as..."), command=self.save_as)
         save = ttk.Button(row, text=tr("Save"), command=self.save)
         save.configure(style="Header.Accent.TButton")
@@ -641,7 +644,7 @@ class Application(tk.Tk):
         self.presence_menu = presence = self.header.menu(tr("Presence"))
         presence.add_command(label=tr("Show"), accelerator="F5", command=self.show_presence)
         stop = f"{self.shift_label()}F5"
-        presence.add_command(label=tr("Stop"), accelerator=stop, command=self.stop_presence)
+        presence.add_command(label=tr("Stop"), accelerator=stop, command=self.choose_stop)
         self.header.rule(presence)
         presence.add_checkbutton(
             label=tr("Switch automatically"),
@@ -696,9 +699,9 @@ class Application(tk.Tk):
 
         def move() -> Shown:
             self.controller.stop()
-            return self.controller.show(status.name)
+            return self.controller.show_all(status.names)
 
-        # The running one holds its connection
+        # The running ones hold their connection
         self._presence_task(move, self._shown)
 
     # The favourite whose look the music gets
@@ -749,7 +752,7 @@ class Application(tk.Tk):
             f"<{modifier}-y>": self.redo,
             "<F1>": self.show_guide,
             "<F5>": self.show_presence,
-            "<Shift-F5>": self.stop_presence,
+            "<Shift-F5>": self.choose_stop,
         }
 
         if self.aqua:
@@ -1307,13 +1310,35 @@ class Application(tk.Tk):
     def resume_presence(self) -> None:
         self._presence_task(self.controller.resume, lambda r: None if r is None else self._shown(r))
 
-    def stop_presence(self) -> None:
+    # The one that shows, or a choice when there are more
+    def choose_stop(self) -> None:
+        status = self.presence_status
+
+        if status is None or len(status.names) == 1:
+            self.stop_presence()
+            return
+
+        menu = tk.Menu(self, tearoff=False)
+        self.header.dress(menu)
+
+        for name in status.names:
+            menu.add_command(label=name, command=partial(self.stop_presence, name))
+
+        menu.add_separator()
+        menu.add_command(label=tr("Stop all"), command=self.stop_presence)
+        # Measured first, so it opens above the button
+        menu.update_idletasks()
+        button = self.stop_button
+        menu.tk_popup(button.winfo_rootx(), button.winfo_rooty() - menu.winfo_reqheight())
+
+    # All of them without a name
+    def stop_presence(self, name: str | None = None) -> None:
         if self.presence_busy:
             self._announce(BUSY)
             return
 
         self.stopping = True
-        self._presence_task(self.controller.stop, self._stopped)
+        self._presence_task(lambda: self.controller.stop(name), self._stopped)
 
     def poll_presence(self) -> None:
         if self.poll_job is not None:
@@ -1622,23 +1647,33 @@ class Application(tk.Tk):
 
         self.stopping = False
         self.presence_left = True
-        self.presence_status = Status(result.name, connected=not result.warning)
-        self._announce(result.warning or tr("Showing {name}", name=result.name))
+        before = self.presence_status.names if self.presence_status is not None else ()
+        others = [name for name in before if name not in {result.name, *result.replaced}]
+        self.presence_status = Status((*others, result.name), connected=not result.warning)
 
-    def _stopped(self, result: str | Exception | None) -> None:
+        showing = tr("Showing {name}", name=result.name)
+        replaced = tr("Stopped {result}", result=", ".join(result.replaced))
+        self._announce(result.warning or (f"{showing}. {replaced}" if result.replaced else showing))
+
+    def _stopped(self, result: list[str] | Exception) -> None:
         if isinstance(result, Exception):
             self.stopping = False
             self._announce(describe(result), error=True)
             return
 
-        self.presence_status = None
-        self.presence_left = False
+        status = self.presence_status
+        left = [name for name in status.names if name not in result] if status and result else []
+        self.presence_status = replace(status, names=tuple(left)) if status and left else None
+        self.presence_left = bool(left)
 
-        if result is None:
+        if left or not result:
             self.stopping = False
-            self._announce(tr("No presence is running"))
-        else:
-            self._announce(tr("Stopped {result}", result=result))
+
+        self._announce(
+            tr("Stopped {result}", result=", ".join(result))
+            if result
+            else tr("No presence is running")
+        )
 
     def _polled(self, result: Status | Exception | None, asked: int) -> None:
         self.polling = False
@@ -1655,7 +1690,7 @@ class Application(tk.Tk):
             previous, self.presence_status = self.presence_status, result
 
             if previous is not None and result is None and not self.stopping:
-                self._lost(previous.name)
+                self._lost(", ".join(previous.names))
 
             if result is None:
                 self.stopping = False
@@ -1684,8 +1719,8 @@ class Application(tk.Tk):
             return
 
         self.switching.set(on)
-        # The favourite for now is shown again
-        switcher.chosen = None
+        # The favourites for now are shown again
+        switcher.chosen = []
 
         if not on:
             self.report(tr("The studio no longer switches the presence"))
@@ -1724,13 +1759,13 @@ class Application(tk.Tk):
         if switcher is None or not self.switching.get() or self.switch_busy or self.presence_busy:
             return
 
-        def switched(result: str | Exception | None) -> None:
+        def switched(result: list[str] | Exception) -> None:
             self.switch_busy = False
 
             if isinstance(result, Exception):
                 self._announce(describe(result), error=True)
-            elif result is not None:
-                self.report(tr("Switched to {name}", name=result))
+            elif result:
+                self.report(tr("Switched to {name}", name=", ".join(result)))
                 self.poll_presence()
 
         self.switch_busy = True
@@ -1811,10 +1846,12 @@ class Application(tk.Tk):
         elif status is None:
             text = tr("No presence running")
         else:
+            more = len(status.names) - SHOWN_NAMES
+            names = ", ".join(status.names[:SHOWN_NAMES]) + (f" +{more}" if more > 0 else "")
             text = (
-                tr("Showing {name}, connected to Discord", name=status.name)
+                tr("Showing {name}, connected to Discord", name=names)
                 if status.connected
-                else tr("Showing {name}, waiting for Discord", name=status.name)
+                else tr("Showing {name}, waiting for Discord", name=names)
             )
 
         self.status.set_presence(text, connected=bool(status and status.connected))

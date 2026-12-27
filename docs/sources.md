@@ -121,7 +121,7 @@ Any other client takes the same command, in its list of MCP servers:
 | `save_favourite`                       | Make a favourite, or change the given fields of a saved one.               |
 | `rename_favourite`, `delete_favourite` | Rename or delete a favourite.                                              |
 | `show_presence`                        | Show a favourite. `details` and `state` replace its first and second line. |
-| `clear_presence`                       | Remove the presence.                                                       |
+| `clear_presence`                       | Remove the presence of a favourite, or all of them.                        |
 | `set_widget_values`                    | Fill in the fields of a widget.                                            |
 | `push_widgets`                         | Send the widgets of a favourite to the profile.                            |
 | `show_profile_settings`                | Open Discord's profile settings, to paste the values of a profile.         |
@@ -157,16 +157,20 @@ input("Enter stops the presence")
 
 ### Requests
 
-| Request                                               | Answer                      |
-|-------------------------------------------------------|-----------------------------|
-| `{"cmd": "show", "favourite": NAME, "presence": {…}}` | `{"shown": true}`           |
-| `{"cmd": "clear"}`                                    | `{"shown": false}`          |
-| `{"cmd": "favourites"}`                               | `{"favourites": [NAME, …]}` |
+| Request                                                         | Answer                      |
+|-----------------------------------------------------------------|-----------------------------|
+| `{"cmd": "show", "favourite": NAME, "presence": {…}, "id": ID}` | `{"shown": true}`           |
+| `{"cmd": "clear", "id": ID}`                                    | `{"shown": false}`          |
+| `{"cmd": "favourites"}`                                         | `{"favourites": [NAME, …]}` |
 
 - `favourite` and `presence` are both optional, but together they need a `client_id`.
+- `id` is any text and optional. Each ID is a presence of its own, so a program can show several. A `show` with the same
+  ID replaces what that ID showed. `clear` without an ID removes all of them.
+- Discord shows only one presence of the type Playing. When a new one takes the place of another one of the program, the
+  answer names it: `{"shown": true, "replaced": [ID]}`.
 - A field in `presence` replaces the whole field of the favourite. Fields that are left out stay.
 - While Discord does not run, `show` answers `{"shown": false, "warning": TEXT}`. The presence shows once Discord runs.
-- Discord takes five changes in 20 seconds. After that, `show` answers with a warning too, and the last presence sent
+- Discord takes five changes in 20 seconds, counted over all presences. After that, `show` answers with a warning too, and the last presence sent
   shows as soon as Discord takes it.
 - A refused request answers `{"error": TEXT}`, and what was shown before stays.
 

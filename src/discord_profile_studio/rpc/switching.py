@@ -2,9 +2,11 @@ import time
 from collections.abc import Callable, Sequence
 from datetime import datetime
 
+from discord_profile_studio.core.exceptions import StudioError
 from discord_profile_studio.models import Favourite
 from discord_profile_studio.models.presence import When
 from discord_profile_studio.rpc.background import BackgroundPresence
+from discord_profile_studio.rpc.presences import clash
 from discord_profile_studio.storage.repository import FavouriteRepository
 from discord_profile_studio.system import programs
 
@@ -38,25 +40,29 @@ def rank(when: When) -> int:
     return 2 if when.start or when.end else int(when.rotate)
 
 
-# The name of the favourite for this moment, None when none has a condition that holds
-def choose(favourites: Sequence[Favourite], running: set[str], now: str, turn: int) -> str | None:
+# The names of the favourites for this moment, the most special first. Those that Discord cannot
+# show beside a better one are left out
+def choose(favourites: Sequence[Favourite], running: set[str], now: str, turn: int) -> list[str]:
     fitting = [
         favourite
         for favourite in favourites
         if rank(favourite.presence.when) and holds(favourite.presence.when, running, now)
     ]
+    chosen: list[Favourite] = []
 
-    if not fitting:
-        return None
+    for level in (3, 2, 1):
+        group = [favourite for favourite in fitting if rank(favourite.presence.when) == level]
+        turning = [favourite for favourite in group if favourite.presence.when.rotate]
+        fixed = [favourite for favourite in group if not favourite.presence.when.rotate]
 
-    best = max(rank(favourite.presence.when) for favourite in fitting)
-    group = [favourite for favourite in fitting if rank(favourite.presence.when) == best]
-    turning = [favourite for favourite in group if favourite.presence.when.rotate]
+        for favourite in [*turning[turn % (len(turning) or 1) :][:1], *fixed]:
+            if not any(clash(favourite.presence, other.presence) for other in chosen):
+                chosen.append(favourite)
 
-    return turning[turn % len(turning)].name if turning else group[0].name
+    return [favourite.name for favourite in chosen]
 
 
-# Shows the favourite that fits. It acts only when that changes, so a presence that was started or
+# Shows the favourites that fit. It acts only when that changes, so a presence that was started or
 # stopped by hand stays as it is until then
 class Switcher:
     def __init__(
@@ -73,31 +79,42 @@ class Switcher:
         self.now: Callable[[], str] = now
         self.clock: Callable[[], float] = clock
         self.minutes: int = 10
-        self.chosen: str | None = None
+        self.chosen: list[str] = []
 
     def usable(self) -> bool:
         return any(rank(favourite.presence.when) for favourite in self.repository.all())
 
-    # The name of a favourite that it shows from now on, None when nothing new is shown
-    def step(self) -> str | None:
+    # The names of the favourites that it shows from now on
+    def step(self) -> list[str]:
         favourites = self.repository.all()
         wanted = any(favourite.presence.when.program for favourite in favourites)
         turn = int(self.clock() / (60 * self.minutes))
         chosen = choose(favourites, self.running() if wanted else set(), self.now(), turn)
 
         if chosen == self.chosen:
-            return None
+            return []
 
         # Kept before it is shown: one that Discord refuses is not tried again every few seconds
         previous, self.chosen = self.chosen, chosen
 
-        if chosen is not None:
-            self.presence.show(chosen)
-            return chosen
+        started = [name for name in chosen if name not in previous]
+        problem: StudioError | None = None
 
-        status = self.presence.status()
+        for name in started:
+            try:
+                self.presence.show(name)
+            except StudioError as e:
+                problem = problem or e
 
-        if status is not None and status.name == previous:
-            self.presence.stop()
+        # After the new ones, so the runner does not end in between
+        if ended := [name for name in previous if name not in chosen]:
+            status = self.presence.status()
 
-        return None
+            for name in ended:
+                if status is not None and name in status.names:
+                    self.presence.stop(name)
+
+        if problem is not None:
+            raise problem
+
+        return started

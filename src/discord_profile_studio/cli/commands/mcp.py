@@ -194,15 +194,19 @@ class Tools:
     ) -> dict[str, Any]:
         """Show a favourite as the user's presence until clear_presence or the end of the session.
 
+        Several favourites show beside each other. Discord shows only one that is Playing, so a
+        second one takes the place of the first: "replaced" has its name.
+
         details and state replace its first and second line, 2 to 128 characters each.
         """
         lines = {"details": details, "state": state}
 
-        return self.source.show(favourite, {k: v for k, v in lines.items() if v is not None})
+        changes = {k: v for k, v in lines.items() if v is not None}
+        return self.source.show(favourite, changes, favourite)
 
-    def clear_presence(self) -> None:
-        """Remove the presence that show_presence set."""
-        self.source.clear()
+    def clear_presence(self, favourite: str | None = None) -> None:
+        """Remove a favourite that show_presence set, or all of them when it is left out."""
+        self.source.clear(favourite)
 
     def set_widget_values(
         self, favourite: str, application_id: str, values: dict[str, str]

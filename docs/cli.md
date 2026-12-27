@@ -68,11 +68,11 @@ to the account where the system allows it.
 | `autostart`              | switch | `false`   | Start the studio hidden in the tray at login.                                    |
 | `hover_preview_delay_ms` | number | `120`     | Wait before the preview shows a favourite under the pointer. Read at start.      |
 | `account`                | text   | empty     | Stored, not used yet.                                                            |
-| `autoconnect`            | switch | `false`   | Show the last presence when the studio starts.                                   |
+| `autoconnect`            | switch | `false`   | Show the last presences when the studio starts.                                  |
 | `start_minimized`        | switch | `false`   | Every start of the window works like `dps gui --minimized`.                      |
 | `language`               | text   | empty     | Language of the window, like `pl`. View > Language... also gets its file.        |
 | `discord_client`         | number | `0`       | With several Discord clients open: which one, from 1. `0` takes the first.       |
-| `switching`              | switch | `false`   | The studio picks the favourite by the conditions of its Automatic page.          |
+| `switching`              | switch | `false`   | The studio picks favourites by the conditions of their Automatic page.           |
 | `turn_minutes`           | number | `10`      | How long a favourite is shown that takes turns.                                  |
 | `gif_folder`             | text   | empty     | Where the favourite GIFs go. Empty: `discord-gifs` in the pictures folder.       |
 | `player`                 | text   | empty     | The favourite that shows the music of the players while the studio runs.         |
@@ -367,7 +367,9 @@ Show the favourite in this terminal. It stays until Ctrl+C or `dps presence clea
 
 `dps presence apply NAME`
 
-Show the favourite from a background process. A presence that already runs switches to it.
+Show the favourite from a background process, beside the presences that already run. Discord shows only one presence of
+the type Playing, so a second one takes the place of the first. See
+[Several presences at once](window.md#several-presences-at-once) for all rules.
 
 ```console
 $ dps presence apply Coding
@@ -401,13 +403,15 @@ VLC media player: 'Song' by Band
 
 ### dps presence clear
 
-Stop the running presence and clear it from the profile.
+`dps presence clear [NAME]`
+
+Stop the presence of a favourite and clear it from the profile. Without a name, all of them stop.
 
 ### dps presence status
 
 `dps presence status [--json]`
 
-Show which favourite the presence shows and whether Discord has it. JSON has the keys `running`, `name`, `connected`
+Show which favourites are presences now and whether Discord has them. JSON has the keys `running`, `names`, `connected`
 and `discord_running`.
 
 ## dps profile

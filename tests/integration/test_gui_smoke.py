@@ -1307,8 +1307,8 @@ def test_another_discord_client_gets_the_running_presence(
     menu.invoke(2)
     assert application.message.get() == "The next presence goes to the picked Discord client"
 
-    runner.replies |= {"apply": {"name": "Coding"}, "clear": {"name": "Coding"}}
-    application.presence_status = Status("Coding", connected=True)
+    runner.replies |= {"apply": {"name": "Coding"}, "clear": {"names": ["Coding"]}}
+    application.presence_status = Status(("Coding",), connected=True)
     menu.invoke(1)
     pump(application, lambda: application.message.get() == "Showing Coding")
     assert [command for command in runner.asked if command != "status"] == ["clear", "apply"]
@@ -1365,7 +1365,7 @@ def test_the_last_presence_comes_back_and_can_be_stopped_at_once(
 ):
     favourite.presence.client_id = CLIENT_ID
     repository.add(favourite)
-    background.remember("Coding")
+    background.remember(["Coding", "Other"])
     application = make(presence=True)
     pump(application, lambda: not application.polling)
     runner.replies["apply"] = {"name": "Coding"}
@@ -1391,19 +1391,19 @@ def test_nothing_comes_back_beside_a_running_presence_or_after_a_stop(
 
     def ask(message: Message) -> Message | None:
         asked.append(str(message["cmd"]))
-        return {"name": "Other", "connected": True}
+        return {"names": ["Other"], "connected": True}
 
     controller = make().controller
     controller.presence = BackgroundPresence(ask=ask)
     assert controller.resume() is None
     assert asked == []
 
-    background.remember("Coding")
+    background.remember(["Coding", "Music"])
     assert controller.resume() is None
     assert asked == ["status"]
 
     controller.rename("Coding", "Work")
-    assert background.last() == "Work"
+    assert background.last() == ["Work", "Music"]
 
 
 def test_undo_and_redo_go_through_the_edits(
@@ -1792,7 +1792,7 @@ def test_show_and_stop_go_through_the_background_presence(
     pump(application, lambda: application.status.presence.get() == "No presence running")
 
     runner.replies["apply"] = {"name": "Coding"}
-    runner.replies["status"] = {"name": "Coding", "connected": True}
+    runner.replies["status"] = {"names": ["Coding"], "connected": True}
     application.show_presence()
     pump(application, lambda: application.message.get() == "Showing Coding")
     pump(application, lambda: application.presence_status is not None)
@@ -1800,13 +1800,55 @@ def test_show_and_stop_go_through_the_background_presence(
     assert application.status.presence.get() == "Showing Coding, connected to Discord"
     assert application.stop_button.instate(["!disabled"])
 
-    runner.replies["clear"] = {"name": "Coding"}
+    runner.replies["clear"] = {"names": ["Coding"]}
     runner.replies["status"] = None
     application.stop_presence()
     pump(application, lambda: application.message.get() == "Stopped Coding")
     pump(application, lambda: application.presence_status is None)
 
     assert application.status.presence.get() == "No presence running"
+
+
+def test_several_presences_are_listed_and_one_of_them_can_be_stopped(
+    make: Callable[..., Application],
+    repository: FavouriteRepository,
+    favourite: Favourite,
+    runner: FakeRunner,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    favourite.presence.client_id = CLIENT_ID
+    repository.add(favourite)
+    runner.replies["status"] = {"names": ["Radio", "Film", "Chess"], "connected": True}
+    application = make(presence=True)
+    application.load("Coding")
+    pump(application, lambda: application.presence_status is not None)
+    assert application.status.presence.get() == "Showing Radio, Film +1, connected to Discord"
+
+    runner.replies["apply"] = {"name": "Coding", "replaced": ["Chess"]}
+    runner.replies["status"] = {"names": ["Radio", "Film", "Coding"], "connected": True}
+    application.show_presence()
+    pump(application, lambda: application.message.get() == "Showing Coding. Stopped Chess")
+    assert application.presence_status == Status(("Radio", "Film", "Coding"), connected=True)
+
+    menus: list[tk.Menu] = []
+    monkeypatch.setattr(tk.Menu, "tk_popup", lambda menu, *_: menus.append(menu))
+    application.stop_button.invoke()
+    (menu,) = menus
+    labels = [menu.entrycget(n, "label") for n in (0, 1, 2, 4)]
+    assert labels == ["Radio", "Film", "Coding", "Stop all"]
+
+    asked: list[Message] = []
+    controller_ask = runner.ask
+    application.controller.presence = BackgroundPresence(
+        ask=lambda message: asked.append(message) or controller_ask(message), start=runner.start
+    )
+    runner.replies["clear"] = {"names": ["Film"]}
+    runner.replies["status"] = {"names": ["Radio", "Coding"], "connected": True}
+    menu.invoke(1)
+    pump(application, lambda: application.message.get() == "Stopped Film")
+    assert {"cmd": "clear", "name": "Film"} in asked
+    assert application.presence_running
+    assert application.status.presence.get() == "Showing Radio, Coding, connected to Discord"
 
 
 def test_a_presence_that_cannot_be_shown_or_stopped_says_why(
@@ -1912,7 +1954,7 @@ def test_a_presence_lost_while_a_dropdown_has_the_focus_is_reported_and_polling_
     notified: list[tuple[str, str]],
     mocker: MockerFixture,
 ):
-    runner.replies["status"] = {"name": "Coding", "connected": True}
+    runner.replies["status"] = {"names": ["Coding"], "connected": True}
     application = make(presence=True)
     pump(application, lambda: application.presence_status is not None)
     unnamed_focus(application, mocker)
@@ -1938,7 +1980,7 @@ def test_a_second_tray_toggle_stops_what_the_first_one_showed(
     application.load("Coding")
     pump(application, lambda: application.status.presence.get() == "No presence running")
     runner.replies["apply"] = {"name": "Coding"}
-    runner.replies["clear"] = {"name": "Coding"}
+    runner.replies["clear"] = {"names": ["Coding"]}
     held = runner.hold_status()
     bridge = TrayBridge(application, list)
 
@@ -1957,12 +1999,12 @@ def test_a_status_check_from_before_a_stop_does_not_bring_the_presence_back(
     runner: FakeRunner,
     mocker: MockerFixture,
 ):
-    runner.replies["status"] = {"name": "Coding", "connected": True}
+    runner.replies["status"] = {"names": ["Coding"], "connected": True}
     application = make(presence=True)
     pump(application, lambda: application.presence_status is not None)
     held = runner.hold_status()
     application.poll_presence()
-    runner.replies["clear"] = {"name": "Coding"}
+    runner.replies["clear"] = {"names": ["Coding"]}
     runner.replies["status"] = None
     application.stop_presence()
     pump(application, lambda: not application.presence_busy)
@@ -1983,7 +2025,7 @@ def test_closing_the_window_leaves_no_timer_behind(
     *,
     tray: bool,
 ):
-    runner.replies["status"] = {"name": "Coding", "connected": True}
+    runner.replies["status"] = {"names": ["Coding"], "connected": True}
     application = make(presence=True)
     pump(application, lambda: application.poll_job is not None)
     bridge = TrayBridge(application, list)
@@ -2010,7 +2052,7 @@ def test_a_presence_lost_elsewhere_is_reported_and_notified(
     runner: FakeRunner,
     notified: list[tuple[str, str]],
 ):
-    runner.replies["status"] = {"name": "Coding", "connected": False}
+    runner.replies["status"] = {"names": ["Coding"], "connected": False}
     application = make(presence=True)
     pump(application, lambda: application.presence_status is not None)
     assert application.status.presence.get() == "Showing Coding, waiting for Discord"
@@ -2031,7 +2073,7 @@ def test_a_failed_status_check_keeps_the_presence_until_it_really_stops(
     caplog: pytest.LogCaptureFixture,
 ):
     monkeypatch.setattr(app_module, "PRESENCE_POLL_MS", 10)
-    runner.replies["status"] = {"name": "Coding", "connected": True}
+    runner.replies["status"] = {"names": ["Coding"], "connected": True}
     application = make(presence=True)
     pump(application, lambda: application.presence_status is not None)
     message = application.message.get()
@@ -2058,7 +2100,7 @@ def test_a_failed_stop_shows_the_error_and_can_be_tried_again(
     notified: list[tuple[str, str]],
     caplog: pytest.LogCaptureFixture,
 ):
-    runner.replies["status"] = {"name": "Coding", "connected": True}
+    runner.replies["status"] = {"names": ["Coding"], "connected": True}
     application = make(presence=True)
     pump(application, lambda: application.presence_status is not None)
 
@@ -2070,7 +2112,7 @@ def test_a_failed_stop_shows_the_error_and_can_be_tried_again(
     assert application.message.get() == "Stop refused"
     assert application.stop_button.instate(["!disabled"])
 
-    runner.replies["clear"] = {"name": "Coding"}
+    runner.replies["clear"] = {"names": ["Coding"]}
     runner.replies["status"] = None
     application.stop_button.invoke()
     pump(application, lambda: application.message.get() == "Stopped Coding")
@@ -2088,7 +2130,7 @@ def test_a_presence_lost_after_a_failed_stop_is_reported(
     notified: list[tuple[str, str]],
     caplog: pytest.LogCaptureFixture,
 ):
-    runner.replies["status"] = {"name": "Coding", "connected": True}
+    runner.replies["status"] = {"names": ["Coding"], "connected": True}
     application = make(presence=True)
     pump(application, lambda: application.presence_status is not None)
 
@@ -2114,12 +2156,12 @@ def test_a_failed_check_after_a_stop_neither_revives_the_presence_nor_hides_a_la
 ):
     favourite.presence.client_id = CLIENT_ID
     repository.add(favourite)
-    runner.replies["status"] = {"name": "Coding", "connected": True}
+    runner.replies["status"] = {"names": ["Coding"], "connected": True}
     application = make(presence=True)
     application.load("Coding")
     pump(application, lambda: application.presence_status is not None)
 
-    runner.replies["clear"] = {"name": "Coding"}
+    runner.replies["clear"] = {"names": ["Coding"]}
     runner.replies["status"] = {"error": "no answer"}
     application.stop_presence()
     pump(application, lambda: "no answer" in caplog.text)
@@ -2128,7 +2170,7 @@ def test_a_failed_check_after_a_stop_neither_revives_the_presence_nor_hides_a_la
     assert application.status.presence.get() == "No presence running"
 
     runner.replies["apply"] = {"name": "Coding"}
-    runner.replies["status"] = {"name": "Coding", "connected": True}
+    runner.replies["status"] = {"names": ["Coding"], "connected": True}
     application.show_presence()
     pump(application, lambda: application.presence_status is not None and not application.polling)
 

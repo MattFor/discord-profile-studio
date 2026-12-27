@@ -7,7 +7,7 @@ import pytest
 
 from discord_profile_studio.core.exceptions import RpcError
 from discord_profile_studio.models import Favourite
-from discord_profile_studio.rpc import PresenceSession, session as rpc_session
+from discord_profile_studio.rpc import Presences, PresenceSession, session as rpc_session
 from discord_profile_studio.rpc.source import PresenceSource
 from discord_profile_studio.storage.repository import FavouriteRepository
 from tests.unit.test_presence_session import FakeClient
@@ -25,7 +25,7 @@ def source(store: Path, favourite: Favourite, client: FakeClient) -> Iterator[Pr
     favourite.presence.client_id = CLIENT_ID
     repository = FavouriteRepository(store)
     repository.add(favourite)
-    source = PresenceSource(repository, PresenceSession(client, interval=0.02))
+    source = PresenceSource(repository, Presences(lambda: PresenceSession(client, interval=0.02)))
     yield source
     source.close()
 
@@ -82,10 +82,11 @@ def test_a_presence_of_null_changes_nothing(source: PresenceSource, client: Fake
 def test_the_same_presence_again_keeps_its_start(source: PresenceSource):
     request = {"cmd": "show", "favourite": "Coding"}
     source.answer(request)
-    source.session.updated = 1
+    session = source.presences.sessions[""]
+    session.updated = 1
 
     assert source.answer(request) == {"shown": True}
-    assert source.session.updated == 1
+    assert session.updated == 1
 
 
 def test_a_presence_waits_for_discord(source: PresenceSource, client: FakeClient):
@@ -125,7 +126,7 @@ def test_too_many_changes_wait_and_only_the_last_one_shows(
     source: PresenceSource, client: FakeClient, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setattr(rpc_session, "PERIOD", 0.5)
-    source.session.interval = 60
+    source.presences.session = lambda: PresenceSession(client, interval=60)
     shows = [
         source.answer({"cmd": "show", "favourite": "Coding", "presence": {"details": f"Song {n}"}})
         for n in range(8)

@@ -1,4 +1,5 @@
 import math
+import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
@@ -32,9 +33,15 @@ NOT_AUTHORIZED = 50025
 # The player ID of a profile that this studio makes, an app has one player here: its owner
 NEW_IDENTITY = "0"
 RATE_LIMITED = 429
+# Seconds that a request waits by itself until Discord takes it, and how often it is sent
+PATIENCE = 10.0
+TRIES = 3
 # Longest name of a widget config
 NAME_LIMIT = 100
 UNSENDABLE = "the bot token has a character that tokens never contain, copy it again"
+
+# When Discord takes the next request of a route, as the answer to the last one said
+free_at: dict[tuple[str, str], float] = {}
 
 
 def token_account(application_id: str) -> str:
@@ -196,15 +203,7 @@ class WidgetApi:
             raise WidgetError(UNSENDABLE)
 
         try:
-            with activity.record(method, url) as call:
-                response = httpx.request(
-                    method,
-                    url,
-                    headers=self._headers,
-                    json=payload,
-                    timeout=TIMEOUT,
-                )
-                call.result = str(response.status_code)
+            response = self._send(method, url, payload)
         except httpx.HTTPError as e:
             msg = f"could not reach Discord: {scrub(str(e))}"
             raise WidgetError(msg) from e
@@ -226,6 +225,57 @@ class WidgetApi:
         except ValueError as e:
             msg = "Discord returned a response that is not JSON"
             raise WidgetError(msg) from e
+
+    def _send(self, method: str, url: str, payload: object) -> httpx.Response:
+        route, tries = (method, url), 0
+
+        while True:
+            tries += 1
+            wait = free_at.get(route, 0.0) - time.monotonic()
+
+            if wait > PATIENCE:
+                msg = (
+                    f"Discord takes no more of these requests now, try again in {math.ceil(wait)} s"
+                )
+                raise WidgetError(msg)
+
+            if wait > 0:
+                time.sleep(wait)
+
+            with activity.record(method, url) as call:
+                response = httpx.request(
+                    method, url, headers=self._headers, json=payload, timeout=TIMEOUT
+                )
+                call.result = str(response.status_code)
+
+            pause = _pause(response)
+
+            if pause is not None:
+                free_at[route] = time.monotonic() + pause
+
+            limited = response.status_code == RATE_LIMITED
+
+            if not limited or pause is None or pause > PATIENCE or tries == TRIES:
+                return response
+
+
+# Seconds until Discord takes another request of the same kind, None when it does not say
+def _pause(response: httpx.Response) -> float | None:
+    if response.status_code == RATE_LIMITED:
+        body = _body(response)
+        found = cast("dict[str, object]", body).get("retry_after") if type(body) is dict else None
+        found = response.headers.get("Retry-After") if found is None else found
+    elif response.headers.get("X-RateLimit-Remaining") == "0":
+        found = response.headers.get("X-RateLimit-Reset-After")
+    else:
+        return None
+
+    try:
+        seconds = float(cast("str", found))
+    except (TypeError, ValueError):
+        return None
+
+    return seconds if math.isfinite(seconds) and seconds >= 0 else None
 
 
 def _configs_url(application_id: str) -> str:
@@ -304,9 +354,12 @@ def _code(response: httpx.Response) -> int | None:
 
 def _explain(response: httpx.Response, hints: Mapping[int, str]) -> str:
     body = _body(response)
+    wait = _pause(response) if response.status_code == RATE_LIMITED else None
+    later = "" if wait is None else f"try again in {math.ceil(wait)} s"
 
     if type(body) is not dict:
-        return f"Discord rejected the request: {response.status_code} {scrub(response.text)}"
+        text = f"Discord rejected the request: {response.status_code} {scrub(response.text)}"
+        return f"{text}, {later}" if later else text
 
     error = cast("dict[str, Any]", body)
     text = (
@@ -319,15 +372,8 @@ def _explain(response: httpx.Response, hints: Mapping[int, str]) -> str:
     if reasons:
         text += f" ({'; '.join(reasons)})"
 
-    code, wait = _code(response), error.get("retry_after")
-    hint = hints.get(code) if code is not None else None
-
-    if (
-        response.status_code == RATE_LIMITED
-        and isinstance(wait, int | float)
-        and math.isfinite(wait)
-    ):
-        hint = f"try again in {math.ceil(wait)} s"
+    code = _code(response)
+    hint = later or (hints.get(code) if code is not None else None)
 
     return f"{text}, {hint}" if hint else text
 

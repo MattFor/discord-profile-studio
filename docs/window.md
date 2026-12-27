@@ -211,15 +211,16 @@ and watching.
 
 ### Automatic
 
-Presence > Switch automatically lets the studio pick the favourite. The Automatic page says when a favourite fits:
+Presence > Switch automatically lets the studio pick the favourites. The Automatic page says when a favourite fits:
 
 - _While this program runs_: the name of a program, like `blender` or `blender.exe`.
 - _From_ and _Until_: local times of day, like `22:00`. An end before the start is on the next day.
 - _Turns_: the favourite takes turns with the others that take turns. Presence > Length of a turn sets the minutes.
 
-All conditions of a favourite have to hold. When several favourites fit, one with a program comes before one with a time
-of day, and that one before one that only takes turns. The studio acts only when the choice changes, so a presence that
-is started or stopped by hand stays as it is until then. When no favourite fits, the studio stops the one that it showed.
+All conditions of a favourite have to hold. Favourites that Discord can show
+[together](#several-presences-at-once) are all shown. Of the others, one with a program comes before one with a time of
+day, and that one before one that only takes turns. The studio acts only when the choice changes, so a presence that is
+started or stopped by hand stays as it is until then. When a favourite no longer fits, the studio stops it.
 
 This works while the studio runs, also in the tray.
 
@@ -244,6 +245,10 @@ Widgets show on a Discord profile. Each widget belongs to one application in the
    profile.
 4. Fill in the fields. Each value is checked while it changes.
 5. Choose Push widgets to send the values to the profile.
+
+A favourite can hold any number of widgets, one for each application. Before the first request, the studio checks the
+limits of Discord: 30 values and 10 KB for each widget, and 100 characters for a text. When Discord asks to slow down,
+the studio waits up to 10 seconds and sends the request again. After a longer limit it says when to try again.
 
 ### Design a widget
 
@@ -367,6 +372,22 @@ after the window closes. `dps presence status` and `dps presence clear` control 
 
 The favourite must be saved, without unsaved changes, and have a valid client ID. Otherwise the window tells what to
 fix. If something else stops the presence, the window reports it.
+
+### Several presences at once
+
+Open another favourite and choose Show presence again: it shows beside the first one. When several run, Stop asks which
+one to end, or ends all of them. Discord has these rules:
+
+- Only one presence of the type Playing shows. A second one takes the place of the first. A game that Discord detects
+  by itself is Playing too.
+- Listening, Watching and Competing have no maximum. Two of the same type with the same application and the same name
+  count as one, so the newer one stays.
+- Discord takes five changes in 20 seconds, counted over all presences. The studio keeps the newest state of the rest
+  and sends it as soon as Discord takes it.
+- Discord sets the order of the presences by itself.
+
+When Discord refuses a presence, for example after its application was deleted, the studio tries it less and less
+often, at most every five minutes.
 
 ## Favourite GIFs
 

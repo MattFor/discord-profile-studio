@@ -14,7 +14,7 @@ from discord_profile_studio.auth.encrypted_store import EncryptedFileStore
 from discord_profile_studio.cli import app
 from discord_profile_studio.cli.commands import mcp as mcp_cli
 from discord_profile_studio.models import Favourite, FieldType, Profile, Widget, WidgetField
-from discord_profile_studio.rpc import PresenceSession
+from discord_profile_studio.rpc import Presences, PresenceSession
 from discord_profile_studio.rpc.source import PresenceSource
 from discord_profile_studio.storage import pictures
 from discord_profile_studio.storage.repository import FavouriteRepository
@@ -35,7 +35,7 @@ def source(store: Path, favourite: Favourite, client: FakeClient) -> Iterator[Pr
     favourite.presence.client_id = "123456789012345678"
     repository = FavouriteRepository(store)
     repository.add(favourite)
-    source = PresenceSource(repository, PresenceSession(client))
+    source = PresenceSource(repository, Presences(lambda: PresenceSession(client)))
     yield source
     source.close()
 
