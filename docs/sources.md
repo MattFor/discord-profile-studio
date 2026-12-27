@@ -36,8 +36,8 @@ The version is the oldest one of Firefox or Chromium that the extension supports
 
 ### Firefox and its forks
 
-Mozilla signed the file, so no setting has to change. Click the file on the website and confirm. When the browser saves
-the file, open it with File > Open File.
+Mozilla signed the file, so no setting has to change. Click the file, then Continue to Installation and
+Add.
 
 ### Chrome and its forks
 

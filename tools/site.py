@@ -140,8 +140,11 @@ def packages() -> str:
             version = json.loads(archive.read("manifest.json"))["version"]
 
         data = file.read_bytes()
+        # Firefox installs its file on a click
+        save = "" if name.endswith(".xpi") else " download"
         rows.append(
-            f'<tr><td><a class="button strong" href="/download/{name}" download>{name}</a></td>'
+            f'<tr><td><a class="button strong" href="/download/{name}"{save}>'
+            f"{name}</a></td>"
             f"<td>{browsers}</td><td>{version}, {len(data) / 1024:.0f}&nbsp;KB</td>"
             f"<td><code>{hashlib.sha256(data).hexdigest()}</code></td></tr>"
         )
