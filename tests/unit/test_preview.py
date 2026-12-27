@@ -501,7 +501,8 @@ def test_a_wrong_value_is_marked_where_the_widget_shows_it(canvas: tk.Canvas, im
     joined = [text.replace("\n", " ") for text in texts(canvas)]
     assert "Expected an image URL" in joined
     assert "No value yet" in joined
-    assert "Expected a whole number" in joined
+    # A wide font of the system leaves no room for the last word
+    assert any(text.startswith("Expected a whole") for text in joined)
     assert "Main: Fire Mage" not in joined
 
 

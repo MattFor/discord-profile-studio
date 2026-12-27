@@ -3,6 +3,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tkinter as tk
 from pathlib import Path
 
@@ -291,3 +292,19 @@ def test_window_command_takes_the_python_without_a_console(monkeypatch: pytest.M
     monkeypatch.setattr(sys, "executable", "/venv/Scripts/Python.exe")
 
     assert Path(launcher.window_command()[0]) == Path("/venv/Scripts/pythonw.exe")
+
+
+def test_a_build_with_its_own_python_finds_the_programs_beside_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    exe = sysconfig.get_config_var("EXE") or ""
+    window, dps = tmp_path / f"{launcher.TITLE}{exe}", tmp_path / f"dps{exe}"
+    monkeypatch.setattr(launcher, "BUNDLED", True)
+    monkeypatch.setattr(launcher, "WINDOW_SCRIPT", launcher.TITLE)
+    monkeypatch.setattr(sys, "executable", str(window))
+
+    for program in (window, dps):
+        program.touch()
+
+    assert launcher.window_command() == [str(window)]
+    assert launcher.program_command() == [str(dps)]

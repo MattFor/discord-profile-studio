@@ -311,7 +311,8 @@ def wheel_down(root: tk.Tk, widget: tk.Misc) -> None:
 
 
 def test_the_wheel_scrolls_only_the_frame_under_the_pointer(root: tk.Tk):
-    root.geometry("200x150")
+    # Away from the pointer, which starts in the middle of the screen
+    root.geometry("200x150+0+0")
     root.deiconify()
     frame = ScrollableFrame(root)
     frame.build()
