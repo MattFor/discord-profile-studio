@@ -1,3 +1,4 @@
+import hashlib
 import os
 import sys
 import tempfile
@@ -17,23 +18,40 @@ DIR_MODE = 0o700
 FILE_MODE = 0o600
 
 
+# A portable archive has this folder beside its programs, and all that they keep stays in it
+def portable_dir() -> Path | None:
+    folder = Path(sys.executable).parent / "data"
+
+    return folder if getattr(sys, "frozen", False) and folder.is_dir() else None
+
+
 def config_dir() -> Path:
-    return user_config_path(APP_NAME, appauthor=False)
+    return portable_dir() or user_config_path(APP_NAME, appauthor=False)
 
 
 def data_dir() -> Path:
-    return user_data_path(APP_NAME, appauthor=False)
+    return portable_dir() or user_data_path(APP_NAME, appauthor=False)
 
 
 def cache_dir() -> Path:
-    return user_cache_path(APP_NAME, appauthor=False)
+    portable = portable_dir()
+
+    return portable / "cache" if portable else user_cache_path(APP_NAME, appauthor=False)
 
 
+# Locks and sockets. They stay on the computer, because the path of a socket has to be short. A
+# portable studio has its own, or it would only bring the installed one to the front
 def runtime_dir() -> Path:
+    portable = portable_dir()
+    name = APP_NAME
+
+    if portable:
+        name += "-" + hashlib.sha256(str(portable.resolve()).encode()).hexdigest()[:8]
+
     # platformdirs warns where XDG_RUNTIME_DIR is not set, its answer is right all the same
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return user_runtime_path(APP_NAME, appauthor=False)
+        return user_runtime_path(name, appauthor=False)
 
 
 def settings_file() -> Path:
@@ -71,7 +89,7 @@ def lock_file() -> Path:
 
 
 def log_file() -> Path:
-    return user_log_path(APP_NAME, appauthor=False) / "dps.log"
+    return (portable_dir() or user_log_path(APP_NAME, appauthor=False)) / "dps.log"
 
 
 def restrict(path: Path, mode: int) -> None:
