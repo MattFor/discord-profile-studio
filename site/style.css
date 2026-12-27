@@ -330,6 +330,10 @@ li + li { margin-top: 5px }
 .yes .icon { fill: none; stroke: #fff; stroke-width: 1; stroke-linecap: round; stroke-linejoin: round }
 .no { display: block; width: 16px; height: 3px; margin-left: 7px; background: var(--button-hover) }
 
+.systems { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 24px }
+.systems .plate { --cut: 14px; padding: 22px 24px 24px; background: var(--panel) }
+.systems .plate > * + * { margin-top: 12px }
+.systems + h3 { margin-top: 36px }
 .steps > li { max-width: none }
 .steps > li + li { margin-top: 26px }
 .addon ~ section .steps > li + li, .wide-steps > li + li { margin-top: 12px }

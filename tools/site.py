@@ -32,6 +32,8 @@ OUT = ROOT / "dist" / "site"
 SHORT = 30
 ADDRESS = "https://dps.mattfor.com"
 REPO = "https://github.com/MattFor/discord-profile-studio"
+# The installers of the newest release start with this
+FILES = f"{REPO}/releases/latest/download/Discord-Profile-Studio"
 FONTS = ROOT / "src/discord_profile_studio/assets/fonts"
 LATIN = "U+20-24F,U+2010-2027,U+2190-2193,U+20AC,U+2212"
 OTHER = "U+250-52F,U+530-5FF,U+E00-EFF,U+10A0-10FF,U+1C90-1CBF,U+1E00-1EFF,U+3000-9FFF,U+AC00-D7AF"
@@ -792,6 +794,21 @@ def mark(name: str) -> str:
     return f"/{name}?{base64.urlsafe_b64encode(digest)[:8].decode()}"
 
 
+# What a page says before the first release has another text after it
+def released(body: str) -> str:
+    asked = subprocess.run(  # noqa: S603
+        [shutil.which("git") or "git", "tag", "--list", "v*"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    gone = "before" if asked.stdout else "released"
+    body = re.sub(rf"<!-- {gone} -->.*?(?=<!-- (?:before|end) -->)", "", body, flags=re.DOTALL)
+
+    return re.sub(r"<!-- (?:released|before|end) -->\n?", "", body)
+
+
 # Changes with each file that an open page would keep
 def build() -> str:
     files = [SITE / "template.html", SITE / "style.css", *sorted(SITE.glob("*.js"))]
@@ -845,13 +862,14 @@ def main() -> None:
     fill = {"languages": languages(), "train": train(TRAIN), "rail": rail(), "brush": BRUSH}
     fill |= {"layouts": layouts()}
     fill |= {"addons": "\n".join(tiles), "two addons": "\n".join(tiles[:2])}
-    fill |= {"yes": YES, "no": NO}
+    fill |= {"yes": YES, "no": NO, "files": FILES}
     made = {name: design(name, about) for name, about in DESIGNS}
     fill |= {"designs": "\n".join(made.values()), "some": "\n".join([*made.values()][:3])}
 
     for source in sorted((SITE / "pages").glob("*.html")):
         title, description, *lines = source.read_text(encoding="utf-8").split("\n")
         head, mark_, body = "\n".join(lines).rpartition("<!-- body -->")
+        body = released(body)
 
         for name, value in fill.items():
             body = body.replace(f"{{{{{name}}}}}", value)

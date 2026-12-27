@@ -204,6 +204,12 @@ export default function start() {
         { threshold: 0.35 },
     ).observe(film);
 
+    // The installer for this system stands out
+    const systems = [...document.querySelectorAll("[data-system]")];
+    const agent = navigator.userAgent.replace(/.*(Android|iPhone|iPad).*/, "");
+    const mine = systems.find(({ dataset }) => agent.includes(dataset.system));
+    mine?.querySelector(".button").classList.add("strong");
+
     const gifs = document.getElementById("gifs");
     gifs.controls = calm.matches;
     new IntersectionObserver(([seen]) =>
