@@ -85,7 +85,7 @@ pkgdesc="Design Discord Rich Presence and profile widgets in a window with a liv
 arch=('x86_64')
 url="https://dps.mattfor.com"
 license=('MIT')
-depends=('glibc' 'libxcb')
+depends=('fontconfig' 'glibc' 'libxcb')
 provides=("discord-profile-studio=$pkgver")
 conflicts=('discord-profile-studio')
 options=('!strip' '!debug')

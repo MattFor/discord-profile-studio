@@ -43,6 +43,17 @@ found = Analysis(
     hiddenimports=[*collect_submodules(PACKAGE), "PIL._tkinter_finder"],
     excludes=["pytest", "numpy"],
 )
+
+# These read the font settings of the system, so an older copy misreads those of a newer system.
+# The others are what the ones of the system load
+if sys.platform == "linux":
+    system = {"brotlicommon", "brotlidec", "expat", "fontconfig", "freetype", "png16", "uuid", "z"}
+    found.binaries = [
+        entry
+        for entry in found.binaries
+        if Path(entry[0]).name.split(".")[0].removeprefix("lib") not in system
+    ]
+
 modules = PYZ(found.pure)
 programs = [
     EXE(

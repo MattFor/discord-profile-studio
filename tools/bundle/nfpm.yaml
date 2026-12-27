@@ -16,8 +16,10 @@ overrides:
   deb:
     depends:
       - libc6 (>= 2.35)
+      - libfontconfig1
       - libxcb1
   rpm:
     depends:
       - libc.so.6(GLIBC_2.35)(64bit)
+      - libfontconfig.so.1()(64bit)
       - libxcb.so.1()(64bit)
