@@ -114,6 +114,12 @@ code.short { white-space: nowrap }
 table { border-collapse: collapse; width: 100% }
 th, td { text-align: left; vertical-align: top; padding: 9px 16px 9px 0; border-bottom: 1px solid var(--border) }
 td code { overflow-wrap: anywhere }
+@media (max-width: 640px) {
+    .files :is(tbody, tr, td) { display: block }
+    .files thead { position: absolute; clip-path: inset(50%) }
+    .files tr { padding: 14px 0; border-bottom: 1px solid var(--border) }
+    .files td { border: 0; padding: 4px 0 }
+}
 
 .book { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 48px; margin-top: 40px }
 .book nav { position: sticky; top: 20px; align-self: start; max-height: calc(100vh - 40px); overflow-y: auto; font-size: 15px }
