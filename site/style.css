@@ -304,6 +304,8 @@ footer p + p { margin-top: 8px }
 
 @media (max-width: 1400px) {
     .train { font-size: 13px; left: calc(100% - 186px); top: calc(100% + 46px) }
+    /* No room beside the plate */
+    .gear.small { display: none }
 }
 
 @media (max-width: 860px) {
