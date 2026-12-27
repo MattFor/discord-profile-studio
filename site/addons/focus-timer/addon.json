@@ -1,14 +1,22 @@
 {
-  "title": "Focus timer",
+  "title": "Focus Timer",
   "author": "MattFor",
-  "about": "Shows a round of work and its break on the profile, with the time that is left.",
+  "about": "Puts each round of work and each break on the profile, with the time left. Friends see when an answer can be expected.",
   "kind": "program",
   "version": "1.0.0",
   "licence": "MIT",
-  "source": "https://github.com/MattFor/discord-profile-studio/blob/master/site/extensions/focus-timer/focus-timer.py",
+  "source": "https://github.com/MattFor/discord-profile-studio/blob/master/site/addons/focus-timer/focus-timer.py",
   "added": "2026-12-27",
   "files": {
     "focus-timer.py": "Windows, macOS and Linux, with Python 3.12"
+  },
+  "card": {
+    "name": "Deep work",
+    "activity_type": 0,
+    "details": "Focus",
+    "state": "Round 2",
+    "large_image": { "key": "https://dps.mattfor.com/designs/deep-work.png" },
+    "timestamps": { "mode": "since_start" }
   },
   "install": [
     "Save a favourite with a client ID in the studio, for example with the name Focus.",

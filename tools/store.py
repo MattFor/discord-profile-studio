@@ -1,4 +1,4 @@
-# The extensions of the website: python tools/store.py, then look, add and remove
+# The addons of the website: python tools/store.py, then look, add and remove
 import hashlib
 import json
 import re
@@ -15,7 +15,7 @@ import platformdirs
 import typer
 
 ROOT = Path(__file__).parents[1]
-SHELF = ROOT / "site/extensions"
+SHELF = ROOT / "site/addons"
 REPO = "MattFor/discord-profile-studio"
 WORK = Path(platformdirs.user_cache_dir("dps-store"))
 MOST = 10 * 1024 * 1024
@@ -27,7 +27,7 @@ HOSTS = re.compile(
     r"|(?:github\.com|codeberg\.org)/[\w.-]+/[\w.-]+/releases/download/[\w.%+-]+/[\w.-]+)"
 )
 KINDS = {"Browser extension": "browser", "Program or script": "program"}
-# Worth a look in the code of an extension, not wrong by itself
+# Worth a look in the code of an addon, not wrong by itself
 CALLS = re.compile(
     r"\b(eval|exec|Function|__import__|b64decode|atob|system|Popen|subprocess|socket|ctypes"
     r"|executeScript|cookies|webRequest|environ|keyring)\b"
@@ -151,7 +151,7 @@ def collect(number: int) -> tuple[dict[str, Any], Path]:
         for link, name in names.items():
             fetch(link, folder / "files" / name)
 
-    (folder / "extension.json").write_text(
+    (folder / "addon.json").write_text(
         json.dumps(entry, indent=2, ensure_ascii=False) + "\n", "utf-8"
     )
     return entry, folder
@@ -227,8 +227,8 @@ def place(entry: dict[str, Any], sources: list[Path]) -> Path:
 
     folder = SHELF / name
 
-    if (folder / "extension.json").exists():
-        old = json.loads((folder / "extension.json").read_text("utf-8"))
+    if (folder / "addon.json").exists():
+        old = json.loads((folder / "addon.json").read_text("utf-8"))
         typer.echo(f"{old['title']} {old['version']} by {old['author']} is there now.")
         typer.confirm(f"Replace it with {entry['version']} by {entry['author']}?", abort=True)
         shutil.rmtree(folder)
@@ -238,7 +238,7 @@ def place(entry: dict[str, Any], sources: list[Path]) -> Path:
     for source in sources:
         shutil.copyfile(source, folder / source.name)
 
-    (folder / "extension.json").write_text(
+    (folder / "addon.json").write_text(
         json.dumps(entry, indent=2, ensure_ascii=False) + "\n", "utf-8"
     )
     typer.secho(
@@ -254,7 +254,7 @@ def overview(context: typer.Context) -> None:
         return
 
     waiting = json.loads(
-        gh("issue", "list", "-R", REPO, "--label", "extension", "--json", "number,title,author")
+        gh("issue", "list", "-R", REPO, "--label", "addon", "--json", "number,title,author")
     )
     typer.secho("Submitted" if waiting else "Nothing is submitted", bold=True)
 
@@ -263,7 +263,7 @@ def overview(context: typer.Context) -> None:
 
     typer.secho("On the website", bold=True)
 
-    for path in sorted(SHELF.glob("*/extension.json")):
+    for path in sorted(SHELF.glob("*/addon.json")):
         entry = json.loads(path.read_text("utf-8"))
         typer.echo(f"  {path.parent.name}  {entry['version']}, by {entry['author']}")
 
@@ -276,7 +276,7 @@ def look(number: int) -> None:
     except (httpx.HTTPError, ValueError) as e:
         fail(str(e))
 
-    typer.echo((folder / "extension.json").read_text("utf-8"))
+    typer.echo((folder / "addon.json").read_text("utf-8"))
 
     for text in problems(entry):
         typer.secho(f"missing: {text}", fg="yellow")
@@ -292,15 +292,15 @@ def add(
     target: Annotated[str, typer.Argument(help="Number of a submission after look, or a file.")],
     more: Annotated[list[Path] | None, typer.Argument(help="Other files of the same one.")] = None,
 ) -> None:
-    """Put a submission or own files into site/extensions."""
+    """Put a submission or own files into site/addons."""
     if target.isdigit():
         folder = WORK / target
 
         # The files that were read, not what the links have now
-        if not (folder / "extension.json").exists():
+        if not (folder / "addon.json").exists():
             fail(f"run look {target} first, and read the code")
 
-        entry = json.loads((folder / "extension.json").read_text("utf-8"))
+        entry = json.loads((folder / "addon.json").read_text("utf-8"))
         typer.confirm(
             f"Is the code of {entry['title']} {entry['version']} read and fine?", abort=True
         )
@@ -338,11 +338,11 @@ def add(
 
 @app.command()
 def remove(name: str) -> None:
-    """Take an extension off the website."""
+    """Take an addon off the website."""
     folder = SHELF / name
 
-    if name != slug(name) or not (folder / "extension.json").exists():
-        fail(f"no extension {name!r}")
+    if name != slug(name) or not (folder / "addon.json").exists():
+        fail(f"no addon {name!r}")
 
     typer.confirm(f"Remove {name}? Git keeps its files.", abort=True)
     shutil.rmtree(folder)

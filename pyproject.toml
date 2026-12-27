@@ -146,7 +146,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["ANN", "PLR2004", "S101", "S105", "S106", "SLF001"]
 "tools/**" = ["INP001", "T201"]
-"site/extensions/**" = ["T201", "S607"]
+"site/addons/**" = ["T201", "S607"]
 "src/discord_profile_studio/auth/**" = ["S105", "S106"]
 "src/discord_profile_studio/core/config.py" = ["S105"]
 "src/discord_profile_studio/cli/**" = [

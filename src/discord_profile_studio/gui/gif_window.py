@@ -34,9 +34,9 @@ TILE = (132, 92)
 CORNER = 6
 VIEW = (320, 300)
 # Pictures of a GIF that a tile keeps, a whole page of them has to fit into the memory
-LOOP = 100
+LOOP = 150
 MOVES = 2
-TURN_MS = 30
+TURN_MS = 10
 POLL_MS = 200
 SEARCH_MS = 200
 HELP = "https://dps.mattfor.com/guide.html#favourite-gifs"
@@ -307,15 +307,15 @@ class GifWindow(tk.Toplevel):
 
     def _turn_reels(self) -> None:
         reels = [reel for reel in self.reels.values() if reel is not None]
-        self.turn_job = (
-            self.after(TURN_MS, self._turn_reels) if reels and motion.enabled() else None
-        )
+        now = time.monotonic() * 1000
 
         if self.winfo_viewable():
-            now = time.monotonic() * 1000
-
             for reel in reels:
                 reel.turn(now)
+
+        # A full page of fast ones leaves two thirds of the time to the window
+        wait = max(TURN_MS, round(2 * (time.monotonic() * 1000 - now)))
+        self.turn_job = self.after(wait, self._turn_reels) if reels and motion.enabled() else None
 
     def _dead(self, gif: Gif) -> bool:
         return gif.expired and gif.stem not in self.files

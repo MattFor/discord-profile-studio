@@ -7,14 +7,46 @@ export default function start() {
     const toggle = document.getElementById("film-toggle");
     const parts = [...document.querySelectorAll("#film-parts button")];
     const starts = parts.map((part) => Number(part.dataset.start));
+    const brush = document.getElementById("brush");
+    const hair = brush.querySelector(".hair");
     // Stopped by hand: the recording stays still when it comes back into view
-    let stopped = calm.matches, chapter = -1;
+    let stopped = calm.matches, chapter = -1, frame = 0, last = 0;
+    // The brush is pulled to the end of the paint. It works back and forth while the recording plays
+    const at = { x: null, y: 0, fast: 0, down: 0, stroke: 0, work: 0 };
+    const PULL = 150, SLOW = 21, STROKES = 1.25, REACH = 13;
 
-    if (matchMedia("(prefers-color-scheme: light)").matches) {
-        film.poster = "/images/window-light.webp";
+    function paint(now) {
+        const passed = Math.min((now - last) / 1000, 0.032);
+        const part = parts[chapter];
+        const done = Number(part.style.getPropertyValue("--done"));
+        const x = part.offsetLeft + 68 + done * (part.offsetWidth - 72), y = part.offsetTop + 40;
+        last = now;
+
+        if (at.x === null || calm.matches) {
+            Object.assign(at, { x, y, fast: 0, down: 0 });
+        }
+
+        at.fast += ((x - at.x) * PULL - at.fast * SLOW) * passed;
+        at.down += ((y - at.y) * PULL - at.down * SLOW) * passed;
+        at.x += at.fast * passed;
+        at.y += at.down * passed;
+        at.work += ((film.paused ? 0 : 1) - at.work) * Math.min(passed * 7, 1);
+        at.stroke += passed * STROKES * 2 * Math.PI;
+
+        // Off the paper on the way to the next line, and a little on each way back
+        const far = Math.hypot(x - at.x, y - at.y);
+        const work = calm.matches ? 0 : at.work * Math.max(1 - far / 40, 0);
+        const along = Math.sin(at.stroke), way = Math.cos(at.stroke);
+        const lift = Math.min(far * 0.3, 44) + Math.max(-way, 0) * 3 * work;
+        const lean = Math.max(Math.min(at.fast * 0.035, 24), -24) + way * 15 * work;
+        brush.style.translate = `${at.x + (along - 1) * REACH * work}px ${at.y - lift}px`;
+        brush.style.rotate = `${lean}deg`;
+        // The bristles stay behind the hand
+        hair.style.transform = `rotate(${-way * 34 * work - lean * 0.4}deg) scale(${1 + Math.max(way, 0) * 0.16 * work})`;
+        return far + Math.abs(at.fast) + at.work > 0.4;
     }
 
-    function follow() {
+    function follow(time = performance.now()) {
         const now = film.currentTime;
         const open = starts.findLastIndex((start) => start <= now + 0.05);
 
@@ -27,12 +59,20 @@ export default function start() {
         }
 
         const end = starts[open + 1] ?? film.duration;
-        parts[open].style.setProperty("--done", Math.min((now - starts[open]) / (end - starts[open]), 1));
-
-        if (!film.paused) {
-            requestAnimationFrame(follow);
-        }
+        parts[open].style.setProperty("--done", Math.min((now - starts[open]) / (end - starts[open]), 1) || 0);
+        frame = (paint(time) || !film.paused) && film.isConnected ? requestAnimationFrame(follow) : 0;
     }
+
+    function run() {
+        last = performance.now();
+        frame ||= requestAnimationFrame(follow);
+    }
+
+    run();
+    new ResizeObserver(() => {
+        at.x = null;
+        run();
+    }).observe(document.getElementById("film-parts"));
 
     function play() {
         stopped = false;
@@ -50,10 +90,10 @@ export default function start() {
     film.addEventListener("click", () => toggle.click());
     film.addEventListener("play", () => {
         toggle.textContent = "Pause";
-        requestAnimationFrame(follow);
+        run();
     });
     film.addEventListener("pause", () => (toggle.textContent = "Play"));
-    film.addEventListener("seeked", follow);
+    film.addEventListener("seeked", run);
     parts.forEach((part, i) =>
         part.addEventListener("click", () => {
             const jump = () => (film.currentTime = starts[i]);
@@ -80,7 +120,6 @@ export default function start() {
     ).observe(film);
 
     const gifs = document.getElementById("gifs");
-    gifs.poster = matchMedia("(prefers-color-scheme: light)").matches ? "/images/gifs-light.webp" : gifs.poster;
     gifs.controls = calm.matches;
     new IntersectionObserver(([seen]) =>
         seen.isIntersecting && !calm.matches ? gifs.play().catch(() => {}) : gifs.pause(),

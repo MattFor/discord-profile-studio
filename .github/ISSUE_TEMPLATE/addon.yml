@@ -1,7 +1,7 @@
-name: Extension
-description: Submit an extension for https://dps.mattfor.com/extensions.html, or a new version of one
-title: "Extension: "
-labels: [extension]
+name: Addon
+description: Submit an addon for https://dps.mattfor.com/addons.html, or a new version of one
+title: "Addon: "
+labels: [addon]
 body:
   - type: input
     id: name
@@ -22,8 +22,8 @@ body:
     attributes:
       label: Kind
       options:
-        - Browser extension
         - Program or script
+        - Browser extension
     validations:
       required: true
   - type: input
@@ -39,8 +39,9 @@ body:
       label: Files
       description: >-
         One line for each file: the systems or browsers it is for, then the file. Drop a .zip file into the text, or
-        paste the link of a file in a GitHub or Codeberg release. At most 10 MB each: .zip, .xpi or .py.
-      placeholder: "Windows, macOS and Linux: https://github.com/NAME/REPO/releases/download/v1.0.0/extension.zip"
+        paste the link of a file in a GitHub or Codeberg release. At most 10 MB each: .zip, .xpi or .py. A program
+        goes into a .zip file.
+      placeholder: "Windows, macOS and Linux: https://github.com/NAME/REPO/releases/download/v1.0.0/addon.zip"
     validations:
       required: true
   - type: input

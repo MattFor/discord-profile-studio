@@ -12,11 +12,15 @@ if (matchMedia("(prefers-color-scheme: dark)").matches) {
 // One train: a gear with fewer teeth is faster. It turns with the page and with each key in the card
 const PAGE = 0.012, STIFF = 90, DAMP = 17;
 let gears = [], teeth = scrollY * PAGE, speed = 0, keys = 0, last = 0, frame = 0;
+const foot = document.querySelector("footer");
 
 function draw() {
     for (const gear of gears) {
         gear.style.rotate = `${(teeth * 360) / gear.dataset.teeth}deg`;
     }
+
+    // The gear on the footer rolls on its upper edge
+    foot.style.setProperty("--teeth", teeth % 1);
 }
 
 function step(now) {
@@ -51,14 +55,27 @@ setInterval(() => {
     document.querySelectorAll("[data-clock]").forEach((clock) => (clock.textContent = text));
 }, 1000);
 
-// The entries that stay move over to their new places
+// The entries of a kind with the words of the search. Those that stay move over to their new places
 function choose(kind) {
     const entries = [...document.querySelectorAll("[data-kinds]")];
     const places = entries.map((entry) => entry.getBoundingClientRect());
+    const box = document.querySelector("[data-search]");
+    const words = (box?.value ?? "").toLowerCase().split(/\s+/).filter(Boolean);
     document
         .querySelectorAll("[data-kind]")
         .forEach((choice) => choice.setAttribute("aria-pressed", choice.dataset.kind === kind));
-    entries.forEach((entry) => (entry.hidden = !entry.dataset.kinds.split(" ").includes(kind) && kind !== ""));
+
+    for (const entry of entries) {
+        const text = entry.textContent.toLowerCase();
+        const fits = kind === "" || entry.dataset.kinds.split(" ").includes(kind);
+        entry.hidden = !fits || !words.every((word) => text.includes(word));
+    }
+
+    if (box) {
+        const count = entries.filter((entry) => !entry.hidden).length;
+        document.getElementById("found").textContent = words.length ? `${count} found` : "";
+        document.getElementById("none").hidden = count > 0;
+    }
 
     if (still.matches) {
         return;
@@ -84,6 +101,12 @@ document.addEventListener("click", (event) => {
 
     if (choice) {
         choose(choice.dataset.kind);
+    }
+});
+
+document.addEventListener("input", (event) => {
+    if (event.target.matches("[data-search]")) {
+        choose(document.querySelector("[data-kind][aria-pressed=true]").dataset.kind);
     }
 });
 
