@@ -1,4 +1,5 @@
 import os
+import select
 import socket
 import sys
 import tempfile
@@ -59,15 +60,21 @@ class TimedPipe(FileIO):
         # Ends a write that hangs, which then fails
         self._cancel: Callable[[int], object] = cancel
 
-    def read(self, size: int | None = -1, /) -> bytes | None:
-        deadline = time.monotonic() + TIMEOUT
+    def answered(self, seconds: float) -> bool:
+        deadline = time.monotonic() + seconds
 
         while not self._waiting(self.fileno()):
             if time.monotonic() >= deadline:
-                msg = "Discord did not answer in time"
-                raise TimeoutError(msg)
+                return False
 
             time.sleep(POLL)
+
+        return True
+
+    def read(self, size: int | None = -1, /) -> bytes | None:
+        if not self.answered(TIMEOUT):
+            msg = "Discord did not answer in time"
+            raise TimeoutError(msg)
 
         return super().read(size)
 
@@ -129,6 +136,14 @@ def _open(path: str) -> RawIOBase:
         sock.connect(path)
         # The file keeps the socket open after the with block closes this handle
         return sock.makefile("rwb", buffering=0)
+
+
+# If Discord wrote something or hung up within this time. A read that timed out would end the socket
+def answered(pipe: RawIOBase, seconds: float) -> bool:
+    if isinstance(pipe, TimedPipe):
+        return pipe.answered(seconds)
+
+    return bool(select.select([pipe], [], [], seconds)[0])
 
 
 def discover() -> RawIOBase:

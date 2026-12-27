@@ -95,7 +95,60 @@ def test_one_that_discord_would_hide_ends(
 
     assert reply == ({"shown": True, "replaced": ["First"]} if replaced else {"shown": True})
     assert list(presences.sessions) == (["Second"] if replaced else ["First", "Second"])
-    assert clients[0].connected is not replaced
+    # One of the same application goes on with the connection
+    same = replaced and first.client_id == second.client_id
+    assert [client.connected for client in clients] == ([True] if same else [not replaced, True])
+
+
+def test_favourites_of_one_application_change_places_on_one_connection(
+    presences: Presences, clients: list[FakeClient], clock: Clock
+):
+    for number in range(6):
+        clock.now += rpc_session.PERIOD
+        presences.show(str(number), one("1", ActivityType.PLAYING, f"Game {number}"))
+
+    assert list(presences.sessions) == ["5"]
+    assert [client.handshakes for client in clients] == [["1"]]
+    assert [activity["name"] for activity in clients[0].sent] == [f"Game {n}" for n in range(6)]
+
+
+def test_a_refused_successor_leaves_the_one_before_it(
+    presences: Presences, clients: list[FakeClient]
+):
+    presences.show("Game", one("1", ActivityType.PLAYING))
+    clients[0].failure = RpcError("rejected")
+
+    with pytest.raises(RpcError):
+        presences.show("Next", one("1", ActivityType.PLAYING, "x"))
+
+    assert list(presences.sessions) == ["Game"]
+    assert presences.sessions["Game"].current == one("1", ActivityType.PLAYING)
+
+
+def test_a_connection_that_discord_lets_wait_is_looked_at_each_second(
+    presences: Presences, clients: list[FakeClient], clock: Clock
+):
+    clients.append(queued := FakeClient())
+    queued.busy = True
+    presences.session = lambda: PresenceSession(queued)
+
+    reply = presences.show("Late", one("1"))
+    assert reply == {
+        "shown": False,
+        "warning": "Discord has not answered yet; it shows once Discord answers",
+    }
+
+    for _ in range(40):
+        assert presences.pause() == 1
+        clock.now += 1
+        presences.refresh()
+
+    assert not presences.budget.delay()
+    queued.busy = False
+    clock.now += 1
+    presences.refresh()
+    assert sent(clients) == [1]
+    assert presences.pause() == 15
 
 
 def test_a_refused_one_leaves_the_others(presences: Presences, clients: list[FakeClient]):

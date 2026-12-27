@@ -170,6 +170,8 @@ input("Enter stops the presence")
   answer names it: `{"shown": true, "replaced": [ID]}`.
 - A field in `presence` replaces the whole field of the favourite. Fields that are left out stay.
 - While Discord does not run, `show` answers `{"shown": false, "warning": TEXT}`. The presence shows once Discord runs.
+- An application can connect to Discord twice at once, and then once every 30 seconds. Each ID is a connection, so the
+  third one of the same application answers with a warning and shows later.
 - Discord takes five changes in 20 seconds, counted over all presences. After that, `show` answers with a warning too, and the last presence sent
   shows as soon as Discord takes it.
 - A refused request answers `{"error": TEXT}`, and what was shown before stays.

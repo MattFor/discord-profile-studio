@@ -384,6 +384,9 @@ one to end, or ends all of them. Discord has these rules:
   count as one, so the newer one stays.
 - Discord takes five changes in 20 seconds, counted over all presences. The studio keeps the newest state of the rest
   and sends it as soon as Discord takes it.
+- An application can connect to Discord twice at once, and then once every 30 seconds. More presences of the same
+  application wait for their turn, and show by themselves. A favourite that takes the place of another one of its
+  application keeps the connection and does not wait.
 - Discord sets the order of the presences by itself.
 
 When Discord refuses a presence, for example after its application was deleted, the studio tries it less and less

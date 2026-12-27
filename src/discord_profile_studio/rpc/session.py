@@ -3,7 +3,11 @@ from collections import deque
 from contextlib import suppress
 from typing import Any
 
-from discord_profile_studio.core.exceptions import DiscordUnavailableError, RpcError
+from discord_profile_studio.core.exceptions import (
+    DiscordBusyError,
+    DiscordUnavailableError,
+    RpcError,
+)
 from discord_profile_studio.models.presence import Presence
 from discord_profile_studio.rpc.client import PresenceClient
 from discord_profile_studio.rpc.payload import to_payload
@@ -14,6 +18,8 @@ PERIOD = 20.0
 # Seconds between two tries of a presence that Discord keeps refusing
 LONGEST = 300.0
 DOUBLINGS = 10
+# Seconds between two looks for the answer to a connection that waits
+LOOK = 1.0
 
 
 class Budget:
@@ -81,6 +87,9 @@ class PresenceSession:
 
         try:
             self._send(self.current)
+        except DiscordBusyError:
+            self.due = time.monotonic() + LOOK
+            raise
         except DiscordUnavailableError:
             self._later(0)
             raise

@@ -3,7 +3,11 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from discord_profile_studio.core.exceptions import DiscordUnavailableError, StudioError
+from discord_profile_studio.core.exceptions import (
+    DiscordBusyError,
+    DiscordUnavailableError,
+    StudioError,
+)
 from discord_profile_studio.core.logging import get
 from discord_profile_studio.models.presence import ActivityType, Presence
 from discord_profile_studio.rpc.client import PresenceClient
@@ -44,40 +48,63 @@ class Presences:
 
     # Shows it beside the others, and in place of those that Discord would hide because of it
     def show(self, name: str, presence: Presence) -> Message:
-        session = self.sessions.get(name)
+        place = name if name in self.sessions else self._place(name, presence)
+        session = self.sessions.get(place)
 
         if session is None:
             session = self.session()
             session.budget = self.budget
-        elif session.shown and presence == session.current:
+        elif place == name and session.shown and presence == session.current:
             # Sent again it would restart a "since update" timer
             return {"shown": True}
 
-        if delay := self.budget.delay():
-            session.hold(presence)
-            self.sessions[name] = session
-            self._replace(name, held=True)
-            limit = f"Discord takes {CHANGES} changes in {PERIOD:.0f} seconds"
-            return {"shown": False, "warning": f"{limit}; it shows in {math.ceil(delay)} s"}
-
         reply: Message = {"shown": True}
 
-        try:
-            session.apply(presence)
-        except DiscordUnavailableError as e:
-            reply = {"shown": False, "warning": f"{e}; it shows once Discord is running"}
-        except StudioError:
-            if name not in self.sessions:
-                session.stop()
+        if delay := self.budget.delay():
+            session.hold(presence)
+            limit = f"Discord takes {CHANGES} changes in {PERIOD:.0f} seconds"
+            reply = {"shown": False, "warning": f"{limit}; it shows in {math.ceil(delay)} s"}
+        else:
+            try:
+                session.apply(presence)
+            except DiscordBusyError as e:
+                reply = {"shown": False, "warning": f"{e}; it shows once Discord answers"}
+            except DiscordUnavailableError as e:
+                reply = {"shown": False, "warning": f"{e}; it shows once Discord is running"}
+            except StudioError:
+                if place not in self.sessions:
+                    session.stop()
 
-            raise
+                raise
+
+        replaced: list[str] = []
+
+        if place != name:
+            del self.sessions[place]
+            replaced.append(place)
 
         self.sessions[name] = session
+        replaced += self._replace(name, held=bool(delay))
 
-        if replaced := self._replace(name):
+        if replaced:
             reply["replaced"] = replaced
 
         return reply
+
+    # Where it goes: to the one whose place it takes, when both have the same application. That
+    # keeps the connection, and Discord limits new ones
+    def _place(self, name: str, presence: Presence) -> str:
+        for other, session in self.sessions.items():
+            current = session.current
+
+            if (
+                current is not None
+                and current.client_id == presence.client_id
+                and clash(presence, current)
+            ):
+                return other
+
+        return name
 
     # The names that ended
     def stop(self, name: str | None = None) -> list[str]:

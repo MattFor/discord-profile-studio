@@ -2,7 +2,11 @@ from typing import Any
 
 import pytest
 
-from discord_profile_studio.core.exceptions import DiscordUnavailableError, RpcError
+from discord_profile_studio.core.exceptions import (
+    DiscordBusyError,
+    DiscordUnavailableError,
+    RpcError,
+)
 from discord_profile_studio.models import Presence
 from discord_profile_studio.rpc import PresenceClient, PresenceSession
 
@@ -14,11 +18,16 @@ class FakeClient(PresenceClient):
         self.sent: list[dict[str, Any]] = []
         self.failure: RpcError | None = None
         self.reachable = True
+        self.busy = False
 
     def connect(self) -> None:
         if not self.reachable:
             msg = "Discord is not running"
             raise DiscordUnavailableError(msg)
+
+        if self.busy:
+            msg = "Discord has not answered yet"
+            raise DiscordBusyError(msg)
 
         self.handshakes.append(self.client_id)
         self.connected = True

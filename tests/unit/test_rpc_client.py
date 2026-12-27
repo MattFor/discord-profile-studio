@@ -8,7 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from discord_profile_studio.core.exceptions import DiscordUnavailableError, RpcError
+from discord_profile_studio.core.exceptions import (
+    DiscordBusyError,
+    DiscordUnavailableError,
+    RpcError,
+)
 from discord_profile_studio.rpc import PresenceClient, ipc
 from tests.conftest import DiscordIpc
 
@@ -117,6 +121,49 @@ def test_a_broken_answer_is_a_lost_connection(raw_discord: socket.socket, pieces
         client.connect()
 
     assert not client.connected
+
+
+def test_a_connection_that_discord_lets_wait_stays_in_line(
+    raw_discord: socket.socket, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("discord_profile_studio.rpc.client.PROMPT", 0.05)
+    raw_discord.settimeout(0.2)
+    client = PresenceClient("123")
+
+    for _ in range(3):
+        with pytest.raises(DiscordBusyError, match="about twice a minute"):
+            client.connect()
+
+    connection, _ = raw_discord.accept()
+
+    with connection:
+        with pytest.raises(TimeoutError):
+            raw_discord.accept()
+
+        connection.sendall(HEADER + READY)
+        client.connect()
+        assert client.connected
+        client.close()
+
+
+def test_a_waiting_connection_that_ends_is_made_again(
+    raw_discord: socket.socket, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("discord_profile_studio.rpc.client.PROMPT", 0.05)
+    client = PresenceClient("123")
+
+    with pytest.raises(DiscordBusyError):
+        client.connect()
+
+    raw_discord.accept()[0].close()
+
+    with pytest.raises(DiscordUnavailableError, match="Lost the connection"):
+        client.connect()
+
+    threading.Thread(target=answer_once, args=(raw_discord, [HEADER, READY]), daemon=True).start()
+    client.connect()
+    assert client.connected
+    client.close()
 
 
 def test_update_before_connect_says_so():
