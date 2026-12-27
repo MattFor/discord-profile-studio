@@ -8,7 +8,10 @@ ROOT = Path(__file__).parents[2]
 REPO = "MattFor/discord-profile-studio"
 HOME = "https://dps.mattfor.com"
 NAME = "Discord Profile Studio"
-ABOUT = "Design Discord Rich Presence and profile widgets in a window with a live preview."
+ABOUT = (
+    "Discord profiles worth a second look. Design, save and switch whole profiles on Windows, "
+    "macOS and Linux, with Rich Presence, widgets, addons and an MCP server."
+)
 LICENSE = f"https://github.com/{REPO}/blob/master/LICENSE"
 FILES = {
     "setup": "Discord-Profile-Studio-windows-x64-setup.exe",
@@ -49,7 +52,9 @@ ShortDescription: {ABOUT}
 Moniker: dps
 Tags:
 - discord
+- mcp
 - presence
+- profile
 - rich-presence
 - rpc
 - widgets"""
@@ -63,17 +68,26 @@ CASK = """cask "discord-profile-studio" do
 
   url "https://github.com/{repo}/releases/download/v#{{version}}/Discord-Profile-Studio-macos-#{{arch}}.dmg"
   name "Discord Profile Studio"
-  desc "Design Discord Rich Presence and profile widgets with a live preview"
+  desc "Design, save and switch Discord profiles"
   homepage "https://dps.mattfor.com/"
+
+  depends_on macos: ">= :big_sur"
 
   app "Discord Profile Studio.app"
   binary "#{{appdir}}/Discord Profile Studio.app/Contents/MacOS/dps"
+
+  uninstall quit: "com.mattfor.discord-profile-studio"
 
   zap trash: [
     "~/Library/Application Support/discord-profile-studio",
     "~/Library/Caches/discord-profile-studio",
     "~/Library/Logs/discord-profile-studio",
   ]
+
+  caveats <<~EOS
+    macOS does not know the publisher. After the first start, allow the app under
+    System Settings > Privacy & Security > Open Anyway.
+  EOS
 end
 """
 
@@ -81,7 +95,7 @@ PKGBUILD = """# Maintainer: MattFor <mattfor@relaxy.xyz>
 pkgname=discord-profile-studio-bin
 pkgver={version}
 pkgrel=1
-pkgdesc="Design Discord Rich Presence and profile widgets in a window with a live preview"
+pkgdesc="Design, save and switch Discord profiles, with Rich Presence, widgets and addons"
 arch=('x86_64')
 url="https://dps.mattfor.com"
 license=('MIT')

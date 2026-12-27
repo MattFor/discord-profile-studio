@@ -93,7 +93,7 @@ def _write_shortcut(path: Path, command: list[str], icon: Path) -> None:
         )
         _call(link, SET_PATH, command[0])
         _call(link, SET_ARGUMENTS, subprocess.list2cmdline(command[1:]))
-        _call(link, SET_DESCRIPTION, "Design Discord Rich Presence and profile widgets")
+        _call(link, SET_DESCRIPTION, "Design, save and switch Discord profiles")
         _call(link, SET_ICON, str(icon), 0)
 
         # The ID that the window sets too, or a pinned entry gets a second button in the taskbar

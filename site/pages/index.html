@@ -1,14 +1,14 @@
 Discord Profile Studio: Rich Presence editor with a live preview
-A free desktop program that designs Discord Rich Presence, profile widgets and whole profiles beside a live preview. For Windows, macOS and Linux.
+Discord profiles worth a second look. Design, save and switch whole profiles on Windows, macOS and Linux, with Rich Presence, widgets, addons and an MCP server.
 <meta name="google-site-verification" content="8NLHDNYJupOmxmyN_N81VAHAVTRzv3Ou4KG667oWMcI">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Discord Profile Studio","url":"https://dps.mattfor.com/","description":"A desktop program that designs Discord Rich Presence, profile widgets and whole profiles beside a live preview.","applicationCategory":"DesignApplication","operatingSystem":"Windows, macOS, Linux","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"license":"https://opensource.org/license/mit","author":{"@type":"Person","name":"MattFor","url":"https://mattfor.com"}}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Discord Profile Studio","url":"https://dps.mattfor.com/","description":"Discord profiles worth a second look. Design, save and switch whole profiles on Windows, macOS and Linux, with Rich Presence, widgets, addons and an MCP server.","applicationCategory":"DesignApplication","operatingSystem":"Windows, macOS, Linux","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"license":"https://opensource.org/license/mit","author":{"@type":"Person","name":"MattFor","url":"https://mattfor.com"}}
 </script>
 <!-- body -->
 <section class="intro">
-<h1>Design a Discord profile beside its preview</h1>
-<p>Discord Profile Studio is a free desktop program for Windows, macOS and Linux. It edits the activity card, the
-widgets and the text of a profile, and shows each change as Discord draws it.</p>
+<h1>Discord profiles worth a second look</h1>
+<p>Design, save and switch whole profiles on Windows, macOS and Linux, with Rich Presence, widgets, addons and an MCP
+server. The preview shows every change as Discord draws it. Free and open source.</p>
 <p class="buttons"><a class="button strong" href="#install">Install</a> <a class="button" href="/guide.html">Read the guide</a></p>
 <div class="train" aria-hidden="true">
 {{train}}
@@ -316,7 +316,8 @@ window in that language.</p>
 </div>
 <div class="get" data-for="Mac">
 <p class="buttons"><a class="button strong" href="{{files}}-macos-arm64.dmg">Apple chip</a> <a class="button strong" href="{{files}}-macos-x64.dmg">Intel</a></p>
-<p class="note">Drag the app to Applications. The first start needs System Settings &gt; Privacy &amp; Security &gt; Open Anyway.</p>
+<p class="note">For macOS 11 or newer. Drag the app to Applications. The first start needs System Settings &gt; Privacy &amp; Security &gt; Open Anyway.</p>
+<div class="line"><pre><code>brew install --cask MattFor/tap/discord-profile-studio</code></pre></div>
 </div>
 <div class="get" data-for="Linux">
 <p class="buttons"><a class="button strong" href="{{files}}-linux-x86_64.AppImage">AppImage</a> <a class="button" href="{{files}}-linux-x86_64.deb">.deb</a> <a class="button" href="{{files}}-linux-x86_64.rpm">.rpm</a> <a class="button" href="{{files}}-linux-x86_64.tar.gz">Portable</a></p>
@@ -334,8 +335,9 @@ window in that language.</p>
 <li>{{bullet tray 0}}
 <h3>Get the studio</h3>
 <p>In a new terminal, because the old one does not know uv yet.</p>
-<div class="line"><pre><code>uv tool install https://github.com/MattFor/discord-profile-studio/archive/master.zip</code>
-<code>uvx --from discord-profile-studio dps menu install</code></pre></div>
+<div class="line"><pre><!-- released --><code>uv tool install discord-profile-studio</code>
+<!-- before --><code>uv tool install https://github.com/MattFor/discord-profile-studio/archive/master.zip</code>
+<!-- end --><code>uvx --from discord-profile-studio dps menu install</code></pre></div>
 <p class="note" data-for="Linux">Letters with rough edges? <code>--python /usr/bin/python3</code> after <code>uv tool install</code> takes the
 Python of the system, which needs Tk: <code>python3-tk</code>, <code>python3-tkinter</code> or <code>tk</code>.</p>
 </li>

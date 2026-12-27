@@ -9,7 +9,7 @@ from discord_profile_studio.system.launcher import WINDOW_CLASS
 from discord_profile_studio.system.menu_entry.base import MenuEntry
 
 LINES = (
-    "Comment=Design Discord Rich Presence and profile widgets",
+    "Comment=Design, save and switch Discord profiles",
     "Categories=Utility;",
     "Keywords=discord;presence;rpc;status;widget;",
     # Ties the open window to this entry in docks and task bars

@@ -4,7 +4,7 @@ version: ${VERSION}
 version_schema: none
 section: utils
 maintainer: MattFor <mattfor@relaxy.xyz>
-description: Design Discord Rich Presence and profile widgets in a window with a live preview.
+description: Discord profiles worth a second look. Design, save and switch whole profiles on Windows, macOS and Linux, with Rich Presence, widgets, addons and an MCP server.
 homepage: https://dps.mattfor.com
 license: MIT
 contents:
