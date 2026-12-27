@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "favourites": [
+    {
+      "name": "club chess",
+      "presence": {
+        "client_id": "",
+        "name": "club chess",
+        "activity_type": 5,
+        "status_display": 0,
+        "details": "Round 4 of 7",
+        "details_url": "",
+        "state": "Black to move",
+        "state_url": "",
+        "large_image": {
+          "key": "https://dps.mattfor.com/designs/club-chess.png",
+          "text": "club chess",
+          "url": ""
+        },
+        "small_image": {
+          "key": "",
+          "text": "",
+          "url": ""
+        },
+        "party": {
+          "size": 0,
+          "maximum": 0
+        },
+        "timestamps": {
+          "mode": "since_start",
+          "start": null,
+          "end": null
+        },
+        "buttons": [
+          {
+            "label": "Follow the board",
+            "url": "https://example.com/board"
+          }
+        ]
+      },
+      "widgets": [],
+      "tags": [
+        "games"
+      ],
+      "created_at": "2026-12-27T00:00:00+00:00",
+      "updated_at": "2026-12-27T00:00:00+00:00"
+    }
+  ]
+}

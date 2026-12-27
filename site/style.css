@@ -43,7 +43,7 @@ a:hover { text-decoration-thickness: 2px }
 .skip:focus { left: 8px; top: 8px; z-index: 1; background: var(--panel); padding: 8px 12px }
 
 /* The corners of the program: cut, not round */
-.button, .plate, .field, .field > *, pre, .shots img, .film video, .sample, .card-button { --cut: 8px; clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, var(--cut) 100%, 0 calc(100% - var(--cut)), 0 var(--cut)) }
+.button, .plate, .field, .field > *, pre, .film video, .sample, .card-button { --cut: 8px; clip-path: polygon(var(--cut) 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, var(--cut) 100%, 0 calc(100% - var(--cut)), 0 var(--cut)) }
 
 header { background: var(--header); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 28px; padding: 10px max(20px, calc(50% - 570px)) }
 header nav { display: flex; flex-wrap: wrap; gap: 0 22px; margin-left: auto }
@@ -54,12 +54,12 @@ header nav a:hover::after, header nav a[aria-current]::after { width: calc(100% 
 header nav a[aria-current] { color: var(--heading); font-weight: 600 }
 header nav a[aria-current]::after { background: var(--paint) }
 .home { display: flex; align-items: center; gap: 10px; color: var(--heading); font: 600 19px "Studio Title", Studio, sans-serif; text-decoration: none }
-.mark { overflow: visible; fill: var(--accent) }
-.line, .lines { fill: none; stroke: #fff; stroke-width: .9; stroke-linecap: round }
+.mark { flex: none; margin: -4px 0 }
+.lines { fill: none; stroke: #fff; stroke-width: .75; stroke-linecap: round }
 
 main { padding: 0 max(20px, calc(50% - 570px)) 72px; overflow-x: clip }
 section { margin-top: 64px }
-section > * + *, article > * + *, .columns > div > * + *, li > pre, li > .wide { margin-top: 14px }
+section > * + *, .book article > * + *, .columns > div > * + *, li > pre, li > .wide { margin-top: 14px }
 p, li, figcaption { max-width: 70ch }
 section > p { max-width: 105ch }
 .intro > p { max-width: 70ch }
@@ -70,8 +70,10 @@ li + li { margin-top: 5px }
 .note { color: var(--muted); font-size: 15px }
 
 /* The middle of the large gear is behind the plate of the card */
-.train { position: absolute; left: calc(100% - 190px); top: calc(100% + 47px); font-size: 15px }
+.train { position: absolute; left: calc(100% - 214px); top: calc(100% + 47px); font-size: 22px }
 .gear { position: absolute; overflow: visible }
+/* The large gear has holes, and the handle of the brush is behind them */
+.gear.tools { clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 100%, 50% 50%, 0 50%) }
 .gear.large { fill: var(--panel) }
 .gear.logo { fill: var(--accent) }
 .gear.small { fill: var(--paint) }
@@ -117,15 +119,87 @@ li + li { margin-top: 5px }
 .film b { display: block; color: var(--text); font-size: 18px }
 .film b::after { width: calc(var(--done, 0) * 100%); margin: 1px 0 2px -3px }
 .film li button:hover b, .film [aria-pressed=true] b { color: var(--heading) }
-.film + .shots { margin-top: 48px }
+/* What a design has: a profile, a card, a widget */
+.designs { columns: 3 300px; column-gap: 24px }
+.designs.row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 24px }
+.designs:has(> [hidden]) { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); align-items: start }
+.design[hidden] { display: none }
+.design { --cut: 14px; display: inline-block; width: 100%; margin: 0 0 24px; background: var(--panel); vertical-align: top }
+.designs.row .design { display: flex; flex-direction: column; margin: 0 }
+.designs.row .stage { flex: 1 }
+.design .stage { display: grid; gap: 12px; padding: 24px 16px }
+.design-text { padding: 16px 20px 20px }
+.design-text p { margin-top: 6px }
+.design-text .buttons { margin-top: 14px }
+.card-picture { position: relative; flex: none; display: block }
+.card-picture img { display: block; border-radius: 8px }
+.card-picture img + img { position: absolute; right: -5px; bottom: -5px; border-radius: 50%; box-shadow: 0 0 0 3px var(--card) }
+.card-button + .card-button { margin-top: 8px !important }
 
-.shots { display: grid; grid-template-columns: 1fr 1fr; gap: 32px 28px }
-.shots img { --cut: 10px; display: block; width: 100%; height: auto; aspect-ratio: 5 / 3; object-fit: cover }
-.shots figure { margin: 0 }
-.shots figcaption { margin-top: 10px }
-.facts, .languages { list-style: none; padding: 0; margin-top: 32px }
-.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px 28px }
-.facts li { margin: 0; border-top: 2px solid var(--border); padding-top: 10px }
+.widget { padding: 0 }
+.card-head { position: relative; padding: 12px; min-height: 128px }
+.widget .card-top, .widget .card-title, .card-head > p { position: relative }
+.widget .card-top { display: flex; align-items: center; gap: 6px; margin-bottom: 14px }
+.widget .card-top img { border-radius: 4px }
+.card-head p img { vertical-align: -3px; border-radius: 3px }
+.card-hero { position: absolute; object-fit: cover }
+.hero .card-hero { right: 0; top: 0; width: 55%; height: 100%; mask-image: linear-gradient(90deg, transparent, #000 45%) }
+.contained .card-hero { right: 12px; top: 12px; width: 84px; height: 84px; border-radius: 8px }
+.contained .card-head { min-height: 108px }
+.card-foot { border-top: 1px solid var(--card-tile); padding: 12px }
+.card dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 8px }
+.card dl div { display: flex; flex-direction: column-reverse }
+.card dt { font-size: 12px; opacity: .75 }
+.card dd { white-space: nowrap }
+.card progress { display: block; width: 100%; height: 6px; margin-bottom: 10px; appearance: none; border: 0; border-radius: 3px; overflow: hidden; background: var(--card-tile) }
+.card progress::-webkit-progress-bar { background: var(--card-tile) }
+.card progress::-webkit-progress-value { background: var(--card-text) }
+.card progress::-moz-progress-bar { background: var(--card-text) }
+.card-goal { display: flex; justify-content: space-between }
+
+.profile { --first: color-mix(in srgb, var(--card) 60%, var(--one)); position: relative; background: linear-gradient(var(--first), color-mix(in srgb, var(--card) 60%, var(--two))) }
+.banner { height: 105px; margin: -12px -12px 0; background: var(--top) }
+.avatar { display: block; margin: -46px 0 6px -6px; border: 6px solid var(--first); border-radius: 50%; width: 92px; height: 92px }
+.status { position: absolute; left: 104px; top: 116px; padding: 5px 10px; border-radius: 8px; background: var(--card); font-size: 13px }
+.profile .card-title { font-size: 18px; line-height: 24px }
+.pronouns { opacity: .85 }
+.card .about { margin-top: 10px; white-space: pre-line }
+
+.choice { display: flex; flex-wrap: wrap; gap: 6px 26px; margin-bottom: 20px }
+.choice button { padding: 4px 0 0; background: none; border: 0; color: var(--text); font: 600 18px/1.5 Studio, system-ui, sans-serif; cursor: pointer }
+.choice button::after { content: ""; display: block; height: 6px; width: 0; margin-left: -4px; background: var(--paint); clip-path: var(--stroke); transition: width .4s var(--ease) }
+.choice button:hover { color: var(--link) }
+.choice [aria-pressed=true] { color: var(--heading) }
+.choice [aria-pressed=true]::after { width: calc(100% + 8px) }
+
+.pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 22px }
+.pairs figure { --cut: 16px; margin: 0; background: var(--panel); display: flex; flex-direction: column }
+.pairs figcaption { padding: 16px 24px 22px }
+.pairs .stage { flex: 1; padding: 26px 20px }
+.turns { display: grid; align-items: center; min-height: 152px }
+.turns > * { grid-area: 1 / 1; opacity: 0; translate: 0 22px; visibility: hidden; transition: opacity .35s, translate .5s var(--ease), visibility 0s .35s }
+.turns > .open { opacity: 1; translate: 0 0; visibility: visible; transition: opacity .35s .08s, translate .5s var(--ease) .08s, visibility 0s }
+.turns > p { text-align: center; color: var(--muted); margin: 0 auto }
+.ruler { position: relative; background: var(--rail); padding: 0 24px 12px; display: grid; gap: 4px }
+.spans { position: relative; height: 34px; margin: 0 9px; background: var(--field) }
+.spans span { position: absolute; inset: 0 auto 0 0; display: grid; place-items: center; background: var(--button) }
+.spans img { width: 26px; height: 26px; border-radius: 4px }
+.ruler input { appearance: none; width: 100%; height: 26px; margin: 0; background: none; cursor: ew-resize }
+.ruler input::-webkit-slider-thumb { appearance: none; width: 18px; height: 22px; border: 0; background: var(--paint); clip-path: polygon(50% 0, 100% 40%, 100% 100%, 0 100%, 0 40%) }
+.ruler input::-moz-range-thumb { width: 18px; height: 22px; border: 0; border-radius: 0; background: var(--paint); clip-path: polygon(50% 0, 100% 40%, 100% 100%, 0 100%, 0 40%) }
+.ruler output { justify-self: center; font-weight: 600; font-variant-numeric: tabular-nums }
+.crop { position: relative; flex: 1; aspect-ratio: 1.86; overflow: hidden; background: var(--rail) }
+.crop img { position: absolute; top: 0; left: 0; width: 215%; max-width: none; height: auto; margin-top: -11% }
+
+/* A row is as high as its gear is from the next one, so the gears of a column mesh */
+.chain { display: grid; grid-template: repeat(3, 8em) / 1fr 1fr; grid-auto-flow: column; column-gap: 28px; list-style: none; padding: 0; margin-top: 44px; font-size: 11px }
+.chain li { display: flex; align-items: center; gap: 20px; margin: 0; max-width: none }
+.chain p { font-size: 17px }
+.bullet { flex: none; width: 8.84em; overflow: visible; fill: var(--button) }
+.chain li:nth-child(odd) .bullet { fill: var(--accent) }
+.bullet .icon { fill: none; stroke: var(--text); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+.chain li:nth-child(odd) .icon { stroke: #fff }
+
 .languages { columns: 4 124px; column-gap: 20px; margin: 0 !important }
 .languages li { margin: 0; break-inside: avoid }
 .languages button { padding: 3px 0 0; background: none; border: 0; color: var(--text); font: 16px/1.5 Studio, system-ui, sans-serif; text-align: left; cursor: pointer }
@@ -188,8 +262,8 @@ td code { overflow-wrap: anywhere }
 .book nav a:hover { color: var(--heading) }
 .book nav .level3 { padding-left: 14px }
 .book nav li { margin: 0 }
-article h2 { margin-top: 48px }
-article h3 { margin-top: 32px }
+.book article h2 { margin-top: 48px }
+.book article h3 { margin-top: 32px }
 article img { max-width: 100%; height: auto }
 
 footer { background: var(--header); color: var(--muted); padding: 28px max(20px, calc(50% - 570px)); font-size: 15px }
@@ -211,20 +285,20 @@ footer p + p { margin-top: 8px }
 @view-transition { navigation: auto }
 @keyframes pull { from { width: 0 } }
 
-@media (max-width: 1240px) {
-    .train { font-size: 9px; left: calc(100% - 186px); top: calc(100% + 48px) }
+@media (max-width: 1400px) {
+    .train { font-size: 13px; left: calc(100% - 186px); top: calc(100% + 46px) }
 }
 
 @media (max-width: 860px) {
-    .intro:has(.train) { padding-bottom: 84px }
+    .intro:has(.train) { padding-bottom: 118px }
     .film video { order: -1 }
     /* The window stays in view above the list */
     .tongues { display: block }
     .sample { top: 8px; z-index: 1; padding: 12px 12px 16px; margin-bottom: 20px }
     header nav { margin-left: 0; gap: 0 16px }
     section { margin-top: 48px }
-    .studio, .shots, .book, .film, .tongues { grid-template-columns: minmax(0, 1fr) }
-    .facts { grid-template-columns: 1fr 1fr }
+    .studio, .pairs, .book, .film, .tongues { grid-template-columns: minmax(0, 1fr) }
+    .chain { grid-template: repeat(6, 8em) / 1fr }
     .stage { order: -1; padding: 24px 16px }
     .studio form { padding: 20px 18px }
     .book { gap: 24px }
@@ -237,7 +311,9 @@ footer p + p { margin-top: 8px }
     .sheet { padding: 14px 12px }
     .rail li { gap: 7px; font-size: 14px }
     .rail svg { width: 32px }
-    .facts, .pair { grid-template-columns: minmax(0, 1fr) }
+    .chain p { font-size: 15px; line-height: 1.4 }
+    .chain li { gap: 14px }
+    .pair { grid-template-columns: minmax(0, 1fr) }
 }
 @media (max-height: 560px) {
     .sample { position: static }

@@ -1,4 +1,4 @@
-// The recording of the window, and the small window that speaks each language
+// The recording of the window, the day of automatic switching, and the window in each language
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const EASE = "cubic-bezier(.22, 1, .36, 1)";
 
@@ -8,6 +8,10 @@ const parts = [...document.querySelectorAll("#film-parts button")];
 const starts = parts.map((part) => Number(part.dataset.start));
 // Stopped by hand: the recording stays still when it comes back into view
 let stopped = calm.matches, chapter = -1;
+
+if (matchMedia("(prefers-color-scheme: light)").matches) {
+    film.poster = "/images/window-light.webp";
+}
 
 function follow() {
     const now = film.currentTime;
@@ -65,6 +69,30 @@ new IntersectionObserver(
     },
     { threshold: 0.35 },
 ).observe(film);
+
+const hour = document.getElementById("hour");
+const turns = [...document.getElementById("turns").children];
+const nothing = turns.at(-1);
+
+for (const { dataset, firstElementChild: shown } of turns.slice(0, -1)) {
+    const span = document.createElement("span");
+    span.style.left = `${dataset.from / 14.4}%`;
+    span.style.width = `${(dataset.until - dataset.from) / 14.4}%`;
+    span.append(shown.querySelector("img").cloneNode());
+    document.getElementById("spans").append(span);
+}
+
+function show() {
+    const now = Number(hour.value);
+    const inside = ({ dataset }) => now >= Number(dataset.from) && now < Number(dataset.until);
+    const open = turns.find(inside) ?? nothing;
+    turns.forEach((turn) => turn.classList.toggle("open", turn === open));
+    const two = (number) => String(number).padStart(2, "0");
+    document.getElementById("clock").textContent = `${two(Math.floor(now / 60))}:${two(now % 60)}`;
+}
+
+hour.addEventListener("input", show);
+show();
 
 const words = [...document.querySelectorAll("#words [data-word]")];
 const choices = [...document.querySelectorAll("#languages button")];

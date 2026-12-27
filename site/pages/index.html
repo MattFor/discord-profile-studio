@@ -63,41 +63,72 @@ a web address or from the Developer Portal.</p>
 </section>
 
 <section>
+<h2>Designs to start from</h2>
+<p>Download saves a design, and File &gt; Import... makes it a favourite.</p>
+<div class="designs row">
+{{some}}
+</div>
+<p class="buttons"><a class="button" href="/designs.html">All 12 designs</a></p>
+</section>
+
+<section>
 <h2>The window at work</h2>
 <div class="film">
 <div>
 <ol id="film-parts">
 <li><button type="button" data-start="0"><b>Presence</b> The card follows each key.</button></li>
-<li><button type="button" data-start="4.5"><b>Favourites</b> Each presence is saved under a name. The pointer on one
+<li><button type="button" data-start="4.2"><b>Favourites</b> Each presence is saved under a name. The pointer on one
 shows its card.</button></li>
-<li><button type="button" data-start="10.6"><b>Widgets</b> A list of statistics becomes a profile widget. Numbers,
+<li><button type="button" data-start="8.9"><b>Widgets</b> A list of statistics becomes a profile widget. Numbers,
 durations, images and progress bars show as on Discord.</button></li>
-<li><button type="button" data-start="19"><b>Whole profiles</b> Display name, pronouns, description, pictures and
+<li><button type="button" data-start="14.4"><b>Whole profiles</b> Display name, pronouns, description, pictures and
 colours are saved together, ready for the next change of identity.</button></li>
-<li><button type="button" data-start="23.8"><b>Dark and light</b> The preview changes with the window.</button></li>
 </ol>
 <p class="buttons"><button type="button" class="button" id="film-toggle">Play</button></p>
 </div>
 <video id="film" width="1120" height="770" muted loop playsinline preload="none" poster="/images/window.webp"
-aria-label="A recording of the window: a presence, the favourites, a widget, a profile and the two themes">
-<source src="/images/window.webm" type="video/webm"><source src="/images/window.mp4" type="video/mp4"></video>
+aria-label="A recording of the window: a presence, the favourites, a widget and a profile">
+<source src="/images/window.webm" type="video/webm" media="(prefers-color-scheme: dark)">
+<source src="/images/window.mp4" type="video/mp4" media="(prefers-color-scheme: dark)">
+<source src="/images/window-light.webm" type="video/webm">
+<source src="/images/window-light.mp4" type="video/mp4"></video>
 </div>
-<div class="shots">
-<figure><a href="/images/automatic-dark.webp"><picture><source srcset="/images/automatic-light.webp" media="(prefers-color-scheme: light)"><img src="/images/automatic-dark.webp" width="1200" height="720" loading="lazy" alt="The Automatic page with a program, a start time and an end time"></picture></a>
-<figcaption><b>Automatic switching.</b> A favourite appears when its program runs, in its hours, or in turn with
-others.</figcaption></figure>
-<figure><a href="/images/gifs-dark.webp"><picture><source srcset="/images/gifs-light.webp" media="(prefers-color-scheme: light)"><img src="/images/gifs-dark.webp" width="1232" height="764" loading="lazy" alt="The window of the favourite GIFs with ten pictures and the one that plays"></picture></a>
+</section>
+
+<section>
+<h2>Without a click</h2>
+<div class="pairs">
+<figure class="plate day">
+<div class="stage">
+<div class="turns" id="turns">
+<div data-from="360" data-until="480">{{card morning-run}}</div>
+<div data-from="480" data-until="780">{{card deep-work}}</div>
+<div data-from="1020" data-until="1380">{{card side-b}}</div>
+<p data-from="-1" data-until="-1">No presence at this time</p>
+</div>
+</div>
+<div class="ruler">
+<div class="spans" id="spans" aria-hidden="true"></div>
+<input type="range" id="hour" min="0" max="1435" step="5" value="600" aria-label="Time of day">
+<output id="clock" for="hour">10:00</output>
+</div>
+<figcaption><b>Automatic switching.</b> A favourite appears in its hours, when its program runs, or in turn with
+others. Drag the time to see the next one.</figcaption>
+</figure>
+<figure class="plate">
+<div class="crop"><picture><source srcset="/images/gifs-light.webp" media="(prefers-color-scheme: light)"><img src="/images/gifs-dark.webp" width="1232" height="764" loading="lazy" alt="Ten favourite GIFs of space, as the window shows them"></picture></div>
 <figcaption><b>Favourite GIFs.</b> The GIFs that a Discord account keeps as links play here, and become files before the
-links stop working.</figcaption></figure>
+links stop working.</figcaption>
+</figure>
 </div>
-<ul class="facts">
-<li><b>Music.</b> A desktop player, such as Spotify or VLC, shows its song with the look of a favourite.</li>
-<li><b>Browser.</b> The <a href="/extension.html">extension</a> shows what a site plays.</li>
-<li><b>Scripts and AI agents.</b> Favourites, presences, widgets and profiles have
-<a href="/commands.html">commands</a> too, and <a href="/programs.html">other programs</a> can show a presence.</li>
-<li><b>Tray.</b> The presence stays after the window closes. The studio can start at login.</li>
-<li><b>Bot tokens.</b> They stay in the store of the system, such as the Windows Credential Manager.</li>
-<li><b>CustomRP.</b> Its presets open here. <a href="/customrp.html">What else is different</a>.</li>
+<ul class="chain">
+<li>{{bullet music 0}}<p><b>Music.</b> A desktop player, such as Spotify or VLC, shows its song with the look of a favourite.</p></li>
+<li>{{bullet browser 1}}<p><b>Browser.</b> The <a href="/extension.html">extension</a> shows what a site plays.</p></li>
+<li>{{bullet tray 2}}<p><b>Tray.</b> The presence stays after the window closes. The studio can start at login.</p></li>
+<li>{{bullet terminal 3}}<p><b>Scripts and AI agents.</b> There are <a href="/commands.html">commands</a> for all of it, and
+<a href="/programs.html">other programs</a> can show a presence.</p></li>
+<li>{{bullet key 4}}<p><b>Bot tokens.</b> They stay in the store of the system, such as the Windows Credential Manager.</p></li>
+<li>{{bullet copy 5}}<p><b>CustomRP.</b> Its presets open here. <a href="/customrp.html">What else is different</a></p></li>
 </ul>
 </section>
 

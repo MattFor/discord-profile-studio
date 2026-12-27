@@ -6,7 +6,7 @@
 A CLI-driven Tkinter studio for designing Discord Rich Presence and profile widgets, with a live preview beside the
 editor.
 
-![The studio window: the preview follows each letter typed, shows other favourites under the pointer, updates a widget statistic, changes the profile, and switches to the light theme](https://raw.githubusercontent.com/MattFor/discord-profile-studio/master/docs/images/showcase.gif)
+![The studio window: the preview follows each letter typed, shows other favourites under the pointer, updates a widget statistic and changes the profile](https://raw.githubusercontent.com/MattFor/discord-profile-studio/master/docs/images/showcase.gif)
 
 ## Features
 

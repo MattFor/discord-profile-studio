@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "favourites": [
+    {
+      "name": "Deep work",
+      "presence": {
+        "client_id": "",
+        "name": "Deep work",
+        "activity_type": 0,
+        "status_display": 0,
+        "details": "One thing until noon",
+        "details_url": "",
+        "state": "Messages wait",
+        "state_url": "",
+        "large_image": {
+          "key": "https://dps.mattfor.com/designs/deep-work.png",
+          "text": "Deep work",
+          "url": ""
+        },
+        "small_image": {
+          "key": "",
+          "text": "",
+          "url": ""
+        },
+        "party": {
+          "size": 0,
+          "maximum": 0
+        },
+        "timestamps": {
+          "mode": "since_start",
+          "start": null,
+          "end": null
+        },
+        "buttons": []
+      },
+      "widgets": [],
+      "tags": [
+        "work"
+      ],
+      "created_at": "2026-12-27T00:00:00+00:00",
+      "updated_at": "2026-12-27T00:00:00+00:00"
+    }
+  ]
+}
