@@ -55,7 +55,15 @@ film.addEventListener("pause", () => (toggle.textContent = "Play"));
 film.addEventListener("seeked", follow);
 parts.forEach((part, i) =>
     part.addEventListener("click", () => {
-        film.currentTime = starts[i];
+        const jump = () => (film.currentTime = starts[i]);
+
+        // A jump before the recording has loaded would be lost
+        if (film.readyState) {
+            jump();
+        } else {
+            film.addEventListener("loadedmetadata", jump, { once: true });
+        }
+
         play();
     }),
 );
