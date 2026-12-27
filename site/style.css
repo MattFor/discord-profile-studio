@@ -211,9 +211,12 @@ footer p + p { margin-top: 8px }
 @view-transition { navigation: auto }
 @keyframes pull { from { width: 0 } }
 
+@media (max-width: 1240px) {
+    .train { font-size: 9px; left: calc(100% - 186px); top: calc(100% + 48px) }
+}
+
 @media (max-width: 860px) {
     .intro:has(.train) { padding-bottom: 84px }
-    .train { font-size: 9px; left: calc(100% - 186px); top: calc(100% + 48px) }
     .film video { order: -1 }
     /* The window stays in view above the list */
     .tongues { display: block }
