@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.0.0] - 07:55 CET 27-12-2026
 
 ### Added
 
@@ -26,3 +26,5 @@
 - Dark and light themes, an accent colour, a quick guide at the first start, and the user guide with F1.
 - Installers for Windows, macOS and Linux. The portable archives for Windows and Linux keep everything in their own
   folder.
+
+[1.0.0]: https://github.com/MattFor/discord-profile-studio/releases/tag/v1.0.0
