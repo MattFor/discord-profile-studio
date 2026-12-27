@@ -1,12 +1,11 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-fancy-pypi-readme"]
 build-backend = "hatchling.build"
 
 [project]
 name = "discord-profile-studio"
-dynamic = ["version"]
+dynamic = ["version", "readme"]
 description = "Discord profiles worth a second look. Design, save and switch whole profiles on Windows, macOS and Linux, with Rich Presence, widgets, addons and an MCP server."
-readme = "README.md"
 requires-python = ">=3.12"
 license = { file = "LICENSE" }
 authors = [{ name = "MattFor", email = "mattfor@relaxy.xyz" }, { name = "KamilKlimas" }]
@@ -72,6 +71,14 @@ Changelog = "https://github.com/MattFor/discord-profile-studio/blob/master/CHANG
 
 [tool.hatch.version]
 path = "src/discord_profile_studio/__init__.py"
+
+# Relative links are dead on PyPI
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+fragments = [{ path = "README.md" }]
+substitutions = [
+    { pattern = '\]\((?!https:)', replacement = '](https://github.com/MattFor/discord-profile-studio/blob/master/' },
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/discord_profile_studio"]
