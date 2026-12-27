@@ -147,9 +147,9 @@ jobs:
               import -window root "shots/$1.png"
               xwininfo -root -tree | grep "Discord Profile Studio\""' "$program" "$name"
           done
-          dps --version
+          /usr/bin/dps --version
           sudo apt-get remove -qy discord-profile-studio
-          ! command -v dps
+          test ! -e /usr/bin/dps
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
