@@ -92,6 +92,7 @@
 
 ### Fixed
 
+- Linux: the tray icon starts for a favourite with any letters in its name, such as Polish or Japanese ones.
 - Linux: the studio no longer stays in the background when it is closed while its tray icon still starts.
 - A disabled OS keyring no longer counts as available and silently drops tokens.
 - The encrypted token store reads a file that another `dps` command created after the store was opened.
