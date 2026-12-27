@@ -111,8 +111,13 @@ jobs:
           cp -R "dist/Discord Profile Studio.app" build/dmg
           ln -s /Applications build/dmg/Applications
           arch=$([ "$RUNNER_ARCH" = ARM64 ] && echo arm64 || echo x64)
-          hdiutil create -quiet -volname "Discord Profile Studio" -srcfolder build/dmg -format UDZO \
-            "dist/Discord-Profile-Studio-macos-$arch.dmg"
+          # It fails now and then on the runners, and passes when it runs again
+          for try in 1 2 3 4 5; do
+            hdiutil create -ov -volname "Discord Profile Studio" -srcfolder build/dmg -format UDZO \
+              "dist/Discord-Profile-Studio-macos-$arch.dmg" && break
+            [ "$try" -lt 5 ]
+            sleep 5
+          done
       - name: Install and start on macOS
         if: runner.os == 'macOS'
         run: |
