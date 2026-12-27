@@ -12,7 +12,7 @@ function pageWith(media) {
     const ports = [];
     const page = {
         navigator: {},
-        document: { title: 'A film', querySelectorAll: () => [media] },
+        document: { title: 'A film', querySelectorAll: () => [media], documentElement: { dataset: {} } },
         setInterval: (tick) => (page.tick = tick) && 1,
         clearInterval: () => (page.tick = null),
         addEventListener: (name, listener) => (page[name] = listener),
@@ -47,6 +47,14 @@ test('a page tells once that it plays, and once that it stopped', () => {
     page.tick();
 
     assert.deepEqual(ports[0].sent.map((sent) => sent?.details), ['A film', undefined]);
+});
+
+test('a change of the loop is sent without a change of the video', () => {
+    const { page, ports } = pageWith(film());
+    page.document.documentElement.dataset.dpsNext = 'loop-one';
+    page.tick();
+
+    assert.deepEqual(ports[0].sent.map((sent) => sent.small_image?.text), [undefined, 'Looping this video']);
 });
 
 test('a page that plays connects again after the browser ended background.js', () => {

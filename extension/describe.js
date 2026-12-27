@@ -3,14 +3,17 @@
 var MAX_TEXT = 128;
 var MIN_TEXT = 2;
 var MAX_URL = 256;
+// What plays next, the most exact first: the small picture shows the first one, its text all of them
+var NEXT = { 'loop-one': 'Looping this video', shuffle: 'Playlist shuffled', loop: 'Looping the playlist' };
 
 function clip(text) {
     const kept = [...(text ?? '').trim()].slice(0, MAX_TEXT).join('').trim();
     return [...kept].length < MIN_TEXT ? '' : kept;
 }
 
-// What is playing, as the presence fields to replace. media is null for a player outside the page
-function describe(media, metadata, title, now) {
+// What is playing, as the presence fields to replace. media is null for a player outside the page, and next
+// has names of NEXT
+function describe(media, metadata, title, now, next = '') {
     const presence = { details: clip(metadata?.title) || clip(title) };
     const artist = clip(metadata?.artist);
     const cover = metadata?.artwork
@@ -23,6 +26,15 @@ function describe(media, metadata, title, now) {
 
     if (cover) {
         presence.large_image = { key: cover, text: clip(metadata.album) };
+    }
+
+    const modes = Object.keys(NEXT).filter((name) => next.split(' ').includes(name));
+
+    if (modes.length) {
+        presence.small_image = {
+            key: `https://dps.mattfor.com/images/${modes[0]}.png`,
+            text: modes.map((name) => NEXT[name]).join(', ')
+        };
     }
 
     if (media) {

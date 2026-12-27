@@ -39,7 +39,7 @@ The version is the oldest one of Firefox or Chromium that the extension supports
 ### Firefox and its forks
 
 Mozilla signed the file, so no setting has to change. Click the file, then Continue to Installation and
-Add.
+Add. The browser installs newer versions itself.
 
 ### Chrome and its forks
 
@@ -55,6 +55,9 @@ The ID on that page must be `jfnjfegbmicledmnefgakkmammmnmebd`. With another ID 
 Each site has its own favourite, so a music site can say "Listening to" and a video site "Watching". With several
 pages playing, the one that started last is shown. A pause of more than 10 seconds ends the presence. The popup shows
 the last error of that site, for example a favourite without a client ID.
+
+On YouTube the small picture shows what plays next: the same video again, a shuffled playlist or a playlist that loops.
+With none of them the favourite keeps its own small picture.
 
 The extension reads the page title and what the page tells the browser about its player. It sends that to `dps` on
 the same computer, and `dps` sends it to Discord. The browser keeps extensions out of private windows unless they are allowed

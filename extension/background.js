@@ -2,6 +2,7 @@ const HOST = 'discord_profile_studio';
 // A seek, a short pause or the next page does not stop the studio
 const GRACE = 10_000;
 const RETRY = 15_000;
+const YOUTUBE = 'www.youtube.com';
 
 // The browser ends this script while the studio is stopped, so the variables hold nothing that must last
 // Site -> the favourite that gives its presence the look, for the sites the browser lets us read
@@ -93,15 +94,20 @@ async function sync() {
     }
 
     const matches = Object.keys(allowed).map(origin);
-    const js = ['describe.js', 'player.js'];
+    const scripts = [
+        { id: 'player', matches, js: ['describe.js', 'player.js'], world: 'ISOLATED' },
+        { id: 'youtube', matches: matches.filter((m) => m === origin(YOUTUBE)), js: ['youtube.js'], world: 'MAIN' }
+    ].filter((script) => script.matches.length);
     await chrome.scripting.unregisterContentScripts();
 
-    if (matches.length) {
-        await chrome.scripting.registerContentScripts([{ id: 'player', matches, js }]);
+    if (scripts.length) {
+        await chrome.scripting.registerContentScripts(scripts);
+    }
 
-        // Pages that are open already; not awaited, because a page that still loads answers late
-        for (const { id } of await chrome.tabs.query({ url: matches })) {
-            chrome.scripting.executeScript({ target: { tabId: id }, files: js }).catch(() => {});
+    // Pages that are open already; not awaited, because a page that still loads answers late
+    for (const { matches: url, js: files, world } of scripts) {
+        for (const { id } of await chrome.tabs.query({ url })) {
+            chrome.scripting.executeScript({ target: { tabId: id }, files, world }).catch(() => {});
         }
     }
 
