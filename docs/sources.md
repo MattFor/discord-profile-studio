@@ -28,20 +28,16 @@ The version is the oldest one of Firefox or Chromium that the extension supports
    dps browser install
    ```
 
-2. Download the file for the browser. `make extension` builds the same files from a clone of the repository.
+2. Download the file for the browser. `make extension` builds both from a clone of the repository, without the
+   signature of Mozilla.
 3. Install it, as the next two sections show.
 4. Open a site that plays something. Click the puzzle piece in the toolbar, then Discord Profile Studio.
 5. Choose a favourite, click "Show this site" and allow the access that the browser asks for.
 
 ### Firefox and its forks
 
-The file has no signature from Mozilla yet, so a browser refuses it at first:
-
-- Waterfox, LibreWolf, Firefox Developer Edition: open `about:config`, set `xpinstall.signatures.required` to
-  `false`, then open the file and confirm. From then on the browser accepts any unsigned extension, so set it back
-  after the removal of this one.
-- Firefox: open `about:debugging`, click "This Firefox" and "Load Temporary Add-on", and choose the file. It lasts
-  until Firefox closes.
+Mozilla signed the file, so no setting has to change. Click the file on the website and confirm. When the browser saves
+the file, open it with File > Open File.
 
 ### Chrome and its forks
 

@@ -4,13 +4,17 @@ A free desktop program that designs Discord Rich Presence, profile widgets and w
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Discord Profile Studio","url":"https://dps.mattfor.com/","description":"A desktop program that designs Discord Rich Presence, profile widgets and whole profiles beside a live preview.","applicationCategory":"DesignApplication","operatingSystem":"Windows, macOS, Linux","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"license":"https://opensource.org/license/mit","author":{"@type":"Person","name":"MattFor","url":"https://mattfor.com"}}
 </script>
-<script src="{{script}}" defer></script>
+<script type="module" src="{{card}}"></script>
+<script type="module" src="{{start}}"></script>
 <!-- body -->
 <section class="intro">
 <h1>Design a Discord profile beside its preview</h1>
 <p>Discord Profile Studio is a free desktop program for Windows, macOS and Linux. It edits the activity card, the
 widgets and the text of a profile, and shows each change as Discord draws it.</p>
 <p class="buttons"><a class="button strong" href="#install">Install</a> <a class="button" href="/guide.html">Read the guide</a></p>
+<div class="train" aria-hidden="true">
+{{train}}
+</div>
 </section>
 
 <section class="plate studio" aria-labelledby="try">
@@ -59,14 +63,26 @@ a web address or from the Developer Portal.</p>
 </section>
 
 <section>
-<h2>What else the window does</h2>
+<h2>The window at work</h2>
+<div class="film">
+<div>
+<ol id="film-parts">
+<li><button type="button" data-start="0"><b>Presence</b> The card follows each key.</button></li>
+<li><button type="button" data-start="4.5"><b>Favourites</b> Each presence is saved under a name. The pointer on one
+shows its card.</button></li>
+<li><button type="button" data-start="10.6"><b>Widgets</b> A list of statistics becomes a profile widget. Numbers,
+durations, images and progress bars show as on Discord.</button></li>
+<li><button type="button" data-start="19"><b>Whole profiles</b> Display name, pronouns, description, pictures and
+colours are saved together, ready for the next change of identity.</button></li>
+<li><button type="button" data-start="23.8"><b>Dark and light</b> The preview changes with the window.</button></li>
+</ol>
+<p class="buttons"><button type="button" class="button" id="film-toggle">Play</button></p>
+</div>
+<video id="film" width="1120" height="770" muted loop playsinline preload="none" poster="/images/window.webp"
+aria-label="A recording of the window: a presence, the favourites, a widget, a profile and the two themes">
+<source src="/images/window.webm" type="video/webm"><source src="/images/window.mp4" type="video/mp4"></video>
+</div>
 <div class="shots">
-<figure><a href="/images/widgets-dark.webp"><picture><source srcset="/images/widgets-light.webp" media="(prefers-color-scheme: light)"><img src="/images/widgets-dark.webp" width="1200" height="720" loading="lazy" alt="The Widgets tab with the statistics of a widget and the finished card beside them"></picture></a>
-<figcaption><b>Widgets.</b> A list of statistics becomes a profile widget for a game. Numbers, durations, images and
-progress bars show as on Discord.</figcaption></figure>
-<figure><a href="/images/profile-dark.webp"><picture><source srcset="/images/profile-light.webp" media="(prefers-color-scheme: light)"><img src="/images/profile-dark.webp" width="1200" height="720" loading="lazy" alt="The Profile tab with a display name, pronouns and a description, and the profile card beside them"></picture></a>
-<figcaption><b>Whole profiles.</b> Display name, pronouns, description, pictures and colours are saved together, ready for
-the next change of identity.</figcaption></figure>
 <figure><a href="/images/automatic-dark.webp"><picture><source srcset="/images/automatic-light.webp" media="(prefers-color-scheme: light)"><img src="/images/automatic-dark.webp" width="1200" height="720" loading="lazy" alt="The Automatic page with a program, a start time and an end time"></picture></a>
 <figcaption><b>Automatic switching.</b> A favourite appears when its program runs, in its hours, or in turn with
 others.</figcaption></figure>
@@ -81,17 +97,44 @@ links stop working.</figcaption></figure>
 <a href="/commands.html">commands</a> too, and <a href="/programs.html">other programs</a> can show a presence.</li>
 <li><b>Tray.</b> The presence stays after the window closes. The studio can start at login.</li>
 <li><b>Bot tokens.</b> They stay in the store of the system, such as the Windows Credential Manager.</li>
-<li><b>CustomRP.</b> Its <a href="/customrp.html">presets open here</a>.</li>
+<li><b>CustomRP.</b> Its presets open here. <a href="/customrp.html">What else is different</a>.</li>
 </ul>
 </section>
 
 <section>
 <h2>63 languages</h2>
-<p>The window starts in the language of the system. View &gt; Language... changes it. Only the language in use is
-downloaded. Right-to-left and joined scripts, such as Arabic and Hindi, are for Windows and macOS.</p>
-<ul class="languages">
+<p>The window starts in the language of the system, and View &gt; Language... changes it. A click on a name shows the
+window in that language.</p>
+<div class="tongues">
+<div class="sample" id="words" role="group" aria-label="A part of the window in the chosen language">
+<ul class="tabs">
+<li class="open"><span class="slot"><b data-word="Presence">Presence</b></span></li>
+<li><span class="slot"><b data-word="Widgets">Widgets</b></span></li>
+<li><span class="slot"><b data-word="Profile">Profile</b></span></li>
+<li><span class="slot"><b data-word="Account">Account</b></span></li>
+</ul>
+<div class="plate page">
+<ul class="rail">
+{{rail}}
+</ul>
+<div class="sheet">
+<h3><span class="slot"><b data-word="Text">Text</b></span></h3>
+<p><span class="slot"><b data-word="Details">Details</b></span></p>
+<div class="field"><span>Night shift</span></div>
+<p><span class="slot"><b data-word="State">State</b></span></p>
+<div class="field"><span>Two tracks left</span></div>
+</div>
+</div>
+<div class="foot">
+<span class="button"><span class="slot"><b data-word="Show presence">Show presence</b></span></span>
+<span class="button strong"><span class="slot"><b data-word="Save">Save</b></span></span>
+</div>
+</div>
+<ul class="languages" id="languages">
 {{languages}}
 </ul>
+</div>
+<p class="note">Right-to-left and joined scripts, such as Arabic and Hindi, are for Windows and macOS.</p>
 </section>
 
 <section id="install">

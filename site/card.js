@@ -5,7 +5,10 @@ const PLAYING = "0", LISTENING = "2";
 const HEADERS = { 0: "Playing", 2: "Listening to", 3: "Watching", 5: "Competing in" };
 const ICONS = { 2: "listening", 3: "watching" };
 const started = Date.now();
-let picture = "";
+const card = document.getElementById("card");
+const quiet = matchMedia("(prefers-reduced-motion: reduce)");
+const MOVE = { duration: 380, easing: "cubic-bezier(.22, 1, .36, 1)" };
+let picture = "", shown = form.type.value;
 
 function put(name, text) {
     part(name).textContent = text;
@@ -25,6 +28,32 @@ function draw() {
     part("icon").setAttribute("href", `/images/icons.svg#${ICONS[type] || "playing"}`);
 }
 
+// A line that comes or goes moves the edges of the card, and a new type brings its lines in again
+function change() {
+    const before = card.offsetHeight;
+    draw();
+    const after = card.offsetHeight;
+
+    if (quiet.matches) {
+        return;
+    }
+
+    if (before !== after) {
+        card.animate([{ height: `${before}px` }, { height: `${after}px` }], MOVE);
+    }
+
+    if (shown !== form.type.value) {
+        shown = form.type.value;
+        ["top", "title", "details", "state", "time"].forEach((name, i) =>
+            part(name).animate([{ translate: "0 8px", opacity: 0 }, { translate: "0 0", opacity: 1 }], {
+                ...MOVE,
+                delay: i * 30,
+                fill: "backwards",
+            }),
+        );
+    }
+}
+
 function tick() {
     const seconds = Math.floor((Date.now() - started) / 1000);
     const [hours, minutes, rest] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
@@ -37,6 +66,10 @@ function show() {
     URL.revokeObjectURL(picture);
     picture = file ? URL.createObjectURL(file) : "";
     part("picture").src = picture || "/images/cover.svg";
+
+    if (!quiet.matches) {
+        part("picture").animate([{ scale: 0.86, opacity: 0 }, { scale: 1, opacity: 1 }], MOVE);
+    }
 }
 
 function favourite() {
@@ -79,7 +112,7 @@ document.getElementById("card-form").addEventListener("submit", (event) => {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 });
-document.getElementById("card-form").addEventListener("input", draw);
+document.getElementById("card-form").addEventListener("input", change);
 form.picture.addEventListener("change", show);
 draw();
 tick();

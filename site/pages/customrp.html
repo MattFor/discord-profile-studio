@@ -1,22 +1,38 @@
-From CustomRP to Discord Profile Studio: presets, functions, differences
-Move CustomRP presets to Discord Profile Studio, which also runs on Linux and macOS. What the studio adds, and what CustomRP does better.
+Why not CustomRP? A comparison with Discord Profile Studio
+What Discord Profile Studio does that CustomRP does not, what CustomRP does better, and how its presets move over. For Windows, macOS and Linux.
 <!-- body -->
 <section class="intro">
-<h1>Move from CustomRP</h1>
-<p><a href="https://github.com/maximmax42/Discord-CustomRP">CustomRP</a> is a well-known Rich Presence editor for
-Windows. The studio reads its presets, and does the same work on Windows, Linux and macOS.</p>
+<h1>Why not CustomRP?</h1>
+<p><a href="https://github.com/maximmax42/Discord-CustomRP">CustomRP</a> is a well-known and good Rich Presence editor
+for Windows. It sets the activity card. Discord Profile Studio also designs the widgets and the rest of the profile, shows the
+result while it changes, and has the same window on Windows, macOS and Linux.</p>
+<p class="buttons"><a class="button strong" href="/#install">Install the studio</a> <a class="button" href="#move">Move the presets</a></p>
 </section>
 
-<section>
-<h2>Move the presets</h2>
-<ol>
-<li><a href="/#install">Install the studio</a> and start it.</li>
-<li>Choose File &gt; Import... and select the <code>.crp</code> files. Each one becomes a favourite.</li>
-<li>Click a favourite, then Show presence.</li>
-</ol>
-<p>The application ID, texts, images, party, timer and buttons come along. In a terminal, one command takes a whole folder:</p>
-<pre><code>dps fav import --source customrp presets/</code></pre>
-<p>CustomRP keeps its files. Close it before the studio shows a presence.</p>
+<section class="columns">
+<div>
+<h2>Only in the studio</h2>
+<ul>
+<li>A card beside the editor that follows each key</li>
+<li>Undo and redo</li>
+<li>Profile widgets, from the design to the push to Discord</li>
+<li>Saved profiles: display name, pronouns, description and pictures</li>
+<li>Switching by program, by time or in turns</li>
+<li>The song of a desktop player, or of a <a href="/extension.html">browser tab</a></li>
+<li><a href="/commands.html">Commands</a> for scripts, and a server for AI agents</li>
+</ul>
+</div>
+<div>
+<h2>Better in CustomRP</h2>
+<ul>
+<li>It has an installer and needs no Python.</li>
+<li>It runs on Windows 7 and 8.</li>
+<li>It has years of releases and many users. The studio is new.</li>
+<li>People translated it. Machines translated the studio, and
+<a href="https://github.com/MattFor/discord-profile-studio/blob/master/CONTRIBUTING.md#translations">corrections</a>
+are welcome.</li>
+</ul>
+</div>
 </section>
 
 <section>
@@ -39,28 +55,14 @@ Windows. The studio reads its presets, and does the same work on Windows, Linux 
 <a href="https://github.com/MattFor/discord-profile-studio/issues">issues</a>.</p>
 </section>
 
-<section class="columns">
-<div>
-<h2>In the studio</h2>
-<ul>
-<li>A card beside the editor that follows each key</li>
-<li>Undo and redo</li>
-<li>Profile widgets, from the design to the push to Discord</li>
-<li>Saved profiles: display name, pronouns, description and pictures</li>
-<li>Switching by program, by time or in turns</li>
-<li>The song of a desktop player, or of a <a href="/extension.html">browser tab</a></li>
-<li><a href="/commands.html">Commands</a> for scripts, and a server for AI agents</li>
-</ul>
-</div>
-<div>
-<h2>Better in CustomRP</h2>
-<ul>
-<li>It has an installer and needs no Python.</li>
-<li>It runs on Windows 7 and 8.</li>
-<li>It has years of releases and many users. The studio is new.</li>
-<li>People translated it. Machines translated the studio, and
-<a href="https://github.com/MattFor/discord-profile-studio/blob/master/CONTRIBUTING.md#translations">corrections</a>
-are welcome.</li>
-</ul>
-</div>
+<section id="move">
+<h2>Move the presets</h2>
+<ol>
+<li><a href="/#install">Install the studio</a> and start it.</li>
+<li>Choose File &gt; Import... and select the <code>.crp</code> files. Each one becomes a favourite.</li>
+<li>Click a favourite, then Show presence.</li>
+</ol>
+<p>The application ID, texts, images, party, timer and buttons come along. In a terminal, one command takes a whole folder:</p>
+<pre><code>dps fav import --source customrp presets/</code></pre>
+<p>CustomRP keeps its files. Close it before the studio shows a presence.</p>
 </section>

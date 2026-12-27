@@ -196,6 +196,21 @@ def test_the_extension_asks_for_no_site_on_install():
     assert "host_permissions" not in declared
 
 
+# Mozilla signs a version once: a change to the extension needs a new version, then its signature
+def test_the_signed_extension_is_the_source_of_its_version():
+    with ZipFile(ROOT / "site/download/discord-profile-studio.xpi") as archive:
+        names = [name for name in archive.namelist() if not name.startswith("META-INF/")]
+        signed = {name: archive.read(name) for name in names}
+
+    source = {path.name: path.read_bytes() for path in EXTENSION.iterdir()}
+    assert "META-INF/mozilla.rsa" in archive.namelist()
+    manifests = [json.loads(files.pop("manifest.json")) for files in (signed, source)]
+
+    if manifests[0]["version"] == manifests[1]["version"]:
+        assert manifests[0] == manifests[1]
+        assert signed == source
+
+
 def test_the_build_packs_the_extension_for_firefox_and_for_chrome(tmp_path: Path):
     build = [sys.executable, str(ROOT / "tools" / "extension.py")]
     subprocess.run(build, cwd=tmp_path, check=True)  # noqa: S603
