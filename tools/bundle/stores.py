@@ -20,12 +20,12 @@ FILES = {
     "deb": "Discord-Profile-Studio-linux-x86_64.deb",
 }
 
-WINGET = """# yaml-language-server: $schema=https://aka.ms/winget-manifest.{kind}.1.10.0.schema.json
+WINGET = """# yaml-language-server: $schema=https://aka.ms/winget-manifest.{kind}.1.28.0.schema.json
 PackageIdentifier: MattFor.DiscordProfileStudio
 PackageVersion: {version}
 {body}
 ManifestType: {kind}
-ManifestVersion: 1.10.0
+ManifestVersion: 1.28.0
 """
 
 INSTALLER = """InstallerType: inno
@@ -71,7 +71,7 @@ CASK = """cask "discord-profile-studio" do
   desc "Design, save and switch Discord profiles"
   homepage "https://dps.mattfor.com/"
 
-  depends_on macos: :big_sur
+  depends_on :macos
 
   app "Discord Profile Studio.app"
   binary "#{{appdir}}/Discord Profile Studio.app/Contents/MacOS/dps"
