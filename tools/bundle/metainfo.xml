@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.mattfor.discord-profile-studio</id>
+  <name>Discord Profile Studio</name>
+  <summary>Design Discord Rich Presence and profile widgets</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="com.mattfor">
+    <name>MattFor</name>
+  </developer>
+  <description>
+    <p>A studio for the Discord profile, with a preview beside the editor that shows each change as Discord draws it.</p>
+    <ul>
+      <li>Rich Presence cards with pictures, buttons, a party and a timer</li>
+      <li>Profile widgets, from the design to Discord</li>
+      <li>Whole profiles to save and change</li>
+      <li>Favourites that change by the hour, with the program that runs or with the song that plays</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">discord-profile-studio.desktop</launchable>
+  <url type="homepage">https://dps.mattfor.com</url>
+  <url type="help">https://dps.mattfor.com/guide.html</url>
+  <url type="bugtracker">https://github.com/MattFor/discord-profile-studio/issues</url>
+  <url type="donation">https://ko-fi.com/mattfor</url>
+  <url type="vcs-browser">https://github.com/MattFor/discord-profile-studio</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://dps.mattfor.com/images/share.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="@VERSION@" date="@DATE@" />
+  </releases>
+</component>

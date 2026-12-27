@@ -55,9 +55,14 @@ jobs:
       - name: Unit tests
         run: pytest -m "not gui and not tray and not discord"
 
-  windows:
-    name: Windows program
-    runs-on: windows-2025
+  installers:
+    name: Installers (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Linux on the oldest one there is: its C library is the oldest that the programs run with
+        os: [windows-2025, macos-15, macos-15-intel, ubuntu-22.04]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,27 +72,96 @@ jobs:
           python-version: "3.13"
       - name: Build
         run: |
-          pip install . pyinstaller
-          pyinstaller --noconfirm --log-level WARN tools/windows.spec
-      - name: Each program starts
+          pip install ".[mcp]" pyinstaller
+          pyinstaller --noconfirm --log-level WARN tools/bundle/bundle.spec
+
+      - name: Pack for Windows
+        if: runner.os == 'Windows'
         run: |
-          cd "dist/Discord Profile Studio"
-          ./dps --version
-          ./dps fav save Demo --client-id 123456789012345678
-          ./dps fav list
-          $window = Start-Process "./Discord Profile Studio.exe" -PassThru
+          $version = python -c "import discord_profile_studio as s; print(s.__version__)"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" tools\bundle\windows.iss
+          if ($LASTEXITCODE) { exit 1 }
+          Compress-Archive "dist/Discord Profile Studio" dist/Discord-Profile-Studio-windows-x64.zip
+      - name: Install, start and remove on Windows
+        if: runner.os == 'Windows'
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\Discord Profile Studio"
+          Start-Process -Wait dist\Discord-Profile-Studio-windows-x64-setup.exe "/VERYSILENT /SUPPRESSMSGBOXES /TASKS=path"
+          & "$app\dps" --version
+          & "$app\dps" fav save Demo --client-id 123456789012345678
+          & "$app\dps" fav list
+          & "$app\dps" browser install
+          if ($LASTEXITCODE) { exit 1 }
+          if ([Environment]::GetEnvironmentVariable("Path", "User") -notlike "*$app*") { "not in PATH"; exit 1 }
+          $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Discord Profile Studio.lnk"
+          $window = Start-Process $link -PassThru
           Start-Sleep 20
-          $window.Refresh()
+          $window = Get-Process "Discord Profile Studio"
           $window.MainWindowTitle
-          if ($window.HasExited -or $window.MainWindowTitle -notlike "*Discord Profile Studio") { exit 1 }
-          Stop-Process $window.Id
-      - name: Archive
-        run: Compress-Archive "dist/Discord Profile Studio" Discord-Profile-Studio-windows-x64.zip
+          if ($window.MainWindowTitle -notlike "*Discord Profile Studio") { exit 1 }
+          Start-Process -Wait "$app\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES"
+          Start-Sleep 5
+          if ((Test-Path "$app\dps.exe") -or (Test-Path $link)) { "still there"; Get-ChildItem $app; exit 1 }
+          if ([Environment]::GetEnvironmentVariable("Path", "User") -like "*$app*") { "still in PATH"; exit 1 }
+
+      - name: Pack for macOS
+        if: runner.os == 'macOS'
+        run: |
+          mkdir build/dmg
+          cp -R "dist/Discord Profile Studio.app" build/dmg
+          ln -s /Applications build/dmg/Applications
+          arch=$([ "$RUNNER_ARCH" = ARM64 ] && echo arm64 || echo x64)
+          hdiutil create -quiet -volname "Discord Profile Studio" -srcfolder build/dmg -format UDZO \
+            "dist/Discord-Profile-Studio-macos-$arch.dmg"
+      - name: Install and start on macOS
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -quiet -mountpoint build/mount dist/*.dmg
+          cp -R "build/mount/Discord Profile Studio.app" /Applications
+          hdiutil detach -quiet build/mount
+          app="/Applications/Discord Profile Studio.app"
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/MacOS/dps" --version
+          "$app/Contents/MacOS/dps" fav save Demo --client-id 123456789012345678
+          "$app/Contents/MacOS/dps" browser install
+          open "$app"
+          sleep 20
+          pgrep -fl "Contents/MacOS/Discord Profile Studio"
+          mkdir -p shots
+          screencapture -x shots/macos.png || true
+
+      - name: Pack for Linux
+        if: runner.os == 'Linux'
+        run: tools/bundle/linux.sh
+      - name: Install and start on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends xvfb xfwm4 dbus-x11 x11-utils imagemagick ./dist/*.deb
+          mkdir -p shots
+          for program in discord-profile-studio-gui "$PWD/dist/Discord-Profile-Studio-linux-x86_64.AppImage"; do
+            name=$(basename "$program")
+            xvfb-run -a -s "-screen 0 1300x860x24" dbus-run-session -- sh -c '
+              xfwm4 --compositor=off --sm-client-disable &
+              "$0" & sleep 15
+              import -window root "shots/$1.png"
+              xwininfo -root -tree | grep "Discord Profile Studio\""' "$program" "$name"
+          done
+          dps --version
+          sudo apt-get remove -qy discord-profile-studio
+          ! command -v dps
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows
-          path: Discord-Profile-Studio-windows-x64.zip
+          name: installers-${{ matrix.os }}
+          path: dist/Discord-Profile-Studio-*
           if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && runner.os != 'Windows'
+        with:
+          name: shots-${{ matrix.os }}
+          path: shots/*
+          retention-days: 5
 
   window:
     name: Window (Linux, part ${{ matrix.part }})

@@ -4,7 +4,7 @@ from typing import override
 
 from discord_profile_studio.system.autostart.base import START_MINIMIZED
 from discord_profile_studio.system.autostart.file import FileAutostart
-from discord_profile_studio.system.launcher import APP_ID, window_command
+from discord_profile_studio.system.launcher import APP_ID, BUNDLED, window_command
 from discord_profile_studio.system.menu_entry.macos import MacMenu
 
 
@@ -23,7 +23,7 @@ class MacAutostart(FileAutostart):
     @override
     def _render(self, *, minimized: bool) -> bytes:
         launcher = self.bundle.launcher
-        command = [str(launcher)] if launcher.is_file() else window_command()
+        command = [str(launcher)] if launcher.is_file() and not BUNDLED else window_command()
 
         return plistlib.dumps(
             {

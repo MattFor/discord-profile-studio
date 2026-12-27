@@ -11,12 +11,24 @@ from PIL import Image
 from discord_profile_studio import __version__
 from discord_profile_studio.assets import ICON_MACOS
 from discord_profile_studio.core.logging import get
-from discord_profile_studio.system.launcher import APP_ID, TITLE
+from discord_profile_studio.system.launcher import APP_ID, BUNDLED, TITLE
 from discord_profile_studio.system.menu_entry.base import MenuEntry
 
 SIGN_SECONDS = 30.0
 # The name in the question that the keychain asks about a token
 PYTHON = "discord-profile-studio"
+
+# What macOS reads about the application, also about the one of tools/bundle.spec
+INFO = {
+    "CFBundleIdentifier": APP_ID,
+    "CFBundleName": TITLE,
+    "CFBundleShortVersionString": __version__,
+    "CFBundleVersion": __version__,
+    "LSApplicationCategoryType": "public.app-category.utilities",
+    "NSHighResolutionCapable": True,
+    # Without a reason macOS refuses questions to the players, and does not ask the user
+    "NSAppleEventsUsageDescription": "Shows on Discord what Music and Spotify play.",
+}
 
 log = get(__name__)
 
@@ -41,6 +53,10 @@ class MacMenu(MenuEntry):
         return self.bundle / "Contents/MacOS" / TITLE
 
     def install(self) -> Path:
+        if BUNDLED:
+            msg = "it is an application already, so its place is the Applications folder"
+            raise FileExistsError(msg)
+
         if self.bundle.exists() and not self._ours():
             msg = f"{self.bundle} is another program"
             raise FileExistsError(msg)
@@ -117,19 +133,11 @@ class MacMenu(MenuEntry):
             'exec "$python" -P -m discord_profile_studio gui "$@"\n'
         )
 
-    def _plist(self) -> dict[str, object]:
-        return {
-            "CFBundleIdentifier": APP_ID,
-            "CFBundleName": TITLE,
+    def _plist(self) -> dict[str, str | bool | list[str]]:
+        return INFO | {
             "CFBundleExecutable": TITLE,
             "CFBundleIconFile": "icon",
             "CFBundlePackageType": "APPL",
-            "CFBundleShortVersionString": __version__,
-            "CFBundleVersion": __version__,
-            "LSApplicationCategoryType": "public.app-category.utilities",
             # Without it a script counts as an Intel program and asks for Rosetta
             "LSArchitecturePriority": ["arm64", "x86_64"],
-            "NSHighResolutionCapable": True,
-            # Without a reason macOS refuses questions to the players, and does not ask the user
-            "NSAppleEventsUsageDescription": "Shows on Discord what Music and Spotify play.",
         }

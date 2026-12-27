@@ -308,3 +308,36 @@ def test_a_build_with_its_own_python_finds_the_programs_beside_it(
 
     assert launcher.window_command() == [str(window)]
     assert launcher.program_command() == [str(dps)]
+
+
+@pytest.fixture
+def appimage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    monkeypatch.setattr(launcher, "BUNDLED", True)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "mount/usr/lib/dps"))
+    monkeypatch.setenv("APPDIR", str(tmp_path / "mount"))
+    monkeypatch.setenv("APPIMAGE", str(tmp_path / "Studio.AppImage"))
+    return str(tmp_path / "Studio.AppImage")
+
+
+# The folder with the programs is gone when the window closes
+def test_an_appimage_starts_its_file_and_not_the_programs_in_it(appimage: str):
+    assert launcher.program_command() == [appimage]
+    assert launcher.window_command() == [appimage, "gui"]
+
+
+def test_the_variables_of_another_appimage_change_nothing(
+    appimage: str, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("APPDIR", "/tmp/.mount_terminal")  # noqa: S108
+
+    assert launcher.appimage() is None
+    assert appimage not in launcher.window_command()
+
+
+def test_a_macos_application_adds_no_second_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(macos, "BUNDLED", True)
+
+    with pytest.raises(FileExistsError, match="already"):
+        MacMenu(tmp_path).install()
+
+    assert not list(tmp_path.iterdir())
