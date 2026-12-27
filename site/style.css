@@ -215,7 +215,9 @@ footer p + p { margin-top: 8px }
     .intro:has(.train) { padding-bottom: 84px }
     .train { font-size: 9px; left: calc(100% - 186px); top: calc(100% + 48px) }
     .film video { order: -1 }
-    .sample { position: static; padding: 12px 12px 16px }
+    /* The window stays in view above the list */
+    .tongues { display: block }
+    .sample { top: 8px; z-index: 1; padding: 12px 12px 16px; margin-bottom: 20px }
     header nav { margin-left: 0; gap: 0 16px }
     section { margin-top: 48px }
     .studio, .shots, .book, .film, .tongues { grid-template-columns: minmax(0, 1fr) }
@@ -233,4 +235,7 @@ footer p + p { margin-top: 8px }
     .rail li { gap: 7px; font-size: 14px }
     .rail svg { width: 32px }
     .facts, .pair { grid-template-columns: minmax(0, 1fr) }
+}
+@media (max-height: 560px) {
+    .sample { position: static }
 }
