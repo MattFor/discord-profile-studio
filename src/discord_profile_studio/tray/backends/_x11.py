@@ -7,7 +7,7 @@ from typing import Any
 
 from PIL import Image
 from pystray._xorg import Icon
-from Xlib import X, Xutil
+from Xlib import X, Xatom, Xutil
 from Xlib.error import BadDrawable
 
 RIGHT = 3
@@ -67,10 +67,23 @@ class X11Icon(Icon):
 
         super()._assert_docked()
 
+    # Xlib writes a name in Latin-1, and any other letter in it ends the icon
     def _create_window(self) -> Any:
+        title, self._title = self._title, ""
         window = super()._create_window()
+        self._title: str = title
+        self._name_window(window)
         window.change_attributes(event_mask=self._events_wanted())
         return window
+
+    def _name_window(self, window: Any) -> None:
+        kind = self._display.intern_atom("UTF8_STRING")
+
+        for name in (Xatom.WM_NAME, self._display.intern_atom("_NET_WM_NAME")):
+            window.change_property(name, kind, 8, self._title.encode())
+
+    def _update_title(self) -> None:
+        self._name_window(self._window)
 
     def _alpha_window(self, visual: int) -> Any:
         root = self._display.screen().root
@@ -82,7 +95,7 @@ class X11Icon(Icon):
             event_mask=self._events_wanted(),
         )
         window.set_wm_class(f"{self.name}SystemTrayIcon", self.name)
-        window.set_wm_name(self.title)
+        self._name_window(window)
         # Without it the panel of XFCE takes the icon for an empty one and puts it off the screen
         window.set_wm_normal_hints(flags=Xutil.PMinSize, min_width=MIN_SIZE, min_height=MIN_SIZE)
         window.change_property(

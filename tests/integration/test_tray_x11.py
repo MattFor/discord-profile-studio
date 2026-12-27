@@ -135,10 +135,10 @@ def tray(clicks: list[object], monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]
             assert not thread.is_alive()
 
 
-def start(tray: Any, clicks: list[object]) -> None:
+def start(tray: Any, clicks: list[object], name: str = "Studio") -> None:
     menu = TrayMenu([TrayMenuItem("Show", lambda: clicks.append("show"), default=True)])
     threading.Thread(
-        target=tray.run, args=(menu, TRAY_CONNECTED, "Studio"), name=THREAD, daemon=True
+        target=tray.run, args=(menu, TRAY_CONNECTED, name), name=THREAD, daemon=True
     ).start()
 
 
@@ -196,6 +196,22 @@ def test_a_new_state_changes_the_picture(tray: Any, clicks: list[object]):
     tray.update(TrayMenu([]), TRAY_IDLE, "Studio")
 
     assert until(lambda: panel.picture(icon) not in {before, None})
+
+
+# Xlib writes names in Latin-1 and fails on any other letter
+def test_a_name_in_any_script_reaches_the_panel(tray: Any, clicks: list[object]):
+    panel = Panel(alpha=True)
+    start(tray, clicks, "Studio — Łódź 夜")
+    icon = until(panel.docked)
+
+    def name() -> str:
+        found = icon.get_full_text_property(panel.display.intern_atom("_NET_WM_NAME"))
+        return found or ""
+
+    assert until(name) == "Studio — Łódź 夜"
+
+    tray.update(TrayMenu([]), TRAY_IDLE, "Zażółć")
+    until(lambda: name() == "Zażółć" or None)
 
 
 def test_the_left_button_opens_the_window_and_the_right_one_the_menu(

@@ -15,9 +15,9 @@ favourite from the studio. It has no access to any site until one is allowed.</p
 {{packages}}
 </tbody>
 </table></div>
-<p>The oldest supported versions are Firefox 140 and Chromium 120. The files come from the
-<a href="https://github.com/MattFor/discord-profile-studio/tree/master/extension">source</a>, where <code>make
-extension</code> builds the same bytes.</p>
+<p>The oldest supported versions are Firefox 140 and Chromium 120. Both files come from the
+<a href="https://github.com/MattFor/discord-profile-studio/tree/master/extension">source</a>. Mozilla signed the first one, and <code>make extension</code> builds the second one with the
+same bytes.</p>
 </section>
 
 <section>
@@ -31,20 +31,12 @@ extension</code> builds the same bytes.</p>
 
 <section class="columns">
 <div>
-<h2>Waterfox, LibreWolf, Firefox Developer Edition</h2>
-<p>Mozilla has not signed the file yet, so the browser refuses it at first.</p>
+<h2>Firefox, Waterfox, LibreWolf</h2>
 <ol>
-<li>Open <code>about:config</code> and set <code>xpinstall.signatures.required</code> to <code>false</code>.</li>
-<li>Click the <code>.xpi</code> file above and confirm.</li>
+<li>Click the <code>.xpi</code> file above, then Continue to Installation.</li>
+<li>Click Add.</li>
 </ol>
-<p>From then on the browser accepts any unsigned extension. Set the value back after the removal of this one.</p>
-<h3>Firefox</h3>
-<ol>
-<li>Save the <code>.xpi</code> file.</li>
-<li>Open <code>about:debugging</code> and click This Firefox.</li>
-<li>Click Load Temporary Add-on and choose the file.</li>
-</ol>
-<p>The extension stays until Firefox closes.</p>
+<p>Mozilla signed the file, so no setting has to change. A new version is installed over the old one in the same way.</p>
 </div>
 <div>
 <h2>Chrome, Edge, Brave, Vivaldi, Opera</h2>

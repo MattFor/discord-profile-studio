@@ -1,0 +1,241 @@
+{
+  "version": 1,
+  "favourites": [
+    {
+      "name": "Comet Watch",
+      "presence": {
+        "client_id": "",
+        "name": "Comet Watch",
+        "activity_type": 3,
+        "status_display": 0,
+        "details": "The north-east sky",
+        "details_url": "",
+        "state": "Clear until three",
+        "state_url": "",
+        "large_image": {
+          "key": "https://dps.mattfor.com/designs/comet-watch.png",
+          "text": "Comet Watch",
+          "url": ""
+        },
+        "small_image": {
+          "key": "",
+          "text": "",
+          "url": ""
+        },
+        "party": {
+          "size": 0,
+          "maximum": 0
+        },
+        "timestamps": {
+          "mode": "since_start",
+          "start": null,
+          "end": null
+        },
+        "buttons": []
+      },
+      "widgets": [
+        {
+          "application_id": "",
+          "name": "Comet Watch",
+          "fields": [
+            {
+              "name": "Picture",
+              "kind": 3,
+              "value": "https://dps.mattfor.com/designs/comet-watch.png",
+              "optional": false
+            },
+            {
+              "name": "Player",
+              "kind": 1,
+              "value": "Night Owl",
+              "optional": false
+            },
+            {
+              "name": "Station",
+              "kind": 1,
+              "value": "North Ridge",
+              "optional": false
+            },
+            {
+              "name": "Role",
+              "kind": 1,
+              "value": "Observer",
+              "optional": false
+            },
+            {
+              "name": "Time outside",
+              "kind": 4,
+              "value": "42h 10m",
+              "optional": false
+            },
+            {
+              "name": "Nights",
+              "kind": 2,
+              "value": "31",
+              "optional": false
+            },
+            {
+              "name": "Comets",
+              "kind": 2,
+              "value": "12",
+              "optional": false
+            },
+            {
+              "name": "Photos",
+              "kind": 2,
+              "value": "1100",
+              "optional": false
+            },
+            {
+              "name": "Maps",
+              "kind": 2,
+              "value": "4",
+              "optional": false
+            },
+            {
+              "name": "Best month",
+              "kind": 1,
+              "value": "August",
+              "optional": false
+            }
+          ],
+          "icon": "https://dps.mattfor.com/designs/comet-watch.png",
+          "surfaces": {
+            "widget_top": {
+              "layout": "widget_top_hero",
+              "slots": {
+                "hero_image.image": {
+                  "source": "data",
+                  "kind": 3,
+                  "value": "Picture",
+                  "fallback": null
+                },
+                "title.text": {
+                  "source": "data",
+                  "kind": 1,
+                  "value": "Player",
+                  "fallback": null
+                },
+                "subtitle_1.text": {
+                  "source": "data",
+                  "kind": 1,
+                  "value": "Station",
+                  "fallback": null
+                },
+                "subtitle_1.label": {
+                  "source": "custom_string",
+                  "kind": 1,
+                  "value": "Station",
+                  "fallback": null
+                },
+                "subtitle_2.text": {
+                  "source": "data",
+                  "kind": 1,
+                  "value": "Role",
+                  "fallback": null
+                },
+                "subtitle_2.label": {
+                  "source": "custom_string",
+                  "kind": 1,
+                  "value": "Role",
+                  "fallback": null
+                }
+              }
+            },
+            "widget_bottom": {
+              "layout": "widget_bottom_stats",
+              "slots": {
+                "stat_1.value": {
+                  "source": "data",
+                  "kind": 4,
+                  "value": "Time outside",
+                  "fallback": null
+                },
+                "stat_1.label": {
+                  "source": "custom_string",
+                  "kind": 1,
+                  "value": "Time outside",
+                  "fallback": null
+                },
+                "stat_2.value": {
+                  "source": "data",
+                  "kind": 2,
+                  "value": "Nights",
+                  "fallback": null
+                },
+                "stat_2.label": {
+                  "source": "custom_string",
+                  "kind": 1,
+                  "value": "Nights",
+                  "fallback": null
+                },
+                "stat_3.value": {
+                  "source": "data",
+                  "kind": 2,
+                  "value": "Comets",
+                  "fallback": null
+                },
+                "stat_3.label": {
+                  "source": "custom_string",
+                  "kind": 1,
+                  "value": "Comets",
+                  "fallback": null
+                },
+                "stat_4.value": {
+                  "source": "data",
+                  "kind": 2,
+                  "value": "Photos",
+                  "fallback": null
+                },
+                "stat_4.label": {
+                  "source": "custom_string",
+                  "kind": 1,
+                  "value": "Photos",
+                  "fallback": null
+                },
+                "stat_5.value": {
+                  "source": "data",
+                  "kind": 2,
+                  "value": "Maps",
+                  "fallback": null
+                },
+                "stat_5.label": {
+                  "source": "custom_string",
+                  "kind": 1,
+                  "value": "Maps",
+                  "fallback": null
+                },
+                "stat_6.value": {
+                  "source": "data",
+                  "kind": 1,
+                  "value": "Best month",
+                  "fallback": null
+                },
+                "stat_6.label": {
+                  "source": "custom_string",
+                  "kind": 1,
+                  "value": "Best month",
+                  "fallback": null
+                }
+              }
+            }
+          }
+        }
+      ],
+      "profile": {
+        "display_name": "Night Owl",
+        "pronouns": "she/her",
+        "about": "Small telescope, thick coat.\nWrites down every comet.",
+        "status": "Clear sky tonight",
+        "banner_color": "#3B4A86",
+        "primary_color": "#1B2450",
+        "accent_color": "#6F86E8"
+      },
+      "tags": [
+        "science"
+      ],
+      "created_at": "2026-12-27T00:00:00+00:00",
+      "updated_at": "2026-12-27T00:00:00+00:00"
+    }
+  ]
+}

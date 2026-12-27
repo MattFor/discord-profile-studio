@@ -1,0 +1,258 @@
+{
+  "version": 1,
+  "favourites": [
+    {
+      "name": "Night Harbour",
+      "presence": {
+        "client_id": "",
+        "name": "Night Harbour",
+        "activity_type": 0,
+        "status_display": 0,
+        "details": "Act 2: The Breakwater",
+        "details_url": "",
+        "state": "Co-op",
+        "state_url": "",
+        "large_image": {
+          "key": "https://dps.mattfor.com/designs/night-harbour.png",
+          "text": "Night Harbour",
+          "url": ""
+        },
+        "small_image": {
+          "key": "https://dps.mattfor.com/designs/keeper.png",
+          "text": "Lightkeeper",
+          "url": ""
+        },
+        "party": {
+          "size": 2,
+          "maximum": 4
+        },
+        "timestamps": {
+          "mode": "since_start",
+          "start": null,
+          "end": null
+        },
+        "buttons": [
+          {
+            "label": "Join the crew",
+            "url": "https://example.com/join"
+          }
+        ]
+      },
+      "widgets": [
+        {
+          "application_id": "",
+          "name": "Night Harbour",
+          "fields": [
+            {
+              "name": "Picture",
+              "kind": 3,
+              "value": "https://dps.mattfor.com/designs/night-harbour.png",
+              "optional": false
+            },
+            {
+              "name": "Player",
+              "kind": 1,
+              "value": "harbourmaster",
+              "optional": false
+            },
+            {
+              "name": "Character",
+              "kind": 1,
+              "value": "Lightkeeper",
+              "optional": false
+            },
+            {
+              "name": "Portrait",
+              "kind": 3,
+              "value": "https://dps.mattfor.com/designs/keeper.png",
+              "optional": false
+            },
+            {
+              "name": "Role",
+              "kind": 1,
+              "value": "Support",
+              "optional": false
+            },
+            {
+              "name": "Time played",
+              "kind": 4,
+              "value": "12h 10m",
+              "optional": false
+            },
+            {
+              "name": "Matches",
+              "kind": 2,
+              "value": "85",
+              "optional": false
+            },
+            {
+              "name": "Wins",
+              "kind": 2,
+              "value": "40",
+              "optional": false
+            },
+            {
+              "name": "Lamps lit",
+              "kind": 2,
+              "value": "1050",
+              "optional": false
+            },
+            {
+              "name": "Rescues",
+              "kind": 2,
+              "value": "695",
+              "optional": false
+            },
+            {
+              "name": "Rank",
+              "kind": 1,
+              "value": "Silver II",
+              "optional": false
+            }
+          ],
+          "icon": "https://dps.mattfor.com/designs/night-harbour.png",
+          "surfaces": {
+            "widget_top": {
+              "layout": "widget_top_hero",
+              "slots": {
+                "hero_image.image": {
+                  "source": "data",
+                  "kind": 3,
+                  "value": "Picture",
+                  "fallback": null
+                },
+                "title.text": {
+                  "source": "data",
+                  "kind": 1,
+                  "value": "Player",
+                  "fallback": null
+                },
+                "subtitle_1.text": {
+                  "source": "data",
+                  "kind": 1,
+                  "value": "Character",
+                  "fallback": null
+                },
+                "subtitle_1.label": {
+                  "source": "custom_string",
+                  "kind": 1,
+                  "value": "Character",
+                  "fallback": null
+                },
+                "subtitle_1.icon": {
+                  "source": "data",
+                  "kind": 3,
+                  "value": "Portrait",
+                  "fallback": null
+                },
+                "subtitle_2.text": {
+                  "source": "data",
+                  "kind": 1,
+                  "value": "Role",
+                  "fallback": null
+                },
+                "subtitle_2.label": {
+                  "source": "custom_string",
+                  "kind": 1,
+                  "value": "Role",
+                  "fallback": null
+                }
+              }
+            },
+            "widget_bottom": {
+              "layout": "widget_bottom_stats",
+              "slots": {
+                "stat_1.value": {
+                  "source": "data",
+                  "kind": 4,
+                  "value": "Time played",
+                  "fallback": null
+                },
+                "stat_1.label": {
+                  "source": "custom_string",
+                  "kind": 1,
+                  "value": "Time played",
+                  "fallback": null
+                },
+                "stat_2.value": {
+                  "source": "data",
+                  "kind": 2,
+                  "value": "Matches",
+                  "fallback": null
+                },
+                "stat_2.label": {
+                  "source": "custom_string",
+                  "kind": 1,
+                  "value": "Matches",
+                  "fallback": null
+                },
+                "stat_3.value": {
+                  "source": "data",
+                  "kind": 2,
+                  "value": "Wins",
+                  "fallback": null
+                },
+                "stat_3.label": {
+                  "source": "custom_string",
+                  "kind": 1,
+                  "value": "Wins",
+                  "fallback": null
+                },
+                "stat_4.value": {
+                  "source": "data",
+                  "kind": 2,
+                  "value": "Lamps lit",
+                  "fallback": null
+                },
+                "stat_4.label": {
+                  "source": "custom_string",
+                  "kind": 1,
+                  "value": "Lamps lit",
+                  "fallback": null
+                },
+                "stat_5.value": {
+                  "source": "data",
+                  "kind": 2,
+                  "value": "Rescues",
+                  "fallback": null
+                },
+                "stat_5.label": {
+                  "source": "custom_string",
+                  "kind": 1,
+                  "value": "Rescues",
+                  "fallback": null
+                },
+                "stat_6.value": {
+                  "source": "data",
+                  "kind": 1,
+                  "value": "Rank",
+                  "fallback": null
+                },
+                "stat_6.label": {
+                  "source": "custom_string",
+                  "kind": 1,
+                  "value": "Rank",
+                  "fallback": null
+                }
+              }
+            }
+          }
+        }
+      ],
+      "profile": {
+        "display_name": "Harbourmaster",
+        "pronouns": "they/them",
+        "about": "Lighthouses, trains and long walks.\nNight crew since 2019.",
+        "status": "On watch until dawn",
+        "banner_color": "#C8453A",
+        "primary_color": "#1B2A4A",
+        "accent_color": "#E0A83C"
+      },
+      "tags": [
+        "games"
+      ],
+      "created_at": "2026-12-27T00:00:00+00:00",
+      "updated_at": "2026-12-27T00:00:00+00:00"
+    }
+  ]
+}
