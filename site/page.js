@@ -1,9 +1,17 @@
-// On every page: the gears, the clocks of the cards, and the choice between the designs
+// On every page: the change to another page, the gears, the clocks of the cards, and the choice between entries
 const still = matchMedia("(prefers-reduced-motion: reduce)");
-const gears = [...document.querySelectorAll("[data-teeth]")];
+const root = document.documentElement;
+
+// The site has a dark theme of its own. Dark Reader would only change its colours, after they are on the screen
+if (matchMedia("(prefers-color-scheme: dark)").matches) {
+    const lock = document.createElement("meta");
+    lock.name = "darkreader-lock";
+    document.head.append(lock);
+}
+
 // One train: a gear with fewer teeth is faster. It turns with the page and with each key in the card
 const PAGE = 0.012, STIFF = 90, DAMP = 17;
-let teeth = 0, speed = 0, keys = 0, last = 0, frame = 0;
+let gears = [], teeth = scrollY * PAGE, speed = 0, keys = 0, last = 0, frame = 0;
 
 function draw() {
     for (const gear of gears) {
@@ -28,44 +36,42 @@ function turn() {
     }
 }
 
-teeth = scrollY * PAGE;
 addEventListener("scroll", turn, { passive: true });
-document.getElementById("card-form")?.addEventListener("input", () => {
-    keys += 1;
-    turn();
+document.addEventListener("input", (event) => {
+    if (event.target.closest("#card-form")) {
+        keys += 1;
+        turn();
+    }
 });
 
-const clocks = document.querySelectorAll("[data-clock]");
-const opened = Date.now();
-if (clocks.length) {
-    setInterval(() => {
-        const passed = Math.floor((Date.now() - opened) / 1000);
-        const text = `${Math.floor(passed / 60)}:${String(passed % 60).padStart(2, "0")}`;
-        clocks.forEach((clock) => (clock.textContent = text));
-    }, 1000);
-}
+let opened = Date.now();
+setInterval(() => {
+    const passed = Math.floor((Date.now() - opened) / 1000);
+    const text = `${Math.floor(passed / 60)}:${String(passed % 60).padStart(2, "0")}`;
+    document.querySelectorAll("[data-clock]").forEach((clock) => (clock.textContent = text));
+}, 1000);
 
-const choices = [...document.querySelectorAll("[data-kind]")];
-const designs = [...document.querySelectorAll("[data-kinds]")];
-
-// The designs that stay move over to their new places
+// The entries that stay move over to their new places
 function choose(kind) {
-    const places = designs.map((design) => design.getBoundingClientRect());
-    choices.forEach((choice) => choice.setAttribute("aria-pressed", choice.dataset.kind === kind));
-    designs.forEach((design) => (design.hidden = !design.dataset.kinds.split(" ").includes(kind) && kind !== ""));
+    const entries = [...document.querySelectorAll("[data-kinds]")];
+    const places = entries.map((entry) => entry.getBoundingClientRect());
+    document
+        .querySelectorAll("[data-kind]")
+        .forEach((choice) => choice.setAttribute("aria-pressed", choice.dataset.kind === kind));
+    entries.forEach((entry) => (entry.hidden = !entry.dataset.kinds.split(" ").includes(kind) && kind !== ""));
 
     if (still.matches) {
         return;
     }
 
-    designs.forEach((design, i) => {
-        const [old, now] = [places[i], design.getBoundingClientRect()];
+    entries.forEach((entry, i) => {
+        const [old, now] = [places[i], entry.getBoundingClientRect()];
 
         if (now.width) {
             const from = old.width
                 ? { translate: `${old.left - now.left}px ${old.top - now.top}px` }
                 : { translate: "0 24px", opacity: 0 };
-            design.animate([from, { translate: "0 0", opacity: 1 }], {
+            entry.animate([from, { translate: "0 0", opacity: 1 }], {
                 duration: 520,
                 easing: "cubic-bezier(.22, 1, .36, 1)",
             });
@@ -73,4 +79,95 @@ function choose(kind) {
     });
 }
 
-choices.forEach((choice) => choice.addEventListener("click", () => choose(choice.dataset.kind)));
+document.addEventListener("click", (event) => {
+    const choice = event.target.closest("[data-kind]");
+
+    if (choice) {
+        choose(choice.dataset.kind);
+    }
+});
+
+async function arrive() {
+    gears = [...document.querySelectorAll("[data-teeth]")];
+    opened = Date.now();
+    draw();
+
+    for (const script of document.getElementById("main").dataset.scripts.split(" ").filter(Boolean)) {
+        (await import(script)).default();
+    }
+}
+
+// A link changes the content and leaves the rest, because a browser draws an empty page between two whole ones
+const texts = new Map();
+const inside = (to) => to.origin === location.origin && /(\/|\.html)$/.test(to.pathname);
+
+function read({ pathname }) {
+    if (!texts.has(pathname)) {
+        const text = fetch(pathname).then((answer) => (answer.ok ? answer.text() : Promise.reject(answer.status)));
+        texts.set(pathname, text);
+        text.catch(() => texts.delete(pathname));
+    }
+
+    return texts.get(pathname);
+}
+
+async function change(event, to) {
+    let next;
+
+    try {
+        next = new DOMParser().parseFromString(await read(to), "text/html");
+    } catch {
+        // The browser has a page of its own for an error
+        location.reload();
+        return;
+    }
+
+    if (event.signal.aborted) {
+        return;
+    }
+
+    // The site is newer than this page
+    if (next.documentElement.dataset.build !== root.dataset.build) {
+        location.reload();
+        return;
+    }
+
+    const swap = () => {
+        document.title = next.title;
+        document.querySelector("link[rel=canonical]").href = next.querySelector("link[rel=canonical]").href;
+        document.querySelector("header nav").replaceWith(next.querySelector("header nav"));
+        document.getElementById("main").replaceWith(next.getElementById("main"));
+        root.style.scrollBehavior = "auto";
+        event.scroll();
+        root.style.scrollBehavior = "";
+        document.getElementById("main").focus({ preventScroll: true });
+        arrive();
+    };
+
+    if (still.matches || !document.startViewTransition) {
+        swap();
+    } else {
+        await document.startViewTransition(swap).updateCallbackDone;
+    }
+}
+
+window.navigation?.addEventListener("navigate", (event) => {
+    const to = new URL(event.destination.url);
+    const whole = event.hashChange || event.downloadRequest != null || event.formData || event.navigationType === "reload";
+
+    if (event.canIntercept && !whole && inside(to)) {
+        event.intercept({ focusReset: "manual", scroll: "manual", handler: () => change(event, to) });
+    }
+});
+
+for (const kind of ["pointerover", "focusin"]) {
+    document.addEventListener(kind, (event) => {
+        const link = event.target.closest?.("a[href]");
+
+        if (link && window.navigation && inside(link) && link.pathname !== location.pathname) {
+            read(link).catch(() => {});
+        }
+    });
+}
+
+arrive();

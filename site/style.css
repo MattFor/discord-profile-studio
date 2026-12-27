@@ -16,6 +16,7 @@
     --border: #34405a; --text: #e9edf6; --muted: #a3aec6; --heading: #fff; --accent: #5865f2;
     --accent-hover: #4752c4; --paint: #3dd68c; --grid: #29324a; --link: #9aa8ff; --button: #38445f;
     --button-hover: #445273; --card: #232428; --card-text: #f2f3f5; --card-tile: #3f4147; --card-time: #43b581;
+    --on-paint: #0b1a12; --line: #2c364c;
 }
 
 @media (prefers-color-scheme: light) {
@@ -23,13 +24,14 @@
         --background: #dfe4ee; --header: #eef1f7; --rail: #e8ecf4; --panel: #f8f9fc; --field: #fff;
         --border: #a9b4c9; --text: #1f2738; --muted: #414c62; --heading: #0c111c; --paint: #116e41;
         --grid: #bcc6d8; --link: #3a45c4; --button: #c3cdde; --button-hover: #b4c0d5; --card: #fff;
-        --card-text: #2e3338; --card-tile: #e3e5e8; --card-time: #1a7f4b;
+        --card-text: #2e3338; --card-tile: #e3e5e8; --card-time: #1a7f4b; --on-paint: #fff; --line: #d6dce8;
     }
 }
 
 * { box-sizing: border-box; margin: 0 }
-html { scroll-padding-top: 16px; -webkit-text-size-adjust: 100% }
-body { background: var(--background); color: var(--text); font: 17px/1.55 Studio, system-ui, sans-serif }
+/* The colour of the header and the footer goes on past both ends of the page, and neither end bounces */
+html { scroll-padding-top: 16px; -webkit-text-size-adjust: 100%; background: var(--header); overscroll-behavior-y: none }
+body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; background: var(--background); color: var(--text); font: 17px/1.55 Studio, system-ui, sans-serif }
 h1, h2, h3 { color: var(--heading); font-family: "Studio Title", Studio, system-ui, sans-serif; font-weight: 600; line-height: 1.2; text-wrap: balance }
 h1 { font-size: clamp(30px, 5vw, 46px) }
 h2 { font-size: 27px }
@@ -47,8 +49,11 @@ a:hover { text-decoration-thickness: 2px }
 
 header { background: var(--header); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 28px; padding: 10px max(20px, calc(50% - 570px)) }
 header nav { display: flex; flex-wrap: wrap; gap: 0 22px; margin-left: auto }
+.button.kofi { --cut: 7px; display: flex; align-items: center; gap: 8px; padding: 6px 15px 6px 11px; background: var(--paint); color: var(--on-paint); font-size: 16px }
+.button.kofi:hover { --cut: 11px; background: color-mix(in srgb, var(--paint) 84%, var(--heading)) }
+.kofi svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
 header nav a { position: relative; color: var(--text); text-decoration: none; padding: 7px 0 10px }
-header nav a::after, .tabs .open::after, .languages button::after { content: ""; display: block; height: 6px; width: 0; background: var(--paint); clip-path: var(--stroke) }
+header nav a::after, .tabs .open::after, .languages button::after, .book nav a::after { content: ""; display: block; height: 6px; width: 0; background: var(--paint); clip-path: var(--stroke) }
 header nav a::after { position: absolute; left: -4px; bottom: 3px; background: var(--muted); transition: width .4s var(--ease) }
 header nav a:hover::after, header nav a[aria-current]::after { width: calc(100% + 8px) }
 header nav a[aria-current] { color: var(--heading); font-weight: 600 }
@@ -57,7 +62,8 @@ header nav a[aria-current]::after { background: var(--paint) }
 .mark { flex: none; margin: -4px 0 }
 .lines { fill: none; stroke: #fff; stroke-width: .75; stroke-linecap: round }
 
-main { padding: 0 max(20px, calc(50% - 570px)) 72px; overflow-x: clip }
+main { flex: 1 0 auto; padding: 0 max(20px, calc(50% - 570px)) 72px; overflow-x: clip }
+main:focus { outline: 0 }
 section { margin-top: 64px }
 section > * + *, .book article > * + *, .columns > div > * + *, li > pre, li > .wide { margin-top: 14px }
 p, li, figcaption { max-width: 70ch }
@@ -205,8 +211,7 @@ li + li { margin-top: 5px }
 .ruler input::-webkit-slider-thumb { appearance: none; width: 18px; height: 22px; border: 0; background: var(--paint); clip-path: polygon(50% 0, 100% 40%, 100% 100%, 0 100%, 0 40%) }
 .ruler input::-moz-range-thumb { width: 18px; height: 22px; border: 0; border-radius: 0; background: var(--paint); clip-path: polygon(50% 0, 100% 40%, 100% 100%, 0 100%, 0 40%) }
 .ruler output { justify-self: center; font-weight: 600; font-variant-numeric: tabular-nums }
-.crop { position: relative; flex: 1; aspect-ratio: 1.86; overflow: hidden; background: var(--rail) }
-.crop img { position: absolute; top: 0; left: 0; width: 215%; max-width: none; height: auto; margin-top: -11% }
+.pairs video { display: block; flex: 1; width: 100%; height: auto; min-height: 0; object-fit: cover; object-position: 0 0; background: var(--rail) }
 
 /* A row is as high as its gear is from the next one, so the gears of a column mesh */
 .chain { display: grid; grid-template: repeat(3, 8em) / 1fr 1fr; grid-auto-flow: column; column-gap: 28px; list-style: none; padding: 0; margin-top: 44px; font-size: 11px }
@@ -251,37 +256,104 @@ li + li { margin-top: 5px }
 .foot .button { cursor: default }
 .tongues + .note { margin-top: 20px }
 
+/* A part that opens. Its row grows from nothing to the height of what is in it */
+.fold summary { position: relative; list-style: none; cursor: pointer; padding: 11px 20px 11px 46px }
+.fold summary::-webkit-details-marker { display: none }
+.fold summary::before { content: ""; position: absolute; left: 20px; top: 20px; width: 9px; height: 12px; background: var(--muted); clip-path: polygon(0 0, 100% 50%, 0 100%); transform: rotate(0deg); transition: transform .4s var(--ease), background-color .2s }
+.fold summary:hover::before, .fold[open] > summary::before { background: var(--paint) }
+.fold[open] > summary::before { transform: rotate(90deg) }
+.fold summary:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--link) }
+.fold::details-content { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .45s var(--ease), opacity .3s, content-visibility .45s allow-discrete }
+.fold[open]::details-content { grid-template-rows: 1fr; opacity: 1 }
+.fold-body { min-height: 0; overflow: hidden }
+.fold-body > div { padding: 4px 24px 22px 46px }
+.fold-body > div > * + *, .fold-body li + li { margin-top: 12px }
+
+.extensions { display: grid; gap: 24px }
+.extension { --cut: 16px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 28px; background: var(--panel); padding-bottom: 10px }
+.extension > .bullet { width: 104px; margin: 28px 0 0 30px; fill: var(--accent) }
+.extension > .bullet .icon { stroke: #fff }
+.extension-text { padding: 26px 30px 20px 0 }
+.extension-text h2 + .note { margin-top: 2px }
+.extension-text .note + p { margin-top: 12px }
+.extension .files { display: flex; flex-wrap: wrap; gap: 14px 40px; list-style: none; padding: 0; margin-top: 18px }
+.extension .files li { display: flex; align-items: center; gap: 14px; margin: 0; max-width: 430px; line-height: 1.4 }
+.extension .files span { text-wrap: balance }
+.columns pre { white-space: pre-wrap }
+.extension small { display: block; color: var(--muted); font-size: 15px }
+.extension .fold { grid-column: 1 / -1; border-top: 1px solid var(--line) }
+.extension summary { padding-left: 58px; font-weight: 600 }
+.extension summary::before { left: 32px; top: 18px }
+.extension .fold-body > div { padding-left: 58px }
+.extension code { overflow-wrap: anywhere }
+.note.after { margin-top: 40px }
+
+/* The comparison. The better side of a row is bright */
+.versus { --cut: 16px; background: var(--panel); margin-top: 22px }
+.versus table { table-layout: fixed }
+.versus :is(th, td) { padding: 11px 26px; border: 0; vertical-align: middle; font-weight: 400; color: var(--muted) }
+.versus th[scope=row] { color: var(--text) }
+.versus :is(th, td):first-child { width: 44% }
+.versus :is(td, th):nth-child(2) { background: var(--rail) }
+.versus tbody tr:not(.kind) + tr:not(.kind) > * { box-shadow: inset 0 1px var(--line) }
+.versus thead th { padding-top: 24px; padding-bottom: 6px; color: var(--heading); font: 600 20px/1.2 "Studio Title", Studio, sans-serif }
+.versus .kind th { padding-top: 26px; padding-bottom: 8px; color: var(--heading); font-weight: 600; font-size: 18px; background: linear-gradient(90deg, transparent 44%, var(--rail) 44% 72%, transparent 72%) }
+.versus tr:last-child > * { padding-bottom: 24px }
+.versus .best { color: var(--heading); font-weight: 600 }
+.yes { display: block; width: 30px; height: 30px; margin: -2px 0; fill: var(--accent) }
+.yes .icon { fill: none; stroke: #fff; stroke-width: 1; stroke-linecap: round; stroke-linejoin: round }
+.no { display: block; width: 16px; height: 3px; margin-left: 7px; background: var(--button-hover) }
+
 .steps > li { max-width: none }
 .steps > li + li { margin-top: 26px }
 .steps table { width: auto }
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 28px 40px; align-items: start }
 .columns > * { margin: 0 !important; min-width: 0 }
 .columns h3 { padding-top: 14px }
-pre { background: var(--field); padding: 14px 16px; overflow-x: auto; font-size: 15px; line-height: 1.6 }
+pre { background: var(--field); padding: 14px 16px; overflow-x: auto; overscroll-behavior-x: contain; font-size: 15px; line-height: 1.6 }
 code { font-family: ui-monospace, "Cascadia Mono", Menlo, "DejaVu Sans Mono", monospace; font-size: .88em }
 :not(pre) > code { background: var(--rail); padding: 1px 5px; overflow-wrap: anywhere }
 code.short { white-space: nowrap }
-.wide { overflow-x: auto }
+.wide { overflow-x: auto; overscroll-behavior-x: contain }
 table { border-collapse: collapse; width: 100% }
 th, td { text-align: left; vertical-align: top; padding: 9px 16px 9px 0; border-bottom: 1px solid var(--border) }
 td code { overflow-wrap: anywhere }
-@media (max-width: 640px) {
-    .files :is(tbody, tr, td) { display: block }
-    .files thead { position: absolute; clip-path: inset(50%) }
-    .files tr { padding: 14px 0; border-bottom: 1px solid var(--border) }
-    .files td { border: 0; padding: 4px 0 }
-}
-
 .book { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 48px; margin-top: 40px }
 .book nav { position: sticky; top: 20px; align-self: start; max-height: calc(100vh - 40px); overflow-y: auto; font-size: 15px }
 .book nav ul { list-style: none; padding: 0 }
-.book nav a { color: var(--muted); text-decoration: none; display: block; padding: 3px 0 }
-.book nav a:hover { color: var(--heading) }
+.book nav a { width: fit-content; color: var(--muted); text-decoration: none; display: block; padding: 3px 0 }
+.book nav a::after { height: 5px; margin: 0 0 -5px -3px; transition: width .4s var(--ease) }
+.book nav a:hover, .book nav [aria-current] { color: var(--heading) }
+.book nav [aria-current]::after { width: calc(100% + 6px) }
 .book nav .level3 { padding-left: 14px }
 .book nav li { margin: 0 }
+.book nav li:has([href^="#dps-"]) + li:not(:has([href^="#dps-"])) { margin-top: 18px }
 .book article h2 { margin-top: 48px }
 .book article h3 { margin-top: 32px }
 article img { max-width: 100%; height: auto }
+
+.group { margin-top: 46px }
+.book .group > h2, .book .fold h3 { margin: 0 }
+.group .fold { --cut: 10px; background: var(--panel) }
+.group .fold + .fold { margin-top: 8px }
+.group .fold summary { transition: background-color .2s }
+.group .fold summary:hover { background: var(--line) }
+.fold h3 { font: 600 17px/1.4 Studio, system-ui, sans-serif }
+.fold h3 span { color: var(--muted); font-weight: 400 }
+.fold summary p { max-width: none; color: var(--muted); font-size: 16px; line-height: 1.45 }
+.fold summary .hit { margin-top: 5px; color: var(--text); font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.usage code { display: block; background: var(--field); padding: 10px 14px }
+.fold table { font-size: 16px }
+.search { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 18px; background: var(--background); padding: 14px 0; margin-top: 18px }
+.search .field { flex: 1 }
+.search input { appearance: none }
+.search input::placeholder { color: var(--muted); opacity: 1 }
+.search output { position: absolute; right: 16px; color: var(--muted); background: var(--field); padding-left: 10px }
+.search ~ .group:not([hidden]) { margin-top: 32px }
+.search ~ .group ~ .group { margin-top: 46px }
+html:has(.search) { scroll-padding-top: 88px }
+.searching .group:has(.fold) > :not(h2, .fold) { display: none }
+::highlight(found) { background: var(--paint); color: var(--on-paint) }
 
 footer { background: var(--header); color: var(--muted); padding: 28px max(20px, calc(50% - 570px)); font-size: 15px }
 footer p { max-width: none }
@@ -290,7 +362,11 @@ footer p + p { margin-top: 8px }
 @media (prefers-reduced-motion: no-preference) {
     html { scroll-behavior: smooth }
     header nav a[aria-current]::after { view-transition-name: stroke }
+    ::view-transition { pointer-events: none }
     ::view-transition-group(*) { animation-duration: .4s; animation-timing-function: var(--ease) }
+    /* The new page comes over the old one. With both half clear, the background would shine through for a moment */
+    ::view-transition-old(root) { animation: none; mix-blend-mode: normal }
+    ::view-transition-new(root) { animation: arrive .24s ease-out both; mix-blend-mode: normal }
 
     @supports not (view-transition-name: none) {
         header nav a[aria-current]::after { animation: pull .8s var(--ease) }
@@ -298,9 +374,11 @@ footer p + p { margin-top: 8px }
 }
 @media (prefers-reduced-motion: reduce) {
     *, ::before, ::after { transition: none !important }
+    .fold::details-content { transition: none }
 }
 @view-transition { navigation: auto }
 @keyframes pull { from { width: 0 } }
+@keyframes arrive { from { opacity: 0 } }
 
 @media (max-width: 1400px) {
     .train { font-size: 13px; left: calc(100% - 186px); top: calc(100% + 46px) }
@@ -314,17 +392,35 @@ footer p + p { margin-top: 8px }
     /* The window stays in view above the list */
     .tongues { display: block }
     .sample { top: 8px; z-index: 1; padding: 12px 12px 16px; margin-bottom: 20px }
-    header nav { margin-left: 0; gap: 0 16px }
+    header nav { order: 3; width: 100%; margin-left: 0; gap: 0 16px }
+    .button.kofi { margin-left: auto }
+    .extension { grid-template-columns: minmax(0, 1fr) }
+    .extension > .bullet { width: 72px; margin: 22px 0 0 20px }
+    .extension-text { padding: 14px 20px 18px }
+    .extension summary { padding-left: 46px }
+    .extension summary::before { left: 20px }
+    .extension .fold-body > div, .fold-body > div { padding: 4px 20px 20px }
+    .versus :is(th, td) { padding: 10px 14px }
+    .versus :is(th, td):first-child { width: 40% }
+    .versus .kind th { background: linear-gradient(90deg, transparent 40%, var(--rail) 40% 70%, transparent 70%) }
     section { margin-top: 48px }
     .studio, .pairs, .book, .tongues { grid-template-columns: minmax(0, 1fr) }
     .chain { grid-template: repeat(6, 8em) / 1fr }
     .stage { order: -1; padding: 24px 16px }
     .studio form { padding: 20px 18px }
     .book { gap: 24px }
-    .book nav { position: static; max-height: 220px; background: var(--rail); padding: 10px 14px }
+    .book nav { position: relative; top: 0; max-height: 220px; background: var(--rail); padding: 10px 14px }
+    /* The search is the shorter way there */
+    .book:has(.search) nav { display: none }
 }
 
 @media (max-width: 520px) {
+    header { column-gap: 12px }
+    .home { font-size: 17px }
+    .kofi span { display: none }
+    .versus { font-size: 15px }
+    .versus :is(th, td) { padding: 9px 10px }
+    .versus thead th { font-size: 16px }
     .tabs { gap: 14px; font-size: 14px }
     .page { grid-template-columns: minmax(0, 148px) minmax(0, 1fr) }
     .sheet { padding: 14px 12px }

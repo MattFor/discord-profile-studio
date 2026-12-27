@@ -4,8 +4,6 @@ A free desktop program that designs Discord Rich Presence, profile widgets and w
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Discord Profile Studio","url":"https://dps.mattfor.com/","description":"A desktop program that designs Discord Rich Presence, profile widgets and whole profiles beside a live preview.","applicationCategory":"DesignApplication","operatingSystem":"Windows, macOS, Linux","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"license":"https://opensource.org/license/mit","author":{"@type":"Person","name":"MattFor","url":"https://mattfor.com"}}
 </script>
-<script type="module" src="{{card}}"></script>
-<script type="module" src="{{start}}"></script>
 <!-- body -->
 <section class="intro">
 <h1>Design a Discord profile beside its preview</h1>
@@ -105,23 +103,25 @@ aria-label="A recording of the window: a presence, the favourites, a widget and 
 <input type="range" id="hour" min="0" max="1435" step="5" value="600" aria-label="Time of day">
 <output id="clock" for="hour">10:00</output>
 </div>
-<figcaption><b>Automatic switching.</b> A favourite appears in its hours, when its program runs, or in turn with
-others. Drag the time to see the next one.</figcaption>
+<figcaption>Favourites can change by the hour, with the program that runs, or in turns. Drag the time to try it.</figcaption>
 </figure>
 <figure class="plate">
-<div class="crop"><picture><source srcset="/images/gifs-light.webp" media="(prefers-color-scheme: light)"><img src="/images/gifs-dark.webp" width="1232" height="764" loading="lazy" alt="Ten favourite GIFs of space, as the window shows them"></picture></div>
-<figcaption><b>Favourite GIFs.</b> The GIFs that a Discord account keeps as links play here, and become files before the
-links stop working.</figcaption>
+<video id="gifs" width="500" height="316" muted loop playsinline preload="none" poster="/images/gifs.webp"
+aria-label="Favourite GIFs of space that play in the window">
+<source src="/images/gifs.webm" type="video/webm" media="(prefers-color-scheme: dark)">
+<source src="/images/gifs.mp4" type="video/mp4" media="(prefers-color-scheme: dark)">
+<source src="/images/gifs-light.webm" type="video/webm">
+<source src="/images/gifs-light.mp4" type="video/mp4"></video>
+<figcaption>Discord only keeps links to favourite GIFs, and those die. The studio plays them and saves the files.</figcaption>
 </figure>
 </div>
 <ul class="chain">
-<li>{{bullet music 0}}<p><b>Music.</b> A desktop player, such as Spotify or VLC, shows its song with the look of a favourite.</p></li>
-<li>{{bullet browser 1}}<p><b>Browser.</b> The <a href="/extension.html">extension</a> shows what a site plays.</p></li>
-<li>{{bullet tray 2}}<p><b>Tray.</b> The presence stays after the window closes. The studio can start at login.</p></li>
-<li>{{bullet terminal 3}}<p><b>Scripts and AI agents.</b> There are <a href="/commands.html">commands</a> for all of it, and
-<a href="/programs.html">other programs</a> can show a presence.</p></li>
-<li>{{bullet key 4}}<p><b>Bot tokens.</b> They stay in the store of the system, such as the Windows Credential Manager.</p></li>
-<li>{{bullet copy 5}}<p><b>CustomRP.</b> Its presets open here. <a href="/customrp.html">What else is different</a></p></li>
+<li>{{bullet music 0}}<p>Shows the song from Spotify, VLC and most other players</p></li>
+<li>{{bullet browser 1}}<p>Shows what a browser tab plays, with an <a href="/extensions.html">extension</a></p></li>
+<li>{{bullet tray 2}}<p>Runs in the tray, and starts at login if wanted</p></li>
+<li>{{bullet terminal 3}}<p>Has <a href="/commands.html">commands</a> for scripts and a <a href="/programs.html#ai-agents-mcp">server</a> for AI agents</p></li>
+<li>{{bullet key 4}}<p>Leaves bot tokens in the password store of the system</p></li>
+<li>{{bullet copy 5}}<p>Opens <a href="/customrp.html#move">CustomRP presets</a></p></li>
 </ul>
 </section>
 

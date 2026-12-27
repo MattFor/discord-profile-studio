@@ -1,24 +1,27 @@
+import time
 import tkinter as tk
+from bisect import bisect_right
 from collections import Counter
 from collections.abc import Callable, Sequence
+from itertools import accumulate
 from threading import Event as Flag
 from tkinter import font as tkfont, ttk
 from typing import TYPE_CHECKING
 
 from download_gifs import Event
-from PIL import Image, ImageTk
+from PIL import Image, ImageOps, ImageTk
 
 from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import StudioError
 from discord_profile_studio.core.language import tr
 from discord_profile_studio.core.paths import cache_dir
-from discord_profile_studio.gui import theme
+from discord_profile_studio.gui import motion, theme
 from discord_profile_studio.gui.components.background import run_in_background
 from discord_profile_studio.gui.components.entry import bind_select_all
 from discord_profile_studio.gui.components.status_bar import sentence
 from discord_profile_studio.gui.favourites.item import shorten
 from discord_profile_studio.gui.files import open_files, open_folder
-from discord_profile_studio.gui.preview.images import ImageStore
+from discord_profile_studio.gui.preview.images import ImageStore, shaped
 from discord_profile_studio.storage import gifs
 from discord_profile_studio.storage.gifs import Gif
 
@@ -28,7 +31,12 @@ if TYPE_CHECKING:
 COLUMNS, ROWS = 5, 4
 PAGE = COLUMNS * ROWS
 TILE = (132, 92)
+CORNER = 6
 VIEW = (320, 300)
+# Pictures of a GIF that a tile keeps, a whole page of them has to fit into the memory
+LOOP = 100
+MOVES = 2
+TURN_MS = 30
 POLL_MS = 200
 SEARCH_MS = 200
 HELP = "https://dps.mattfor.com/guide.html#favourite-gifs"
@@ -36,6 +44,22 @@ EMPTY = tr(
     "Discord keeps only links to favourite GIFs, and many links stop working. A list from Discord "
     "brings the GIFs here, to view them and to save them as files."
 )
+
+
+# A GIF that plays in its tile, by the clock that all tiles share
+class Reel:
+    def __init__(self, master: tk.Misc, frames: list[tuple[Image.Image, int]]) -> None:
+        self.frames = [frame for frame, _ in frames]
+        self.ends = list(accumulate(stays for _, stays in frames))
+        self.photo = ImageTk.PhotoImage(self.frames[0], master=master)
+        self.at = 0
+
+    def turn(self, now: float) -> None:
+        at = bisect_right(self.ends, now % self.ends[-1])
+
+        if at != self.at:
+            self.photo.paste(self.frames[at])
+            self.at = at
 
 
 # The favourite GIFs of the Discord account, in a window beside the studio
@@ -65,6 +89,10 @@ class GifWindow(tk.Toplevel):
         self.reel: list[tuple[Image.Image, int]] = []
         self.drawn: ImageTk.PhotoImage | None = None
         self.play_job: str | None = None
+        # The saved GIFs on this page, None for one that does not move
+        self.reels: dict[Path, Reel | None] = {}
+        self.loading: bool = False
+        self.turn_job: str | None = None
         # Set to end the run that saves, None while none runs
         self.saving: Flag | None = None
         self.ended: Counter[str] = Counter()
@@ -201,6 +229,8 @@ class GifWindow(tk.Toplevel):
     def _draw(self) -> None:
         self.images.wanted.clear()
         page = self.shown[self.first : self.first + PAGE]
+        files = {self.files.get(gif.stem) for gif in page}
+        self.reels = {file: reel for file, reel in self.reels.items() if file in files}
 
         for i, tile in enumerate(self.tiles):
             if i >= len(page):
@@ -209,8 +239,15 @@ class GifWindow(tk.Toplevel):
 
             gif = page[i]
             address = gifs.picture(gif, large=False)
-            source = self.files.get(gif.stem) or (None if gif.expired else address)
-            image = None if source is None else self.images.rounded(source, TILE, 6)
+            file = self.files.get(gif.stem)
+            source = file or (None if gif.expired else address)
+            reel = self.reels.get(file) if file else None
+
+            if reel is not None:
+                image = reel.photo
+            else:
+                image = None if source is None else self.images.rounded(source, TILE, CORNER)
+
             tile.configure(
                 image=image or self.blank,
                 text=f"{shorten(gif.name, self.font, TILE[0])}\n{self._state(gif, source)}",
@@ -233,6 +270,52 @@ class GifWindow(tk.Toplevel):
             else ""
         )
         self._controls()
+        self._load_reels(page)
+
+    # One after the other, a page of long ones would take every core
+    def _load_reels(self, page: list[Gif]) -> None:
+        if self.loading or not motion.enabled():
+            return
+
+        files = (self.files.get(gif.stem) for gif in page)
+        left = [
+            file
+            for file in files
+            if file and file not in self.reels and file.suffix.lower() in gifs.MOVING
+        ]
+
+        if not left:
+            return
+
+        file = left[0]
+        self.loading = True
+
+        def work() -> list[tuple[Image.Image, int]]:
+            return list(gifs.frames(file, lambda image: shaped(image, TILE, CORNER), LOOP))
+
+        def loaded(result: list[tuple[Image.Image, int]] | Exception) -> None:
+            self.loading = False
+            # A broken file keeps the look that its still picture has
+            frames = [] if isinstance(result, Exception) else result
+            self.reels[file] = Reel(self, frames) if len(frames) >= MOVES else None
+            self._draw()
+
+            if self.turn_job is None:
+                self._turn_reels()
+
+        run_in_background(self, work, loaded, "dps-gif-tile")
+
+    def _turn_reels(self) -> None:
+        reels = [reel for reel in self.reels.values() if reel is not None]
+        self.turn_job = (
+            self.after(TURN_MS, self._turn_reels) if reels and motion.enabled() else None
+        )
+
+        if self.winfo_viewable():
+            now = time.monotonic() * 1000
+
+            for reel in reels:
+                reel.turn(now)
 
     def _dead(self, gif: Gif) -> bool:
         return gif.expired and gif.stem not in self.files
@@ -247,7 +330,7 @@ class GifWindow(tk.Toplevel):
         if source is None:
             return tr("Video")
 
-        return tr("No picture") if self.images.has_failed(str(source), TILE, 6) else ""
+        return tr("No picture") if self.images.has_failed(str(source), TILE, CORNER) else ""
 
     def _controls(self) -> None:
         gif, busy = self.picked, self.saving is not None
@@ -285,7 +368,8 @@ class GifWindow(tk.Toplevel):
         cache = self.images.cache
 
         def work() -> list[tuple[Image.Image, int]]:
-            return list(gifs.frames(gifs.playable(gif, file, cache, VIEW[0]), VIEW))
+            path = gifs.playable(gif, file, cache, VIEW[0])
+            return list(gifs.frames(path, lambda image: ImageOps.contain(image, VIEW)))
 
         def loaded(result: list[tuple[Image.Image, int]] | Exception) -> None:
             if self.picked != gif:
@@ -444,5 +528,9 @@ class GifWindow(tk.Toplevel):
             self.saving.set()
 
         self._unpick()
+
+        if self.turn_job is not None:
+            self.after_cancel(self.turn_job)
+
         self.images.close()
         self.destroy()

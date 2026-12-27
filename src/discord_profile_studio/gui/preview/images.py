@@ -233,7 +233,7 @@ def _rounded(cache: AssetCache, source: Source, size: Size, radius: int) -> Imag
     box = (size, size) if isinstance(size, int) else size
 
     if isinstance(source, Path):
-        return _shaped(_open(source, box), box, radius)
+        return shaped(_open(source, box), box, radius)
 
     client_id, key = ("", source) if isinstance(source, str) else source
     url = rpc_assets.icon_url(client_id, key)
@@ -253,11 +253,11 @@ def _rounded(cache: AssetCache, source: Source, size: Size, radius: int) -> Imag
 
         raise
 
-    return _shaped(image, box, radius)
+    return shaped(image, box, radius)
 
 
 # Discord keeps the top of a faded picture, and the middle of any other
-def _shaped(image: Image.Image, box: tuple[int, int], radius: int) -> Image.Image:
+def shaped(image: Image.Image, box: tuple[int, int], radius: int) -> Image.Image:
     image = ImageOps.fit(image, box, centering=(0.5, 0.0 if radius == FADED else 0.5))
     image.putalpha(ImageChops.multiply(image.getchannel("A"), mask(box, radius)))
 

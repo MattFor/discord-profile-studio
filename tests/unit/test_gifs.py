@@ -4,7 +4,7 @@ from pathlib import Path
 from threading import Event as Flag
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageOps
 
 from discord_profile_studio.core import config
 from discord_profile_studio.core.config import Settings
@@ -38,6 +38,10 @@ def listed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         encoding="utf-8",
     )
     return path
+
+
+def small(image: Image.Image) -> Image.Image:
+    return ImageOps.contain(image, (30, 30))
 
 
 def moving(path: Path, count: int = 3) -> Path:
@@ -95,7 +99,7 @@ def test_the_picture_of_a_link(source: str, small: str | None, large: str | None
 
 
 def test_the_frames_fit_and_keep_their_time(tmp_path: Path):
-    found = list(gifs.frames(moving(tmp_path / "a.gif"), (30, 30)))
+    found = list(gifs.frames(moving(tmp_path / "a.gif"), small))
     assert [(frame.size, stays) for frame, stays in found] == [((30, 15), 50)] * 3
 
 
@@ -103,7 +107,7 @@ def test_a_huge_picture_is_not_decoded(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setattr(gifs, "MAX_PIXELS", 100)
 
     with pytest.raises(StorageError, match="more than 100 pixels"):
-        list(gifs.frames(moving(tmp_path / "a.gif"), (30, 30)))
+        list(gifs.frames(moving(tmp_path / "a.gif"), small))
 
 
 def test_a_saved_file_plays_without_a_download(tmp_path: Path):
