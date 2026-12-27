@@ -67,7 +67,7 @@ page. Report a problem in the [issues](https://github.com/MattFor/discord-profil
 
 ## Removal
 
-An installed studio goes as any other program of the system. The Python package:
+As any other program of the system. The Python package:
 
 ```bash
 dps menu remove
