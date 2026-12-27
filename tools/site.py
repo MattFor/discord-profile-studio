@@ -7,9 +7,11 @@ import re
 import shutil
 import subprocess
 import sys
+from dataclasses import asdict
 from html import escape
 from pathlib import Path
 from typing import Any
+from zipfile import ZipFile
 
 # Comes with rich, which Typer needs
 from markdown_it import MarkdownIt
@@ -18,8 +20,10 @@ from markdown_it.token import Token
 from discord_profile_studio.gui.components.icons import ICONS
 from discord_profile_studio.models import ActivityType, Favourite, Presence, Widget
 from discord_profile_studio.models.profile import Profile
+from discord_profile_studio.models.widget import FieldType
 from discord_profile_studio.storage.document import from_text
 from discord_profile_studio.storage.serializers import presence_from_dict
+from discord_profile_studio.widgets.design import Stat, design as lay_out
 from discord_profile_studio.widgets.display import Content, content
 
 ROOT = Path(__file__).parents[1]
@@ -87,11 +91,11 @@ MAP = (
     ("Save", "the-bottom-row", 900, 724, 220, 46),
 )
 MENU = {
-    "guide.html": "Guide",
-    "designs.html": "Designs",
-    "addons.html": "Addons",
     "customrp.html": "Why not CustomRP",
+    "addons.html": "Addons",
     "commands.html": "Commands",
+    "designs.html": "Designs",
+    "guide.html": "Guide",
 }
 # The scripts of a page, which run each time it opens
 SCRIPTS = {
@@ -183,6 +187,22 @@ def packages() -> None:
 
     for file in (ROOT / "dist").glob("discord-profile-studio*.zip"):
         shutil.copy(file, OUT / "download")
+
+    # Firefox looks here for a newer one
+    signed = OUT / "download/discord-profile-studio.xpi"
+
+    with ZipFile(signed) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+
+    update = {
+        "version": manifest["version"],
+        "update_link": f"{ADDRESS}/download/{signed.name}",
+        "update_hash": f"sha256:{hashlib.sha256(signed.read_bytes()).hexdigest()}",
+    }
+    gecko = manifest["browser_specific_settings"]["gecko"]["id"]
+    (OUT / "download/firefox-updates.json").write_text(
+        json.dumps({"addons": {gecko: {"updates": [update]}}}, indent=2) + "\n", encoding="utf-8"
+    )
 
 
 # Text of other people: Markdown without HTML, and links to the web only
@@ -327,6 +347,7 @@ SIGNS = {
     "cup": "M5 9h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 10.500h1.500a2.500 2.500 0 0 1 0 5H16"
     "M8.500 3.500v2.500M12.500 3.500v2.500",
     "check": "M5 12.500l4.500 4.500L19 7.500",
+    "addon": "M4 8h4.200a2.300 2.300 0 1 1 3.600 0H16v4.200a2.300 2.300 0 1 1 0 3.600V20H4z",
     "key": "M11.500 12.500a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM11.500 12.500H21"
     "M17.500 12.500v4M21 12.500v3",
 }
@@ -460,14 +481,17 @@ def wheel(name: str) -> str:
     )
 
 
-# The brush of the logo, with bristles that bend. Its handle there stops behind the gear
-def brush() -> str:
-    metal, *hair = re.findall(r"<path[^>]*/>", tools())[1:4]
-    return (
-        '<svg class="brush" id="brush" viewBox="30 5 125 125" aria-hidden="true">'
-        f'<g class="hair">{"".join(hair)}</g>'
-        '<path stroke="#6f7893" stroke-width="15" stroke-linecap="round" d="M70 71 146 147"/>'
-        f"{metal}</svg>"
+# A round brush that lies on the x axis, with the point of its hair at 0. The page bends the hair
+BRUSH = (ROOT / "tools/brush.svg").read_text(encoding="utf-8")
+
+
+# Both lower parts of a widget as the program lays them out. The page fills in the words
+def layouts() -> str:
+    stats: list[Stat] = [(str(place), FieldType.TEXT) for place in (1, 2, 3)]
+    made = {"stats": lay_out(stats), "progress": lay_out([])}
+
+    return json.dumps(
+        {name: {at: asdict(part) for at, part in one.items()} for name, one in made.items()}
     )
 
 
@@ -818,7 +842,8 @@ def main() -> None:
     packages()
     shelf = addons()
     tiles = [addon(name, entry) for name, entry in shelf.items()]
-    fill = {"languages": languages(), "train": train(TRAIN), "rail": rail(), "brush": brush()}
+    fill = {"languages": languages(), "train": train(TRAIN), "rail": rail(), "brush": BRUSH}
+    fill |= {"layouts": layouts()}
     fill |= {"addons": "\n".join(tiles), "two addons": "\n".join(tiles[:2])}
     fill |= {"yes": YES, "no": NO}
     made = {name: design(name, about) for name, about in DESIGNS}

@@ -136,8 +136,10 @@ test('the scripts run on the allowed sites, also in a page that is open already'
     const plain = (value) => JSON.parse(JSON.stringify(value));
 
     assert.deepEqual(plain(studio.pages), {
-        registered: [{ id: 'player', matches: ['https://music.example/*', 'https://film.example/*'], js }],
-        injected: [{ target: { tabId: 7 }, files: js }]
+        registered: [
+            { id: 'player', matches: ['https://music.example/*', 'https://film.example/*'], js, world: 'ISOLATED' }
+        ],
+        injected: [{ target: { tabId: 7 }, files: js, world: 'ISOLATED' }]
     });
 
     await studio.revoke('music.example');
@@ -146,6 +148,20 @@ test('the scripts run on the allowed sites, also in a page that is open already'
     await studio.revoke('film.example');
     assert.equal(studio.pages.registered.length, 0);
     assert.equal(studio.pages.injected.length, 2);
+});
+
+test('YouTube gets a script more, in the page itself', async () => {
+    const studio = await browserWith({ 'music.example': 'Listening', 'www.youtube.com': 'Watching' });
+    const [, youtube] = studio.pages.registered;
+
+    assert.deepEqual([...youtube.matches], ['https://www.youtube.com/*']);
+    assert.deepEqual(
+        studio.pages.injected.map(({ files, world }) => [files.at(-1), world]),
+        [
+            ['player.js', 'ISOLATED'],
+            ['youtube.js', 'MAIN']
+        ]
+    );
 });
 
 test('a page that wakes the script is shown once the sites are read', async () => {

@@ -17,7 +17,14 @@ widgets and the text of a profile, and shows each change as Discord draws it.</p
 
 <section class="plate studio" aria-labelledby="try">
 <form id="card-form" autocomplete="off">
-<h2 id="try">A card to edit</h2>
+<div class="switch">
+<h2 id="try">Try it here</h2>
+<div class="choice" role="group" aria-label="What to edit">
+<button type="button" data-form="card" aria-pressed="true">Activity card</button>
+<button type="button" data-form="widget" aria-pressed="false">Widget</button>
+</div>
+</div>
+<fieldset id="card-fields">
 <div class="pair">
 <label>Type
 <span class="field"><select name="type"><option value="0">Playing</option><option value="2">Listening</option><option value="3">Watching</option><option value="5">Competing</option></select></span></label>
@@ -34,14 +41,59 @@ widgets and the text of a profile, and shows each change as Discord draws it.</p
 <label>Link of the button
 <span class="field"><input name="link" type="url" maxlength="512" value="https://relaxy.xyz/"></span></label>
 </div>
+</fieldset>
+<fieldset id="widget-fields" hidden disabled>
+<div class="pair">
+<label>Name
+<span class="field"><input name="widget-name" maxlength="128" value="Relaxy!" required></span></label>
+<label>Lower part
+<span class="field"><select name="widget-below"><option value="stats">Statistics</option><option value="progress">Progress</option></select></span></label>
+</div>
+<div class="pair">
+<label>Title
+<span class="field"><input name="widget-title" maxlength="128" value="Level 42" required></span></label>
+<label>Subtitle
+<span class="field"><input name="widget-subtitle" maxlength="128" value="Every feature is free" required></span></label>
+</div>
+<div data-below="stats">
+<div class="pair three">
+<label>Statistic 1
+<span class="field"><input name="label-1" maxlength="32" value="Songs" required></span></label>
+<label>Statistic 2
+<span class="field"><input name="label-2" maxlength="32" value="Tickets"></span></label>
+<label>Statistic 3
+<span class="field"><input name="label-3" maxlength="32" value="Days here"></span></label>
+</div>
+<div class="pair three">
+<label>Value 1
+<span class="field"><input name="value-1" maxlength="32" value="318" required></span></label>
+<label>Value 2
+<span class="field"><input name="value-2" maxlength="32" value="27"></span></label>
+<label>Value 3
+<span class="field"><input name="value-3" maxlength="32" value="640"></span></label>
+</div>
+</div>
+<div data-below="progress" hidden>
+<div class="pair three wide-first">
+<label>Goal
+<span class="field"><input name="goal" maxlength="128" value="Level 43"></span></label>
+<label>Done
+<span class="field"><input name="progress" type="number" min="0" value="640"></span></label>
+<label>Out of
+<span class="field"><input name="progress_max" type="number" min="1" value="1000"></span></label>
+</div>
+<label>Text below the goal
+<span class="field"><input name="goal_details" maxlength="128" value="Talk, play music and help out"></span></label>
+</div>
+</fieldset>
 <div class="pair">
 <label>Picture
 <span class="field file"><input name="picture" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></span></label>
-<label class="tick"><input name="time" type="checkbox" checked> Show the time since the start</label>
+<label class="tick" id="tick"><input name="time" type="checkbox" checked> Show the time since the start</label>
 </div>
 <p class="buttons"><button class="button strong" id="save">Save as a favourite</button></p>
-<p class="note">The studio opens the file with File &gt; Import. A picture from this computer stays in this browser: Discord takes
-one from a web address or from the Developer Portal.</p>
+<p class="note">Discord Profile Studio opens the file with File &gt; Import. A picture from this computer stays in this
+browser: Discord takes one from a web address or from the Developer Portal.</p>
 </form>
 <div class="stage" aria-live="off">
 <div class="card" id="card">
@@ -57,24 +109,28 @@ one from a web address or from the Developer Portal.</p>
 </div>
 <a class="card-button" id="card-button" href="https://relaxy.xyz/" target="_blank" rel="noopener">Invite Relaxy!</a>
 </div>
+<div class="card widget hero" id="widget" hidden>
+<div class="card-head">
+<img class="card-hero" src="/images/relaxy.png" alt="">
+<p class="card-top"><img src="/images/relaxy.png" width="16" height="16" alt=""> <span data-show="widget-name"></span></p>
+<p class="card-title" data-show="widget-title"></p>
+<p data-show="widget-subtitle"></p>
 </div>
-</section>
-
-<section>
-<div class="head">
-<div>
-<h2>Designs to start from</h2>
-<p>Download saves a design, and File &gt; Import... makes it a favourite.</p>
+<div class="card-foot">
+<dl id="widget-stats"></dl>
+<div id="widget-goal" hidden>
+<progress id="widget-progress"></progress>
+<p class="card-goal"><b data-show="goal"></b> <span id="widget-count"></span></p>
+<p data-show="goal_details"></p>
 </div>
-<a class="button" href="/designs.html">All 12 designs</a>
 </div>
-<div class="designs row">
-{{some}}
 </div>
+</div>
+<script type="application/json" id="layouts">{{layouts}}</script>
 </section>
 
 <section class="film">
-<h2>The window at work</h2>
+<h2>Watch it for yourself</h2>
 <video id="film" width="1120" height="770" muted loop playsinline preload="none"
 aria-label="A recording of the window: a presence, the favourites, a widget and a profile">
 <source src="/images/window.webm" type="video/webm" media="(prefers-color-scheme: dark)">
@@ -94,42 +150,27 @@ aria-label="A recording of the window: a presence, the favourites, a widget and 
 </section>
 
 <section>
-<h2>Without a click</h2>
-<div class="pairs">
-<figure class="plate day">
-<div class="stage">
-<div class="turns" id="turns">
-<div data-from="360" data-until="480">{{card morning-run}}</div>
-<div data-from="480" data-until="780">{{card deep-work}}</div>
-<div data-from="1020" data-until="1380">{{card side-b}}</div>
-<p data-from="-1" data-until="-1">No presence at this time</p>
+<div class="head">
+<div>
+<h2>Why not CustomRP?</h2>
+<p>Because it stops at the activity card.<br>
+Discord Profile Studio goes on to the widgets and the whole profile.</p>
 </div>
+<a class="button" href="/customrp.html">Full comparison</a>
 </div>
-<div class="ruler">
-<div class="spans" id="spans" aria-hidden="true"></div>
-<input type="range" id="hour" min="0" max="1435" step="5" value="600" aria-label="Time of day">
-<output id="clock" for="hour">10:00</output>
-</div>
-<figcaption>Favourites can change by the hour, with the program that runs, or in turns. Drag the time to try it.</figcaption>
-</figure>
-<figure class="plate">
-<video id="gifs" width="500" height="316" muted loop playsinline preload="none"
-aria-label="Favourite GIFs that play in the window">
-<source src="/images/gifs.webm" type="video/webm" media="(prefers-color-scheme: dark)">
-<source src="/images/gifs.mp4" type="video/mp4" media="(prefers-color-scheme: dark)">
-<source src="/images/gifs-light.webm" type="video/webm">
-<source src="/images/gifs-light.mp4" type="video/mp4"></video>
-<figcaption>Discord only keeps links to favourite GIFs, and those die. The studio plays them and saves the files.</figcaption>
-</figure>
-</div>
-<ul class="chain">
-<li>{{bullet music 0}}<p>Shows the song from Spotify, VLC and most other players</p></li>
-<li>{{bullet browser 1}}<p>Shows what a browser tab plays, with the <a href="/addons/now-playing.html">Now Playing</a> addon</p></li>
-<li>{{bullet tray 2}}<p>Runs in the tray, and starts at login if wanted</p></li>
-<li>{{bullet terminal 3}}<p>Has <a href="/commands.html">commands</a> for scripts and a <a href="/programs.html#ai-agents-mcp">server</a> for AI agents</p></li>
-<li>{{bullet key 4}}<p>Leaves bot tokens in the password store of the system</p></li>
-<li>{{bullet copy 5}}<p>Opens <a href="/customrp.html#move">CustomRP presets</a></p></li>
-</ul>
+<div class="plate versus"><table>
+<thead><tr><td></td><th scope="col">Discord Profile Studio</th><th scope="col">CustomRP</th></tr></thead>
+<tbody>
+<tr><th scope="row">Addons</th><td>{{yes}}Any program, script or browser extension can put anything on the profile. <a href="/addons.html">Ready ones</a> are on this site</td><td>{{no}}</td></tr>
+<tr><th scope="row">Live preview</th><td>{{yes}}Shows the card as Discord draws it, with each key</td><td>{{no}}</td></tr>
+<tr><th scope="row">Profile widgets</th><td>{{yes}}Designs them, fills them in and sends them to Discord</td><td>{{no}}</td></tr>
+<tr><th scope="row">The whole profile</th><td>{{yes}}Saves sets of name, pronouns, description and pictures, and changes between them</td><td>{{no}}</td></tr>
+<tr><th scope="row">Automatic changes</th><td>{{yes}}By the hour, with the program that runs, or in turns</td><td>{{no}}</td></tr>
+<tr><th scope="row">Songs and videos</th><td>{{yes}}From Spotify, VLC, most other players and browser tabs</td><td>{{no}}</td></tr>
+<tr><th scope="row">Several presences at once</th><td>{{yes}}On one profile, from one window</td><td>A second copy, for a second account</td></tr>
+<tr><th scope="row">Systems</th><td>{{yes}}Windows, macOS and Linux</td><td>Windows</td></tr>
+</tbody>
+</table></div>
 </section>
 
 <section>
@@ -162,24 +203,56 @@ language.</p>
 </section>
 
 <section>
+<h2>Without a click</h2>
+<div class="pairs">
+<figure class="plate day">
+<div class="stage">
+<div class="turns" id="turns">
+<div data-from="360" data-until="480">{{card morning-run}}</div>
+<div data-from="480" data-until="780">{{card deep-work}}</div>
+<div data-from="1020" data-until="1380">{{card side-b}}</div>
+<p data-from="-1" data-until="-1">No presence at this time</p>
+</div>
+</div>
+<div class="ruler">
+<div class="spans" id="spans" aria-hidden="true"></div>
+<input type="range" id="hour" min="0" max="1435" step="5" value="600" aria-label="Time of day">
+<output id="clock" for="hour">10:00</output>
+</div>
+<figcaption>Favourites can change by the hour, with the program that runs, or in turns. Drag the time to try it.</figcaption>
+</figure>
+<figure class="plate">
+<video id="gifs" width="500" height="316" muted loop playsinline preload="none"
+aria-label="Favourite GIFs that play in the window">
+<source src="/images/gifs.webm" type="video/webm" media="(prefers-color-scheme: dark)">
+<source src="/images/gifs.mp4" type="video/mp4" media="(prefers-color-scheme: dark)">
+<source src="/images/gifs-light.webm" type="video/webm">
+<source src="/images/gifs-light.mp4" type="video/mp4"></video>
+<figcaption>Discord only keeps links to favourite GIFs, and those die. The studio plays them and saves the files.</figcaption>
+</figure>
+</div>
+<ul class="chain">
+<li>{{bullet addon 0}}<p><b>Addons</b><span>Any program can put <a href="/addons.html">anything</a> on the profile</span></p></li>
+<li>{{bullet music 1}}<p><b>Songs</b><span>From Spotify, VLC, most other players and browser tabs</span></p></li>
+<li>{{bullet tray 2}}<p><b>Tray</b><span>Works without a window, and starts at login if wanted</span></p></li>
+<li>{{bullet terminal 3}}<p><b>Commands</b><span>For <a href="/commands.html">scripts</a>, with a
+<a href="/programs.html#ai-agents-mcp">server</a> for AI agents</span></p></li>
+<li>{{bullet key 4}}<p><b>Bot tokens</b><span>Stay in the password store of the system</span></p></li>
+<li>{{bullet copy 5}}<p><b>CustomRP presets</b><span>Open as <a href="/customrp.html#move">favourites</a></span></p></li>
+</ul>
+</section>
+
+<section>
 <div class="head">
 <div>
-<h2>Why not CustomRP?</h2>
-<p>Because it stops at the activity card. The studio goes on to the widgets and the whole profile.</p>
+<h2>Designs to start from</h2>
+<p>Download saves a design, and File &gt; Import... makes it a favourite.</p>
 </div>
-<a class="button" href="/customrp.html">Full comparison</a>
+<a class="button" href="/designs.html">All 12 designs</a>
 </div>
-<div class="plate versus"><table>
-<thead><tr><td></td><th scope="col">Discord Profile Studio</th><th scope="col">CustomRP</th></tr></thead>
-<tbody>
-<tr><th scope="row">A preview that follows each key</th><td>{{yes}}</td><td>{{no}}</td></tr>
-<tr><th scope="row">Profile widgets</th><td>{{yes}}</td><td>{{no}}</td></tr>
-<tr><th scope="row">Whole profiles, saved and ready to change</th><td>{{yes}}</td><td>{{no}}</td></tr>
-<tr><th scope="row">The window on macOS and Linux</th><td>{{yes}}</td><td>{{no}}</td></tr>
-<tr><th scope="row">Changes by the hour, or with the program that runs</th><td>{{yes}}</td><td>{{no}}</td></tr>
-<tr><th scope="row">Songs from players and browser tabs</th><td>{{yes}}</td><td>{{no}}</td></tr>
-</tbody>
-</table></div>
+<div class="designs row">
+{{some}}
+</div>
 </section>
 
 <section>

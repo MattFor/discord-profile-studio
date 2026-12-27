@@ -15,7 +15,8 @@ if (!globalThis.watching) {
             return null;
         }
 
-        return describe(media ?? null, metadata, document.title, Date.now() / 1000);
+        const next = document.documentElement.dataset.dpsNext;
+        return describe(media ?? null, metadata, document.title, Date.now() / 1000, next);
     };
 
     const forget = () => {

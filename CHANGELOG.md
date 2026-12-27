@@ -81,6 +81,7 @@
 - `--json` on `dps fav list`, `dps widget list`, `dps widget show`, `dps auth status` and `dps auth list`.
 - A Windows archive on each release page that needs no Python: extract it and start `Discord Profile Studio.exe`.
 - [dps.mattfor.com](https://dps.mattfor.com) has the guide, a card to edit and a search through the commands.
+- The browser extension shows on YouTube if the video loops, or if the playlist loops or is shuffled.
 - [Addons](https://dps.mattfor.com/addons.html) put more on the profile, such as the song in a browser tab or a focus
   timer. They are programs, scripts or browser extensions, and a form takes those of other authors.
 - A browser extension for Firefox 140, Chrome 120 and their forks (Edge, Brave, Vivaldi, Opera, Waterfox) shows what a
