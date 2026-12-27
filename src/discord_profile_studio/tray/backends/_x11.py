@@ -1,5 +1,6 @@
 # pystray draws its X11 window without transparency, which leaves black corners and stray colours
 # around the icon, and it never asks for the clicks on it
+import logging
 import time
 from collections.abc import Callable
 from functools import partial
@@ -13,6 +14,14 @@ from Xlib.error import BadDrawable
 RIGHT = 3
 MIN_SIZE = 24
 ALPHA_DEPTH = 32
+
+
+# No fault: GNOME has no tray, and a panel can start after the studio. pystray adds a traceback
+def surprising(record: logging.LogRecord) -> bool:
+    return record.getMessage() != "Failed to dock icon"
+
+
+logging.getLogger("pystray._base").addFilter(surprising)
 
 
 # X11 wants the colours already multiplied by the alpha. A tray without transparency ignores the

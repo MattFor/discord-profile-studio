@@ -293,8 +293,29 @@ window in that language.</p>
 
 <section id="install">
 <h2>Install</h2>
+<!-- released -->
+<p>A presence shows while the Discord desktop app runs.</p>
+<div class="systems">
+<div class="plate" data-system="Windows">
+<h3>Windows</h3>
+<p class="buttons"><a class="button" href="{{files}}-windows-x64-setup.exe">Installer</a> <a class="button" href="{{files}}-windows-x64.zip">Portable</a></p>
+<p class="note">Windows 10 or newer. Windows does not know the publisher yet: click More info, then Run anyway.</p>
+</div>
+<div class="plate" data-system="Mac">
+<h3>macOS</h3>
+<p class="buttons"><a class="button" href="{{files}}-macos-arm64.dmg">Apple chip</a> <a class="button" href="{{files}}-macos-x64.dmg">Intel</a></p>
+<p class="note">Drag the app to Applications. The first start needs System Settings &gt; Privacy &amp; Security &gt; Open Anyway.</p>
+</div>
+<div class="plate" data-system="Linux">
+<h3>Linux</h3>
+<p class="buttons"><a class="button" href="{{files}}-linux-x86_64.AppImage">AppImage</a> <a class="button" href="{{files}}-linux-x86_64.deb">.deb</a> <a class="button" href="{{files}}-linux-x86_64.rpm">.rpm</a></p>
+<p class="note">The AppImage runs on any distribution from 2022 or newer, after <code>chmod +x</code>.</p>
+</div>
+</div>
+<h3>With uv</h3>
+<!-- end -->
 <p>The studio needs Python 3.12 or newer. <a href="https://docs.astral.sh/uv/">uv</a> brings Python itself when it is
-missing. A presence shows while the Discord desktop app runs.</p>
+missing.<!-- before --> A presence shows while the Discord desktop app runs.<!-- end --></p>
 <ol class="steps">
 <li>Install uv in a terminal, with the line for the system:
 <div class="wide"><table>
@@ -307,6 +328,8 @@ missing. A presence shows while the Discord desktop app runs.</p>
 uvx --from discord-profile-studio dps menu install</code></pre></li>
 <li>Start Discord Profile Studio from the application menu. A quick guide shows the parts of the window.</li>
 </ol>
+<p>On Linux, letters look rough with the Python of uv. With <code>--python /usr/bin/python3</code> after
+<code>uv tool install</code> the studio uses the one of the system, which needs its Tk package.</p>
 <p><code>uv tool upgrade discord-profile-studio</code> brings a new version, and
 <code>uv tool uninstall discord-profile-studio</code> removes the studio.</p>
 </section>

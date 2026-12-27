@@ -166,9 +166,12 @@ def test_a_tray_without_transparency_still_shows_the_icon(tray: Any, clicks: lis
     assert until(lambda: (panel.picture(icon) or b"-")[:3] == bytes(3))
 
 
-def test_a_tray_that_starts_later_gets_the_icon(tray: Any, clicks: list[object]):
+def test_a_tray_that_starts_later_gets_the_icon(
+    tray: Any, clicks: list[object], caplog: pytest.LogCaptureFixture
+):
     start(tray, clicks)
     until(lambda: (tray._icon is not None and tray._icon.visible) or None)
+    assert "Failed to dock" not in caplog.text
     panel = Panel(alpha=True)
     icon = until(panel.docked)
 

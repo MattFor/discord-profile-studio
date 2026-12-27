@@ -96,6 +96,24 @@ def test_install_finds_the_script_of_a_user_install(scripts: Path):
     assert manifest.host_script() == str(script)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="an AppImage is for Linux")
+def test_an_appimage_gets_a_link_with_the_name_of_the_script(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(manifest, "data_dir", lambda: tmp_path / "data")
+    monkeypatch.setattr(manifest, "firefox", lambda: FolderHosts(tmp_path / "hosts"))
+    monkeypatch.setattr(manifest, "chromium", list)
+
+    # The second one is a newer file, at another place
+    for image in (tmp_path / "old.AppImage", tmp_path / "new.AppImage"):
+        monkeypatch.setattr(manifest, "appimage", lambda image=image: str(image))
+        link = Path(manifest.host_script())
+        assert (link.name, link.readlink()) == (manifest.SCRIPT, image)
+
+    manifest.remove()
+    assert not link.is_symlink()
+
+
 def test_install_ignores_a_script_in_the_current_folder(
     scripts: Path, monkeypatch: pytest.MonkeyPatch
 ):

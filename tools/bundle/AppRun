@@ -1,0 +1,11 @@
+#!/bin/sh
+# One file for all programs: called as dps or dps-browser-host it is that program. Else it opens the
+# window, or gives its words to dps
+programs=$(dirname "$(readlink -f "$0")")/usr/lib/discord-profile-studio
+
+case "${ARGV0##*/}" in
+    dps | dps-browser-host) exec "$programs/${ARGV0##*/}" "$@" ;;
+esac
+
+[ $# -gt 0 ] || exec "$programs/Discord Profile Studio"
+exec "$programs/dps" "$@"

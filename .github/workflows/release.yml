@@ -80,7 +80,7 @@ jobs:
           body_path: notes/notes.md
           files: |
             dist/*
-            windows/*
+            installers-*/*
           # The markers of PEP 440: a, b, c or rc, pre and dev, also written in full. A post
           # release has none of them
           prerelease: >-

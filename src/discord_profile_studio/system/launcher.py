@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import sysconfig
@@ -12,6 +13,14 @@ BUNDLED = bool(getattr(sys, "frozen", False))
 WINDOW_SCRIPT = TITLE if BUNDLED else "discord-profile-studio-gui"
 # As Tk writes it, with a capital
 WINDOW_CLASS = "Discord-profile-studio"
+
+
+# The one file of an AppImage. The programs in it are in a folder that is gone when it ends. The
+# folder is compared because a terminal that is an AppImage hands its own variables on
+def appimage() -> str | None:
+    folder = os.environ.get("APPDIR")
+    inside = BUNDLED and folder and Path(sys.executable).is_relative_to(folder)
+    return os.environ.get("APPIMAGE") if inside else None
 
 
 # Only where pip puts it: a search of PATH takes one from the current folder on Windows
@@ -33,12 +42,18 @@ def installed_script(name: str) -> Path | None:
 
 # dps itself, for a part that runs in a process of its own
 def program_command() -> list[str]:
+    if image := appimage():
+        return [image]
+
     script = installed_script("dps") if BUNDLED else None
     return [str(script)] if script else [sys.executable, "-m", "discord_profile_studio"]
 
 
 # Opens the window, without a console on Windows
 def window_command() -> list[str]:
+    if image := appimage():
+        return [image, "gui"]
+
     script = installed_script(WINDOW_SCRIPT)
 
     if script is not None:

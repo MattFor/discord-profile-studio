@@ -24,10 +24,25 @@ size and the quick guide, and saves no layout. The favourites and the settings a
 `make site` builds [dps.mattfor.com](https://dps.mattfor.com) into `dist/site`, from the pages in `site` and the texts in
 `docs`. It needs [uv](https://docs.astral.sh/uv/).
 
-## Windows program
+## Installers
 
-`pyinstaller tools/windows.spec`, run on Windows with [PyInstaller](https://pyinstaller.org), puts the studio and its own
-Python into `dist`. CI builds it for each pull request, and a release carries it as a zip archive.
+`pyinstaller tools/bundle/bundle.spec` puts the studio and its own Python into `dist`, for the system that it runs on. It
+needs `pip install '.[mcp]' pyinstaller`. The other files in `tools/bundle` pack the result:
+
+| System  | File          | Result                                                          |
+|---------|---------------|-----------------------------------------------------------------|
+| Windows | `windows.iss` | Installer, with [Inno Setup](https://jrsoftware.org/isinfo.php) |
+| Linux   | `linux.sh`    | AppImage, `.deb` and `.rpm`                                     |
+
+macOS needs no more than `hdiutil`. CI builds, installs and starts all of them for each pull request, and a release
+carries them.
+
+After a release, `stores.py` writes the files for winget, Homebrew and the AUR into `dist/stores`:
+
+```bash
+gh release download v1.0.0 -D dist
+python tools/bundle/stores.py 1.0.0
+```
 
 ## Translations
 

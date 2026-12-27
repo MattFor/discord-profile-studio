@@ -1,0 +1,25 @@
+name: discord-profile-studio
+arch: amd64
+version: ${VERSION}
+version_schema: none
+section: utils
+maintainer: MattFor <mattfor@relaxy.xyz>
+description: Design Discord Rich Presence and profile widgets in a window with a live preview.
+homepage: https://dps.mattfor.com
+license: MIT
+contents:
+  - src: build/linux/root/
+    dst: /
+    type: tree
+# All else is in the bundle. The numbers are those of the system that CI builds on
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.35)
+      - libfontconfig1
+      - libxcb1
+  rpm:
+    depends:
+      - libc.so.6(GLIBC_2.35)(64bit)
+      - libfontconfig.so.1()(64bit)
+      - libxcb.so.1()(64bit)

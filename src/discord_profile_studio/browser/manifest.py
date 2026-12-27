@@ -2,7 +2,8 @@ import json
 from pathlib import Path
 
 from discord_profile_studio.core.exceptions import ConfigError
-from discord_profile_studio.system.launcher import installed_script
+from discord_profile_studio.core.paths import data_dir
+from discord_profile_studio.system.launcher import appimage, installed_script
 from discord_profile_studio.system.native_messaging import chromium, firefox
 
 # The same names stand in extension/manifest.json and extension/background.js
@@ -13,7 +14,18 @@ CHROME_EXTENSION_ID = "jfnjfegbmicledmnefgakkmammmnmebd"
 SCRIPT = "dps-browser-host"
 
 
+# A browser starts a path without words after it, so an AppImage gets the name of the script
+def _link() -> Path:
+    return data_dir() / SCRIPT
+
+
 def host_script() -> str:
+    if image := appimage():
+        _link().parent.mkdir(parents=True, exist_ok=True)
+        _link().unlink(missing_ok=True)
+        _link().symlink_to(image)
+        return str(_link())
+
     path = installed_script(SCRIPT)
 
     if path is None:
@@ -46,5 +58,6 @@ def install() -> list[Path]:
 
 # False when no browser was set up
 def remove() -> bool:
+    _link().unlink(missing_ok=True)
     removed = [hosts.remove(HOST) for hosts in (firefox(), *chromium())]
     return any(removed)
