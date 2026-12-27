@@ -345,10 +345,11 @@ def test_a_client_over_the_limit_is_closed_at_once(
 ):
     monkeypatch.setattr(single_instance, "MAX_SESSIONS", 1)
 
-    with Client(first.address) as silent, Client(first.address) as refused:
+    with Client(first.address) as silent:
         assert silent.poll(1)
 
-        with pytest.raises((EOFError, OSError)):  # noqa: PT012
+        # On Windows the pipe can close while the client still opens it
+        with pytest.raises((EOFError, OSError)), Client(first.address) as refused:  # noqa: PT012
             if refused.poll(1):
                 refused.recv_bytes()
 

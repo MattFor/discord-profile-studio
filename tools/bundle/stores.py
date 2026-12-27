@@ -71,7 +71,7 @@ CASK = """cask "discord-profile-studio" do
   desc "Design, save and switch Discord profiles"
   homepage "https://dps.mattfor.com/"
 
-  depends_on macos: ">= :big_sur"
+  depends_on macos: :big_sur
 
   app "Discord Profile Studio.app"
   binary "#{{appdir}}/Discord Profile Studio.app/Contents/MacOS/dps"
