@@ -8,12 +8,73 @@ export default function start() {
     const parts = [...document.querySelectorAll("#film-parts button")];
     const starts = parts.map((part) => Number(part.dataset.start));
     const brush = document.getElementById("brush");
-    const hair = brush.querySelector(".hair");
+    const track = brush.parentElement;
+    const hair = [...brush.querySelectorAll(".hair")];
+    const lines = [...brush.querySelectorAll(".lines")];
+    const shine = brush.querySelector(".shine");
     // Stopped by hand: the recording stays still when it comes back into view
     let stopped = calm.matches, chapter = -1, frame = 0, last = 0;
     // The brush is pulled to the end of the paint. It works back and forth while the recording plays
-    const at = { x: null, y: 0, fast: 0, down: 0, stroke: 0, work: 0 };
-    const PULL = 150, SLOW = 21, STROKES = 1.25, REACH = 13;
+    const at = { x: null, y: 0, fast: 0, down: 0, stroke: 0, work: 0, tip: 0, whip: 0, high: false, wet: 0 };
+    const PULL = 150, SLOW = 21, STROKES = 1.1, REACH = 15, FALL = 520;
+    const tip = { x: 0, y: 0 };
+    let drops = [];
+
+    // The hair from its metal to the tip. The tip can be elsewhere, and the belly follows it halfway
+    function bend(x, y) {
+        const go = (px, py, part) => `${(px + x * part).toFixed(1)} ${(py + y * part).toFixed(1)}`;
+        const upper = `${go(15, -12, 0.35)} ${go(8, -4, 0.8)} ${go(0, 0, 1)}`;
+        const lower = `${go(8, 4, 0.8)} ${go(15, 12, 0.35)}`;
+        const outline = `M37-10.5C33-13.5 29-15 24-14C${upper}C${lower} 24 14C29 15 33 13.5 37 10.5Z`;
+        const strands = [-1, 0, 1].map(
+            (side) => `M36 ${side * 5.7}C28 ${side * 8} ${go(16, side * 6, 0.4)} ${go(5, side * 1.2, 0.9)}`,
+        );
+        hair.forEach((path) => path.setAttribute("d", outline));
+        lines.forEach((path) => path.setAttribute("d", strands.join("")));
+        shine.setAttribute("d", `M27-10C22-10.5 ${go(16, -8, 0.4)} ${go(11, -4.5, 0.7)}`);
+    }
+
+    // Paint that leaves the tip, thrown the way the brush goes
+    function spill(count, way) {
+        for (let i = 0; i < count; i += 1) {
+            const dot = document.createElement("i");
+            const size = 2.5 + Math.random() ** 2 * 4.5;
+            dot.className = "drop";
+            dot.style.width = dot.style.height = `${size}px`;
+            track.append(dot);
+            drops.push({
+                dot,
+                x: tip.x - size / 2,
+                y: tip.y - size / 2,
+                right: way * (30 + Math.random() * 90) + (Math.random() - 0.5) * 70,
+                down: -50 - Math.random() * 130,
+                left: 0.55 + Math.random() * 0.4,
+            });
+        }
+    }
+
+    function fall(passed) {
+        drops = drops.filter((drop) => {
+            drop.left -= passed;
+            drop.down += FALL * passed;
+            drop.x += drop.right * passed;
+            drop.y += drop.down * passed;
+
+            if (drop.left <= 0) {
+                drop.dot.remove();
+                return false;
+            }
+
+            // Longer the faster it is, and gone at the end
+            const speed = Math.hypot(drop.right, drop.down), small = Math.min(drop.left * 5, 1);
+            const turn = Math.atan2(drop.down, drop.right);
+            const long = small * (1 + speed / 420);
+            const place = `translate(${drop.x}px, ${drop.y}px)`;
+            drop.dot.style.transform = `${place} rotate(${turn}rad) scale(${long}, ${small})`;
+            return true;
+        });
+    }
+
 
     function paint(now) {
         const passed = Math.min((now - last) / 1000, 0.032);
@@ -37,13 +98,37 @@ export default function start() {
         const far = Math.hypot(x - at.x, y - at.y);
         const work = calm.matches ? 0 : at.work * Math.max(1 - far / 40, 0);
         const along = Math.sin(at.stroke), way = Math.cos(at.stroke);
-        const lift = Math.min(far * 0.3, 44) + Math.max(-way, 0) * 3 * work;
-        const lean = Math.max(Math.min(at.fast * 0.035, 24), -24) + way * 15 * work;
-        brush.style.translate = `${at.x + (along - 1) * REACH * work}px ${at.y - lift}px`;
+        const lift = Math.min(far * 0.3, 44) + Math.max(-way, 0) ** 2 * 5 * work;
+        const lean = Math.max(Math.min(at.fast * 0.03, 20), -20) + way * 9 * work;
+        tip.x = at.x + (along - 1) * REACH * work;
+        tip.y = at.y - lift;
+        brush.style.translate = `${tip.x}px ${tip.y}px`;
         brush.style.rotate = `${lean}deg`;
-        // The bristles stay behind the hand
-        hair.style.transform = `rotate(${-way * 34 * work - lean * 0.4}deg) scale(${1 + Math.max(way, 0) * 0.16 * work})`;
-        return far + Math.abs(at.fast) + at.work > 0.4;
+
+        // The tip stays behind the hand, like a spring, and presses flat on the way forward
+        const drag = calm.matches ? 0 : -way * 13 * work - Math.max(Math.min(at.fast * 0.05, 15), -15);
+        at.whip += ((drag - at.tip) * 420 - at.whip * 22) * passed;
+        at.tip += at.whip * passed;
+        const flat = Math.max(way, 0) * 3 * work;
+        bend(at.tip * 0.7 + flat, -at.tip * 0.7 + flat);
+
+        // A few drops with each stroke, and a splash where the brush comes down
+        at.wet += passed * work * Math.max(way, 0) * 16;
+
+        if (at.wet > 1) {
+            at.wet = 0;
+            spill(1, 1);
+        }
+
+        if (far > 60) {
+            at.high = true;
+        } else if (at.high && far < 9) {
+            at.high = false;
+            spill(calm.matches ? 0 : 14, Math.sign(at.fast) * 0.4);
+        }
+
+        fall(passed);
+        return far + Math.abs(at.fast) + at.work + drops.length > 0.4;
     }
 
     function follow(time = performance.now()) {
