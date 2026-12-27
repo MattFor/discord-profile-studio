@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>com.mattfor.discord-profile-studio</id>
   <name>Discord Profile Studio</name>
-  <summary>Design Discord Rich Presence and profile widgets</summary>
+  <summary>Design, save and switch Discord profiles</summary>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
   <developer id="com.mattfor">
@@ -13,8 +13,9 @@
     <ul>
       <li>Rich Presence cards with pictures, buttons, a party and a timer</li>
       <li>Profile widgets, from the design to Discord</li>
-      <li>Whole profiles to save and change</li>
+      <li>Any number of whole profiles, to save and switch</li>
       <li>Favourites that change by the hour, with the program that runs or with the song that plays</li>
+      <li>Addons: programs, scripts and browser extensions that show their own cards</li>
     </ul>
   </description>
   <launchable type="desktop-id">discord-profile-studio.desktop</launchable>

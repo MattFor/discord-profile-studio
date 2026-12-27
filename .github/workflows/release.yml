@@ -71,16 +71,27 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       # Each artifact goes to a folder of its name
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
 
+      - name: Checksums
+        run: |
+          mkdir files
+          mv dist/* installers-*/* files
+          cd files
+          sha256sum -- * > SHA256SUMS
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: files/SHA256SUMS
+
       - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           body_path: notes/notes.md
-          files: |
-            dist/*
-            installers-*/*
+          files: files/*
           # The markers of PEP 440: a, b, c or rc, pre and dev, also written in full. A post
           # release has none of them
           prerelease: >-

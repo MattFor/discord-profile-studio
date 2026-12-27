@@ -3,8 +3,8 @@
 [![CI](https://github.com/MattFor/discord-profile-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/MattFor/discord-profile-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A CLI-driven Tkinter studio for designing Discord Rich Presence and profile widgets, with a live preview beside the
-editor.
+Discord profiles worth a second look. Design, save and switch whole profiles on Windows, macOS and Linux, with Rich
+Presence, widgets, addons and an MCP server.
 
 ![The studio window: the preview follows each letter typed, shows other favourites under the pointer, updates a widget statistic and changes the profile](https://raw.githubusercontent.com/MattFor/discord-profile-studio/master/docs/images/showcase.gif)
 
@@ -21,17 +21,20 @@ The window speaks 63 languages. [dps.mattfor.com](https://dps.mattfor.com) has t
 
 ## Requirements
 
-Windows, Linux or macOS, and Python 3.12 or newer with Tk. On Linux, Tk is a package of its own: `python3-tk` on Debian
-and Ubuntu, `python3-tkinter` on Fedora. The Discord desktop app must run to show a presence.
+Windows 10, macOS 11 or a Linux distribution from 2022, or newer. The Discord desktop app must run to show a presence.
 
 ## Install
 
+The [newest release](https://github.com/MattFor/discord-profile-studio/releases/latest) has an installer and a portable
+`.zip` for Windows, a `.dmg` for macOS, and an AppImage, `.deb`, `.rpm` and portable `.tar.gz` for Linux. With Homebrew
+or [Python](docs/window.md#requirements):
+
 ```bash
-pipx install git+https://github.com/MattFor/discord-profile-studio
+brew install --cask MattFor/tap/discord-profile-studio
+
+pipx install discord-profile-studio
 dps menu install  # adds the studio to the application menu
 ```
-
-`uv tool install` takes the same address.
 
 ## Usage
 
@@ -44,20 +47,16 @@ dps menu install  # adds the studio to the application menu
 
 ![The Design widget page with a name and three statistics, and the finished widget card with their values beside it](https://raw.githubusercontent.com/MattFor/discord-profile-studio/master/docs/images/widget.png)
 
-Name up to six statistics, then fill in their values. Send layout, Publish layout and Push widgets put the widget on
-Discord. Discord offers widgets only to games that are claimed in the Developer Portal and have the Social SDK enabled.
+Name up to six statistics and fill in their values. Discord offers widgets only to games that are claimed in the Developer Portal and have the Social SDK enabled.
 
 ### Terminal
 
 ```bash
 dps fav save Coding -c 123456789012345678 -d "Writing docs"         # save a favourite
 dps presence apply Coding                                           # show it on Discord
-dps presence status                                                 # what is shown now
 dps presence clear                                                  # stop it
 dps widget design Coding 123456789012345678 --stat Commits:number   # give it a widget
 ```
-
-Lists and states also print as JSON for scripts, with `--json`.
 
 ### Help
 
@@ -67,6 +66,8 @@ page. Report a problem in the [issues](https://github.com/MattFor/discord-profil
 [![Support MattFor on Ko-fi](https://img.shields.io/badge/Ko--fi-Support_MattFor-465686?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/mattfor)
 
 ## Removal
+
+An installed studio goes as any other program of the system. The Python package:
 
 ```bash
 dps menu remove

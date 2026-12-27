@@ -5,7 +5,8 @@ is also in the window: choose Help > User guide, or press F1.
 
 ## Requirements
 
-- Python 3.12 or newer with Tk. See the README for the install.
+- The files of a release bring everything along. The Python package needs Python 3.12 or newer with Tk. On Linux, Tk is a
+  package of its own: `python3-tk` on Debian and Ubuntu, `python3-tkinter` on Fedora, `tk` on Arch.
 - To show a presence, run the Discord desktop app on the same computer.
 - A presence needs a client ID. It is the Application ID of an application in the Discord Developer Portal. Create the
   application there and copy the number from its General Information page.

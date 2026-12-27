@@ -5,14 +5,14 @@ build-backend = "hatchling.build"
 [project]
 name = "discord-profile-studio"
 dynamic = ["version"]
-description = "CLI and Tkinter studio for designing Discord Rich Presence and profile widgets."
+description = "Discord profiles worth a second look. Design, save and switch whole profiles on Windows, macOS and Linux, with Rich Presence, widgets, addons and an MCP server."
 readme = "README.md"
 requires-python = ">=3.12"
 license = { file = "LICENSE" }
 authors = [{ name = "MattFor", email = "mattfor@relaxy.xyz" }, { name = "KamilKlimas" }]
-keywords = ["discord", "rich-presence", "rpc", "tkinter", "cli", "customrp", "tray"]
+keywords = ["discord", "rich-presence", "discord-widgets", "discord-profile", "customrp", "mcp", "tkinter", "cli"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
     "Environment :: X11 Applications",
     "Intended Audience :: End Users/Desktop",
