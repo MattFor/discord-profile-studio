@@ -37,6 +37,13 @@ needs `pip install '.[mcp]' pyinstaller`. The other files in `tools/bundle` pack
 macOS needs no more than `hdiutil`. CI builds, installs and starts all of them for each pull request, and a release
 carries them.
 
+After a release, `stores.py` writes the files for winget, Homebrew and the AUR into `dist/stores`:
+
+```bash
+gh release download v1.0.0 -D dist
+python tools/bundle/stores.py 1.0.0
+```
+
 ## Translations
 
 The texts of the window are in `site/languages/CODE.json`, one file for each language: the English text, then the
