@@ -61,28 +61,35 @@ one from a web address or from the Developer Portal.</p>
 </section>
 
 <section>
+<div class="head">
+<div>
 <h2>Designs to start from</h2>
 <p>Download saves a design, and File &gt; Import... makes it a favourite.</p>
+</div>
+<a class="button" href="/designs.html">All 12 designs</a>
+</div>
 <div class="designs row">
 {{some}}
 </div>
-<p class="buttons"><a class="button" href="/designs.html">All 12 designs</a></p>
 </section>
 
 <section class="film">
 <h2>The window at work</h2>
-<video id="film" width="1120" height="770" muted loop playsinline preload="none" poster="/images/window.webp"
+<video id="film" width="1120" height="770" muted loop playsinline preload="none"
 aria-label="A recording of the window: a presence, the favourites, a widget and a profile">
 <source src="/images/window.webm" type="video/webm" media="(prefers-color-scheme: dark)">
 <source src="/images/window.mp4" type="video/mp4" media="(prefers-color-scheme: dark)">
 <source src="/images/window-light.webm" type="video/webm">
 <source src="/images/window-light.mp4" type="video/mp4"></video>
+<div class="track">
 <ol id="film-parts">
 <li><button type="button" data-start="0">{{wheel application}}<b>Presence</b></button></li>
 <li><button type="button" data-start="4.2">{{wheel favourite}}<b>Favourites</b></button></li>
 <li><button type="button" data-start="8.9">{{wheel widget}}<b>Widgets</b></button></li>
 <li><button type="button" data-start="14.4">{{wheel profile}}<b>Profiles</b></button></li>
 </ol>
+{{brush}}
+</div>
 <p><button type="button" class="button" id="film-toggle">Play</button></p>
 </section>
 
@@ -106,8 +113,8 @@ aria-label="A recording of the window: a presence, the favourites, a widget and 
 <figcaption>Favourites can change by the hour, with the program that runs, or in turns. Drag the time to try it.</figcaption>
 </figure>
 <figure class="plate">
-<video id="gifs" width="500" height="316" muted loop playsinline preload="none" poster="/images/gifs.webp"
-aria-label="Favourite GIFs of space that play in the window">
+<video id="gifs" width="500" height="316" muted loop playsinline preload="none"
+aria-label="Favourite GIFs that play in the window">
 <source src="/images/gifs.webm" type="video/webm" media="(prefers-color-scheme: dark)">
 <source src="/images/gifs.mp4" type="video/mp4" media="(prefers-color-scheme: dark)">
 <source src="/images/gifs-light.webm" type="video/webm">
@@ -117,12 +124,62 @@ aria-label="Favourite GIFs of space that play in the window">
 </div>
 <ul class="chain">
 <li>{{bullet music 0}}<p>Shows the song from Spotify, VLC and most other players</p></li>
-<li>{{bullet browser 1}}<p>Shows what a browser tab plays, with an <a href="/extensions.html">extension</a></p></li>
+<li>{{bullet browser 1}}<p>Shows what a browser tab plays, with the <a href="/addons/now-playing.html">Now Playing</a> addon</p></li>
 <li>{{bullet tray 2}}<p>Runs in the tray, and starts at login if wanted</p></li>
 <li>{{bullet terminal 3}}<p>Has <a href="/commands.html">commands</a> for scripts and a <a href="/programs.html#ai-agents-mcp">server</a> for AI agents</p></li>
 <li>{{bullet key 4}}<p>Leaves bot tokens in the password store of the system</p></li>
 <li>{{bullet copy 5}}<p>Opens <a href="/customrp.html#move">CustomRP presets</a></p></li>
 </ul>
+</section>
+
+<section>
+<div class="head">
+<div>
+<h2>Addons</h2>
+<p>An addon can put anything on the profile. It can be a program, a script or a browser extension, in any
+language.</p>
+</div>
+<a class="button" href="/addons.html">All addons</a>
+</div>
+<div class="designs row">
+{{two addons}}
+<article class="plate design make">
+<div class="stage"><pre><code>{
+  "cmd": "show",
+  "favourite": "Coding",
+  "presence": {
+    "details": "Chapter 3"
+  }
+}</code></pre></div>
+<div class="design-text">
+<h3><a href="/addons.html#make">Make one</a></h3>
+<p class="note">Any program that can write a line of text</p>
+<p>These few words change the card on Discord. The studio does the rest.</p>
+<p class="buttons"><a class="button" href="/addons.html#make">Try it</a></p>
+</div>
+</article>
+</div>
+</section>
+
+<section>
+<div class="head">
+<div>
+<h2>Why not CustomRP?</h2>
+<p>Because it stops at the activity card. The studio goes on to the widgets and the whole profile.</p>
+</div>
+<a class="button" href="/customrp.html">Full comparison</a>
+</div>
+<div class="plate versus"><table>
+<thead><tr><td></td><th scope="col">Discord Profile Studio</th><th scope="col">CustomRP</th></tr></thead>
+<tbody>
+<tr><th scope="row">A preview that follows each key</th><td>{{yes}}</td><td>{{no}}</td></tr>
+<tr><th scope="row">Profile widgets</th><td>{{yes}}</td><td>{{no}}</td></tr>
+<tr><th scope="row">Whole profiles, saved and ready to change</th><td>{{yes}}</td><td>{{no}}</td></tr>
+<tr><th scope="row">The window on macOS and Linux</th><td>{{yes}}</td><td>{{no}}</td></tr>
+<tr><th scope="row">Changes by the hour, or with the program that runs</th><td>{{yes}}</td><td>{{no}}</td></tr>
+<tr><th scope="row">Songs from players and browser tabs</th><td>{{yes}}</td><td>{{no}}</td></tr>
+</tbody>
+</table></div>
 </section>
 
 <section>

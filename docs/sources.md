@@ -9,11 +9,11 @@ such as the title of a song. So first save a favourite with a client ID, in the 
 
 `dps presence status` and the window show only favourites, not these presences.
 
-[Extensions](https://dps.mattfor.com/extensions.html) has ready ones to download. Anyone can submit one there.
+[Addons](https://dps.mattfor.com/addons.html) has ready ones to download. Anyone can submit one there.
 
 ## The browser extension
 
-The extension shows what a site plays: title, artist, cover and time. It has no access to any site until one is
+The addon Now Playing shows what a site plays: title, artist, cover and time. It has no access to any site until one is
 allowed, and it works only on `https` sites.
 
 | Browser                                       | Version | File                                                                                                    |
@@ -194,9 +194,9 @@ input("Enter stops the presence")
 
 `dps fav show NAME` prints a favourite with these fields.
 
-To share the program, submit it with the [form](https://github.com/MattFor/discord-profile-studio/issues/new?template=extension.yml).
-After a review it is on the [Extensions](https://dps.mattfor.com/extensions.html) page. The
-[focus timer](https://github.com/MattFor/discord-profile-studio/blob/master/site/extensions/focus-timer/focus-timer.py)
+To share the program, submit it with the [form](https://github.com/MattFor/discord-profile-studio/issues/new?template=addon.yml).
+If it is verified and proven safe, it is added to the [Addons](https://dps.mattfor.com/addons.html). The
+[Focus Timer](https://github.com/MattFor/discord-profile-studio/blob/master/site/addons/focus-timer/focus-timer.py)
 there is a short example.
 
 The browser extension uses the same requests through native messaging: the browser starts `dps-browser-host`, and the

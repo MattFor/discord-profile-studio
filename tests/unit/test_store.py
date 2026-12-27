@@ -1,4 +1,4 @@
-# The extensions of the website, and the tool that puts submissions there
+# The addons of the website, and the tool that puts submissions there
 import importlib.util
 import json
 from pathlib import Path
@@ -10,8 +10,8 @@ import pytest
 from typer.testing import CliRunner
 
 ROOT = Path(__file__).parents[2]
-ENTRIES = sorted((ROOT / "site/extensions").glob("*/extension.json"))
-FORM = ROOT / ".github/ISSUE_TEMPLATE/extension.yml"
+ENTRIES = sorted((ROOT / "site/addons").glob("*/addon.json"))
+FORM = ROOT / ".github/ISSUE_TEMPLATE/addon.yml"
 FILE = "https://github.com/someone/dice/releases/download/v1.0.0/dice.zip"
 BODY = f"""### Name
 
@@ -125,7 +125,7 @@ def test_a_submission_is_shown_and_then_published_as_it_was_read(
     assert run(store.app, ["add", "7"], input="n\n").exit_code == 1
     assert run(store.app, ["add", "7"], input="y\n").exit_code == 0
     assert len(fetched) == 2
-    entry = json.loads((tmp_path / "shelf/dice/extension.json").read_text(encoding="utf-8"))
+    entry = json.loads((tmp_path / "shelf/dice/addon.json").read_text(encoding="utf-8"))
     assert entry["files"] == {"dice.zip": "Windows and Linux", "dice.py": "macOS"}
     assert entry["install"] == ["Unpack it.", "Run `dice.py`."]
     assert (entry["author"], entry["about"]) == ("someone", "Shows the last throw on the profile.")
@@ -157,5 +157,5 @@ def test_own_files_go_in_with_a_few_questions(store: ModuleType, tmp_path: Path)
     done = CliRunner().invoke(store.app, ["add", str(file)], input=told)
 
     assert done.exit_code == 0, done.output
-    entry = json.loads((tmp_path / "shelf/clock/extension.json").read_text(encoding="utf-8"))
+    entry = json.loads((tmp_path / "shelf/clock/addon.json").read_text(encoding="utf-8"))
     assert (entry["author"], entry["kind"], entry["install"]) == ("MattFor", "program", ["Run it."])

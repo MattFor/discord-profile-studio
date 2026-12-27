@@ -60,11 +60,12 @@ export default function book() {
         return;
     }
 
-    // What the search shows or hides as a whole: a command, or a section without any
-    const units = [...document.querySelectorAll(".fold, .group:not(:has(.fold))")].map((unit) => ({
+    // What the search shows or hides as a whole: a command, or a part of a section
+    const units = [...document.querySelectorAll(".fold, .part")].map((unit) => ({
         unit,
         text: unit.textContent.toLowerCase(),
-        head: unit.querySelector("summary, h2").textContent.toLowerCase(),
+        head: unit.querySelector("summary, h2, h3").textContent.toLowerCase(),
+        link: links.get(unit.id || unit.querySelector("h2")?.id),
         lines: [...unit.querySelectorAll("tr, article p, .fold-body p, li, pre")],
         hit: unit.querySelector(".hit"),
     }));
@@ -105,9 +106,13 @@ export default function book() {
         marks?.clear();
         let count = 0;
 
-        for (const { unit, text, head, lines, hit } of units) {
+        for (const { unit, text, head, lines, hit, link } of units) {
             unit.hidden = !has(text);
             count += !unit.hidden;
+
+            if (link) {
+                link.parentElement.hidden = unit.hidden;
+            }
 
             // A line from the inside says why a closed command is in the list
             if (hit) {
@@ -121,7 +126,17 @@ export default function book() {
             }
         }
 
-        groups.forEach((group) => (group.hidden = !units.some(({ unit }) => !unit.hidden && group.contains(unit))));
+        for (const group of groups) {
+            group.hidden = !units.some(({ unit }) => !unit.hidden && group.contains(unit));
+            const [lead] = group.children;
+
+            // A section keeps its title above the parts that were found
+            if (lead.matches(".part")) {
+                lead.classList.toggle("bare", lead.hidden);
+                lead.hidden = false;
+            }
+        }
+
         document.getElementById("found").textContent = words.length ? `${count} found` : "";
         document.getElementById("none").hidden = count > 0;
         document.querySelector(".book").classList.toggle("searching", words.length > 0);
@@ -134,11 +149,13 @@ export default function book() {
             box.value = "";
             find();
         } else if (event.key === "Enter") {
-            const first = units.find(({ unit }) => !unit.hidden && unit.matches("details"))?.unit;
+            const first = units.find(({ unit }) => !unit.hidden && !unit.matches(".bare"))?.unit;
 
-            if (first) {
+            if (first?.matches("details")) {
                 first.open = true;
                 first.querySelector("summary").focus();
+            } else {
+                first?.querySelector("h2").scrollIntoView();
             }
         }
     });
