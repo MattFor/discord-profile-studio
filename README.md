@@ -8,6 +8,8 @@ Presence, widgets, addons and an MCP server.
 
 ![The studio window: the preview follows each letter typed, shows other favourites under the pointer, updates a widget statistic and changes the profile](https://raw.githubusercontent.com/MattFor/discord-profile-studio/master/docs/images/showcase.gif)
 
+<!-- mcp-name: io.github.MattFor/discord-profile-studio -->
+
 ## Features
 
 - Write the activity card of the profile: text, images, a party, a timer and buttons. The preview follows each key.

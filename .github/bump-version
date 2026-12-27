@@ -1,9 +1,11 @@
 #!/bin/sh
 
-# Run by `release` with the new version: pyproject.toml reads it from the package.
+# Run by `release` with the new version: pyproject.toml reads it from the package, and server.json keeps it in step.
 
 set -eu
 
-file=$(dirname "$0")/../src/discord_profile_studio/__init__.py
+dir=$(dirname "$0")/..
+file="$dir/src/discord_profile_studio/__init__.py"
 sed -i "s/^__version__ = \".*\"/__version__ = \"$1\"/" "$file"
 grep -qxF "__version__ = \"$1\"" "$file"
+sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"$1\"/" "$dir/server.json"
