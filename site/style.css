@@ -17,6 +17,7 @@
     --accent-hover: #4752c4; --paint: #3dd68c; --grid: #29324a; --link: #9aa8ff; --button: #38445f;
     --button-hover: #445273; --card: #232428; --card-text: #f2f3f5; --card-tile: #3f4147; --card-time: #43b581;
     --on-paint: #0b1a12; --line: #2c364c;
+    --stroke-down: polygon(3.4px 0, 1.9px 1.6px, 1.2px 4px, 1px 10px, 1px calc(100% - 16px), 1.3px calc(100% - 7px), 2.1px calc(100% - 1px), 2.7px calc(100% - 5px), 3.3px 100%, 3.7px calc(100% - 9px), 4.5px calc(100% - 3px), 4.6px calc(100% - 13px), 4.9px calc(100% - 18px), 4.9px 10px, 5.1px 4.5px, 4.7px 1.4px);
 }
 
 @media (prefers-color-scheme: light) {
@@ -324,16 +325,37 @@ li + li { margin-top: 5px }
 .versus thead th { padding-top: 24px; padding-bottom: 6px; color: var(--heading); font: 600 20px/1.2 "Studio Title", Studio, sans-serif }
 .versus .kind th { padding-top: 26px; padding-bottom: 8px; color: var(--heading); font-weight: 600; font-size: 18px; background: linear-gradient(90deg, transparent 25%, var(--rail) 25% 75%, transparent 75%) }
 .versus tr:last-child > * { padding-bottom: 24px }
-.versus tr:last-child .yes { top: calc(50% - 6.5px) }
+.versus tr:last-child :is(.yes, .no) { top: calc(50% - 6.5px) }
 .versus .best { color: var(--heading) }
 .yes { display: block; width: 30px; height: 30px; margin: -2px 0; fill: var(--accent) }
 .yes .icon { fill: none; stroke: #fff; stroke-width: 1; stroke-linecap: round; stroke-linejoin: round }
 .no { display: block; width: 16px; height: 3px; margin-left: 7px; background: var(--button-hover) }
 
-.systems { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 24px }
-.systems .plate { --cut: 14px; padding: 22px 24px 24px; background: var(--panel) }
-.systems .plate > * + * { margin-top: 12px }
-.systems + h3 { margin-top: 36px }
+/* Install. The paint runs down to the next gear once the line of a step is copied */
+.head .choice { flex: none; margin: 0 }
+.setup { --cut: 16px; position: relative; background: var(--panel) }
+.setup > :is(.get, h3) { margin-left: 32px; margin-right: 32px; max-width: none }
+.setup .get:not(.note) { padding-top: 28px }
+.setup .get .button { --cut: 10px; padding: 14px 28px; font-size: 19px }
+.setup .get .note, .setup .get + .note { margin-top: 12px }
+.setup > h3 { margin-top: 30px; padding-top: 24px; box-shadow: inset 0 1px var(--line) }
+.setup ol { padding: 30px 32px 6px; list-style: none }
+.setup li { position: relative; max-width: none; min-height: 92px; margin: 0; padding: 0 0 28px 92px }
+.setup li h3 { padding-top: 6px }
+.setup li > * + * { margin-top: 8px }
+.setup li p { max-width: none }
+.setup .bullet { position: absolute; left: 0; top: 0; width: 66px; margin: 0; fill: var(--accent) }
+.setup .bullet .icon { stroke: #fff }
+.setup li:not(:last-child)::before, .setup li:not(:last-child)::after { content: ""; position: absolute; left: 30px; top: 66px; width: 6px; height: calc(100% - 66px); background: var(--button); clip-path: var(--stroke-down) }
+.setup li:not(:last-child)::after { background: var(--paint); height: 0; transition: height .9s var(--ease) }
+.setup li.done:not(:last-child)::after { height: calc(100% - 66px) }
+.line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: stretch }
+.line pre { display: grid; align-content: center; font-size: 16.5px }
+.line code::before { content: "> "; color: var(--paint) }
+.line .button { min-width: 100px; padding: 0 18px }
+.later { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 20px 32px; padding: 22px 32px 30px; background: var(--rail) }
+.later pre { font-size: 15.5px }
+.later h3 { font-size: 18px; margin-bottom: 10px }
 .steps > li { max-width: none }
 .steps > li + li { margin-top: 26px }
 .addon ~ section .steps > li + li, .wide-steps > li + li { margin-top: 12px }
@@ -485,6 +507,7 @@ footer nav a:hover::after { width: calc(100% + 6px) }
     section { margin-top: 48px }
     .studio, .pairs, .book, .tongues { grid-template-columns: minmax(0, 1fr) }
     .chain { grid-template: repeat(6, 8em) / 1fr }
+    .later { grid-template-columns: minmax(0, 1fr) }
     .stage { order: -1; padding: 24px 16px }
     .studio form { padding: 20px 18px }
     .book { gap: 24px }
@@ -505,7 +528,7 @@ footer nav a:hover::after { width: calc(100% + 6px) }
     .versus tr > td:nth-child(2) { background: none; margin-top: 7px }
     .versus td:nth-child(3) { margin-top: 7px }
     .versus td:has(.yes, .no) { padding-left: 60px; min-height: 30px }
-    .versus td .yes { left: 18px; top: 50% !important }
+    .versus td :is(.yes, .no) { left: 18px; top: 50% !important }
     .versus td .no { left: 25px }
     .versus td:nth-child(3)::before { content: "CustomRP: " }
     .versus td:nth-child(3):has(.yes, .no)::before { content: "CustomRP" }
@@ -518,6 +541,13 @@ footer nav a:hover::after { width: calc(100% + 6px) }
     .home { font-size: 17px }
     .kofi span { display: none }
     .tabs { gap: 14px; font-size: 14px }
+    .setup :is(ol, .later) { padding-left: 18px; padding-right: 18px }
+    .setup > :is(.get, h3) { margin-left: 18px; margin-right: 18px }
+    .setup li { padding-left: 0 }
+    .setup li h3 { padding: 20px 0 22px 80px }
+    .setup li::before, .setup li::after { display: none }
+    .line { grid-template-columns: minmax(0, 1fr) }
+    .line .button { padding: 9px 18px }
     .page { grid-template-columns: minmax(0, 148px) minmax(0, 1fr) }
     .sheet { padding: 14px 12px }
     .rail li { gap: 7px; font-size: 14px }

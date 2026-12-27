@@ -204,11 +204,39 @@ export default function start() {
         { threshold: 0.35 },
     ).observe(film);
 
-    // The installer for this system stands out
-    const systems = [...document.querySelectorAll("[data-system]")];
+    // Install: the steps of one system, at first the one of this computer
+    const systems = [...document.querySelectorAll("[data-on]")];
+
+    function pick(system) {
+        systems.forEach((button) => button.setAttribute("aria-pressed", button.dataset.on === system));
+        document
+            .querySelectorAll("[data-for]")
+            .forEach((part) => (part.hidden = !part.dataset.for.split(" ").includes(system)));
+    }
+
     const agent = navigator.userAgent.replace(/.*(Android|iPhone|iPad).*/, "");
-    const mine = systems.find(({ dataset }) => agent.includes(dataset.system));
-    mine?.querySelector(".button").classList.add("strong");
+    pick((systems.find(({ dataset }) => agent.includes(dataset.on)) ?? systems[0]).dataset.on);
+    systems.forEach((button) => button.addEventListener("click", () => pick(button.dataset.on)));
+
+    for (const lines of document.querySelectorAll(".line pre")) {
+        const copy = document.createElement("button");
+        copy.type = "button";
+        copy.className = "button";
+        copy.textContent = "Copy";
+        lines.after(copy);
+        copy.addEventListener("click", async () => {
+            try {
+                await navigator.clipboard.writeText(lines.textContent);
+            } catch {
+                getSelection().selectAllChildren(lines);
+                return;
+            }
+
+            copy.textContent = "Copied";
+            setTimeout(() => (copy.textContent = "Copy"), 2000);
+            lines.closest("li")?.classList.add("done");
+        });
+    }
 
     const gifs = document.getElementById("gifs");
     gifs.controls = calm.matches;
