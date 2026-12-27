@@ -95,9 +95,14 @@ li + li { margin-top: 5px }
 
 .studio { --cut: 16px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 400px; background: var(--panel); margin-top: 36px }
 .studio > * { margin: 0 }
-.studio form { padding: 26px 28px; display: grid; gap: 14px }
+.studio form { padding: 26px 28px; display: grid; gap: 14px; align-content: start }
+.studio fieldset, [data-below] { display: grid; gap: 14px; min-width: 0; padding: 0; border: 0 }
+.switch { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 26px }
+.switch .choice { margin: 0 }
 .studio label { display: grid; gap: 5px; font-size: 15px }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: end }
+.pair.three { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+.pair.wide-first { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) }
 .field { display: block; background: var(--border); padding: 1px }
 .field:focus-within { background: var(--accent); padding: 2px }
 .field > * { width: 100%; height: 42px; border: 0; background: var(--field); color: var(--text); font: 17px Studio, system-ui, sans-serif; padding: 0 12px }
@@ -144,9 +149,10 @@ li + li { margin-top: 5px }
 .wheel { position: absolute; left: 0; top: 0; width: 64px; height: 64px; overflow: visible; fill: var(--button); transition: fill .3s }
 .wheel path:first-child { rotate: calc(var(--done, 0) * 180deg) }
 .wheel .icon { fill: none; stroke: var(--text); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: stroke .3s }
-/* Its left upper corner is the end of the bristles, and the point that it turns around */
-.brush { position: absolute; left: 0; top: -5px; width: 62px; height: 62px; overflow: visible; transform-origin: 0 0; pointer-events: none }
-.hair { transform-origin: 62px 40px }
+/* Its left upper corner is the tip of the hair, and the point that it turns around */
+.brush { position: absolute; z-index: 1; left: 0; top: 0; width: 96px; height: 96px; overflow: visible; transform-origin: 0 0; pointer-events: none; filter: drop-shadow(0 5px 4px rgb(5 8 14 / .32)) }
+.wet { fill: var(--paint) }
+.drop { position: absolute; left: 0; top: 0; border-radius: 50%; background: var(--paint); pointer-events: none; will-change: transform }
 .film li button:hover, .film [aria-pressed=true] { color: var(--heading) }
 .film li button:hover .wheel { fill: var(--button-hover) }
 .film [aria-pressed=true] .wheel, .film li button[aria-pressed=true]:hover .wheel { fill: var(--accent) }
@@ -222,14 +228,17 @@ li + li { margin-top: 5px }
 .ruler output { justify-self: center; font-weight: 600; font-variant-numeric: tabular-nums }
 .pairs video { display: block; flex: 1; width: 100%; height: auto; min-height: 0; object-fit: cover; object-position: 0 0; background: var(--rail) url(/images/gifs.webp) 0 0 / cover }
 
-/* A row is as high as its gear is from the next one, so the gears of a column mesh */
-.chain { display: grid; grid-template: repeat(3, 8em) / 1fr 1fr; grid-auto-flow: column; column-gap: 28px; list-style: none; padding: 0; margin-top: 44px; font-size: 11px }
-.chain li { display: flex; align-items: center; gap: 20px; margin: 0; max-width: none }
-.chain p { font-size: 17px }
+/* A row is as high as its gear is from the next one, so the gears of a column mesh. Each gear sits on the end of a bar */
+.chain { display: grid; grid-template: repeat(3, 8em) / 1fr 1fr; grid-auto-flow: column; column-gap: 34px; list-style: none; padding: 0; margin-top: 44px; font-size: 11px }
+.chain li { position: relative; display: flex; align-items: center; margin: 0; max-width: none }
+.chain .bullet { position: relative; z-index: 1 }
+.chain p { flex: 1; align-self: stretch; margin: 9px 0 9px -4.42em; padding: 0 22px 1px calc(4.42em + 20px); max-width: none; display: grid; align-content: center; background: linear-gradient(90deg, var(--rail) 4.42em, var(--panel)); color: var(--muted); font-size: 11px; clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%) }
 .bullet { flex: none; width: 8.84em; overflow: visible; fill: var(--button) }
 .chain li:nth-child(odd) .bullet { fill: var(--accent) }
 .bullet .icon { fill: none; stroke: var(--text); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
 .chain li:nth-child(odd) .icon { stroke: #fff }
+.chain span { font: 16px/1.4 Studio, system-ui, sans-serif }
+.chain b { color: var(--heading); font: 600 19px/1.3 "Studio Title", Studio, sans-serif }
 
 .languages { columns: 4 124px; column-gap: 20px; margin: 0 !important; padding: 0; list-style: none }
 .languages li { margin: 0; break-inside: avoid }
@@ -304,13 +313,19 @@ li + li { margin-top: 5px }
 .versus table { table-layout: fixed }
 .versus :is(th, td) { padding: 11px 26px; border: 0; vertical-align: middle; font-weight: 400; color: var(--muted) }
 .versus th[scope=row] { color: var(--text) }
-.versus :is(th, td):first-child { width: 44% }
-.versus :is(td, th):nth-child(2) { background: var(--rail) }
+.versus :is(th, td):first-child { width: 25% }
+.versus :is(td, th):nth-child(2) { width: 50%; background: var(--rail) }
+/* The mark, then the words */
+.versus td:has(.yes, .no) { position: relative; padding-left: 68px }
+.versus td :is(.yes, .no) { position: absolute; left: 26px; top: 50%; translate: 0 -50%; margin: 0 }
+.versus td .no { left: 33px }
+.versus td:nth-child(2):has(.yes) { color: var(--text) }
 .versus tbody tr:not(.kind) + tr:not(.kind) > * { box-shadow: inset 0 1px var(--line) }
 .versus thead th { padding-top: 24px; padding-bottom: 6px; color: var(--heading); font: 600 20px/1.2 "Studio Title", Studio, sans-serif }
-.versus .kind th { padding-top: 26px; padding-bottom: 8px; color: var(--heading); font-weight: 600; font-size: 18px; background: linear-gradient(90deg, transparent 44%, var(--rail) 44% 72%, transparent 72%) }
+.versus .kind th { padding-top: 26px; padding-bottom: 8px; color: var(--heading); font-weight: 600; font-size: 18px; background: linear-gradient(90deg, transparent 25%, var(--rail) 25% 75%, transparent 75%) }
 .versus tr:last-child > * { padding-bottom: 24px }
-.versus .best { color: var(--heading); font-weight: 600 }
+.versus tr:last-child .yes { top: calc(50% - 6.5px) }
+.versus .best { color: var(--heading) }
 .yes { display: block; width: 30px; height: 30px; margin: -2px 0; fill: var(--accent) }
 .yes .icon { fill: none; stroke: #fff; stroke-width: 1; stroke-linecap: round; stroke-linejoin: round }
 .no { display: block; width: 16px; height: 3px; margin-left: 7px; background: var(--button-hover) }
@@ -455,15 +470,14 @@ footer nav a:hover::after { width: calc(100% + 6px) }
     footer { --em: 7px; --at: 165px; grid-template-columns: minmax(0, 1fr) }
     footer nav { justify-content: start }
     .intro:has(.train) { padding-bottom: 118px }
-    .film ol { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 26px }
+    .film ol { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 38px }
+    .brush { width: 58px; height: 58px }
     /* The window stays in view above the list */
     .tongues { display: block }
     .sample { top: 8px; z-index: 1; padding: 12px 12px 16px; margin-bottom: 20px }
     header nav { order: 3; width: 100%; margin-left: 0; gap: 0 16px }
     .button.kofi { margin-left: auto }
     .versus :is(th, td) { padding: 10px 14px }
-    .versus :is(th, td):first-child { width: 40% }
-    .versus .kind th { background: linear-gradient(90deg, transparent 40%, var(--rail) 40% 70%, transparent 70%) }
     section { margin-top: 48px }
     .studio, .pairs, .book, .tongues { grid-template-columns: minmax(0, 1fr) }
     .chain { grid-template: repeat(6, 8em) / 1fr }
@@ -475,21 +489,40 @@ footer nav a:hover::after { width: calc(100% + 6px) }
     .book:has(.search) nav { display: none }
 }
 
+@media (max-width: 700px) {
+    /* A row is a block: the subject, then each program on a line of its own */
+    .versus :is(table, tbody, tr, th, td) { display: block; width: auto !important }
+    .versus thead { position: absolute; clip-path: inset(50%) }
+    .versus :is(th, td) { padding: 0 18px }
+    .versus tr:not(.kind) > * { box-shadow: none !important }
+    .versus tbody tr:not(.kind) { padding: 14px 0 }
+    .versus tbody tr:not(.kind) + tr:not(.kind) { box-shadow: inset 0 1px var(--line) }
+    .versus tbody th[scope=row] { color: var(--heading); font-weight: 600 }
+    .versus tr > td:nth-child(2) { background: none; margin-top: 7px }
+    .versus td:nth-child(3) { margin-top: 7px }
+    .versus td:has(.yes, .no) { padding-left: 60px; min-height: 30px }
+    .versus td .yes { left: 18px; top: 50% !important }
+    .versus td .no { left: 25px }
+    .versus td:nth-child(3)::before { content: "CustomRP: " }
+    .versus td:nth-child(3):has(.yes, .no)::before { content: "CustomRP" }
+    .versus .kind th { padding: 24px 18px 6px; background: none }
+    .versus tr:last-child > * { padding-bottom: 0 }
+}
+
 @media (max-width: 520px) {
     header { column-gap: 12px }
     .home { font-size: 17px }
     .kofi span { display: none }
-    .versus { font-size: 15px }
-    .versus :is(th, td) { padding: 9px 10px }
-    .versus thead th { font-size: 16px }
     .tabs { gap: 14px; font-size: 14px }
     .page { grid-template-columns: minmax(0, 148px) minmax(0, 1fr) }
     .sheet { padding: 14px 12px }
     .rail li { gap: 7px; font-size: 14px }
     .rail svg { width: 32px }
-    .chain p { font-size: 15px; line-height: 1.4 }
-    .chain li { gap: 14px }
-    .pair { grid-template-columns: minmax(0, 1fr) }
+    .chain span { font-size: 15px; line-height: 1.3 }
+    .chain p { padding-right: 14px }
+    .pair.three { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+    .pair.wide-first { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) }
+    .pair:not(.three) { grid-template-columns: minmax(0, 1fr) }
 }
 @media (max-height: 560px) {
     .sample { position: static }

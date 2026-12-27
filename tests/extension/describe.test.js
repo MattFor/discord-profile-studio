@@ -53,6 +53,18 @@ test('a long title is cut between characters, a short one is left out', () => {
     assert.equal(describe(song, { title: '🎵' }, 'Radio', 0).details, 'Radio');
 });
 
+test('the small picture is the most exact word on what plays next', () => {
+    const small = (next) => describe(song, null, 'Tab', 0, next).small_image;
+
+    assert.deepEqual(small('loop shuffle'), {
+        key: 'https://dps.mattfor.com/images/shuffle.png',
+        text: 'Playlist shuffled, Looping the playlist'
+    });
+    assert.equal(small('loop-one').text, 'Looping this video');
+    // The favourite keeps its own, also when a page writes words of its own
+    assert.deepEqual([small(''), small(undefined), small('constructor x')], [undefined, undefined, undefined]);
+});
+
 test('an open page can get the file again', () => {
     assert.doesNotThrow(() => vm.runInContext(code, page));
 });
