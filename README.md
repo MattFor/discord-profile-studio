@@ -17,7 +17,7 @@ Presence, widgets, addons and an MCP server.
 - Show what [a browser tab, an AI agent or another program](docs/sources.md) does, with the look of a favourite.
 - Play and save the favourite GIFs of a Discord account.
 
-The window speaks 63 languages. [dps.mattfor.com](https://dps.mattfor.com) has the browser extension and a card to try.
+It speaks 63 languages. [dps.mattfor.com](https://dps.mattfor.com) has addons and a card to try.
 
 ## Requirements
 
