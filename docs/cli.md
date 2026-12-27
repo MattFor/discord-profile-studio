@@ -54,6 +54,11 @@ to the account where the system allows it.
 
 `dps config path` prints the path of the settings file.
 
+The portable archives of Windows and Linux have a `data` folder beside the program. While it is there, all these files
+stay in it, and the whole folder can move to another computer. Tokens stay in the password store of the computer, unless
+the token store is `encrypted-file`. The AppImage keeps its files beside itself after one start with
+`--appimage-portable-home`.
+
 ## Settings
 
 `dps config` reads and writes `settings.json`. The window and the CLI share it.

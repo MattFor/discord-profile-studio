@@ -81,7 +81,24 @@ jobs:
           $version = python -c "import discord_profile_studio as s; print(s.__version__)"
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" tools\bundle\windows.iss
           if ($LASTEXITCODE) { exit 1 }
+          mkdir "dist/Discord Profile Studio/data"
+          copy tools/bundle/portable.txt "dist/Discord Profile Studio/data/README.txt"
           Compress-Archive "dist/Discord Profile Studio" dist/Discord-Profile-Studio-windows-x64.zip
+      - name: Unpack and start the portable one on Windows
+        if: runner.os == 'Windows'
+        run: |
+          Expand-Archive dist/Discord-Profile-Studio-windows-x64.zip "$env:RUNNER_TEMP\stick"
+          $app = "$env:RUNNER_TEMP\stick\Discord Profile Studio"
+          & "$app\dps" fav save Demo --client-id 123456789012345678
+          Start-Process "$app\Discord Profile Studio.exe"
+          Start-Sleep 20
+          $window = Get-Process "Discord Profile Studio"
+          $window.MainWindowTitle
+          if ($window.MainWindowTitle -notlike "*Discord Profile Studio") { exit 1 }
+          $window | Stop-Process
+          Get-ChildItem "$app\data"
+          if (!(Test-Path "$app\data\favourites.json")) { "not in the folder"; exit 1 }
+          if (Test-Path "$env:LOCALAPPDATA\discord-profile-studio") { "files outside"; exit 1 }
       - name: Install, start and remove on Windows
         if: runner.os == 'Windows'
         run: |
@@ -143,14 +160,24 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -qy --no-install-recommends xvfb xfwm4 dbus-x11 x11-utils imagemagick ./dist/*.deb
-          mkdir -p shots
-          for program in discord-profile-studio-gui "$PWD/dist/Discord-Profile-Studio-linux-x86_64.AppImage"; do
+          mkdir -p shots "$RUNNER_TEMP/stick"
+          tar -xzf dist/*.tar.gz -C "$RUNNER_TEMP/stick"
+          stick="$RUNNER_TEMP/stick/Discord Profile Studio"
+          "$stick/dps" fav save Demo --client-id 123456789012345678
+          for program in "$stick/Discord Profile Studio" discord-profile-studio-gui "$PWD/dist/Discord-Profile-Studio-linux-x86_64.AppImage"; do
             name=$(basename "$program")
             xvfb-run -a -s "-screen 0 1300x860x24" dbus-run-session -- sh -c '
               xfwm4 --compositor=off --sm-client-disable &
               "$0" & sleep 15
               import -window root "shots/$1.png"
               xwininfo -root -tree | grep "Discord Profile Studio\""' "$program" "$name"
+            # The portable one is first, and leaves nothing behind
+            if [ "$program" = "$stick/Discord Profile Studio" ]; then
+              ls "$stick/data"
+              test -e "$stick/data/favourites.json"
+              test ! -e ~/.config/discord-profile-studio
+              test ! -e ~/.local/share/discord-profile-studio
+            fi
           done
           /usr/bin/dps --version
           sudo apt-get remove -qy discord-profile-studio

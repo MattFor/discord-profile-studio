@@ -1,5 +1,5 @@
 #!/bin/sh
-# Packs dist/Discord Profile Studio as an AppImage, a .deb and a .rpm
+# Packs dist/Discord Profile Studio as an AppImage, a .deb, a .rpm and a portable archive
 set -eu
 umask 022
 
@@ -18,7 +18,7 @@ fetch() {
     echo "$2  $work/$1" | sha256sum -c --quiet
 }
 
-rm -rf "${root:?}" "$work/AppDir"
+rm -rf "${root:?}" "$work/AppDir" "$work/portable"
 mkdir -p "$programs" "$root/usr/bin" "$root/usr/share/applications" \
     "$root/usr/share/icons/hicolor/256x256/apps" "$root/usr/share/doc/$name" "$root/usr/share/metainfo"
 cp -a "dist/Discord Profile Studio/." "$programs"
@@ -36,6 +36,11 @@ from discord_profile_studio.system.menu_entry.linux import LINES
 
 print(desktop_entry.render(lines=LINES), end="")
 ' | sed "s/^Exec=.*/Exec=$name-gui/" > "$root/usr/share/applications/$name.desktop"
+
+mkdir -p "$work/portable"
+cp -a "$programs" "$work/portable/Discord Profile Studio"
+install -D -m 644 tools/bundle/portable.txt "$work/portable/Discord Profile Studio/data/README.txt"
+tar -C "$work/portable" --owner=0 --group=0 -czf "dist/$file-x86_64.tar.gz" "Discord Profile Studio"
 
 fetch nfpm.tar.gz 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15 \
     https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_Linux_x86_64.tar.gz

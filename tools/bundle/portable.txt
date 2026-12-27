@@ -1,0 +1,5 @@
+Everything that Discord Profile Studio keeps is in this folder: favourites, settings, pictures, languages and the log.
+Copy the whole program folder to move it to another computer.
+
+Without this folder, the studio keeps its files in the profile of the user, as the installed one does.
+Tokens are in the password store of the computer. To take them along, choose the encrypted file on the Account tab.

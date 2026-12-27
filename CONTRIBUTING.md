@@ -32,9 +32,9 @@ needs `pip install '.[mcp]' pyinstaller`. The other files in `tools/bundle` pack
 | System  | File          | Result                                                          |
 |---------|---------------|-----------------------------------------------------------------|
 | Windows | `windows.iss` | Installer, with [Inno Setup](https://jrsoftware.org/isinfo.php) |
-| Linux   | `linux.sh`    | AppImage, `.deb` and `.rpm`                                     |
+| Linux   | `linux.sh`    | AppImage, `.deb`, `.rpm` and a portable `.tar.gz`               |
 
-macOS needs no more than `hdiutil`. CI builds, installs and starts all of them for each pull request, and a release
+macOS needs no more than `hdiutil`. The portable archives have a `data` folder with `portable.txt` in it. CI builds, installs and starts all of them for each pull request, and a release
 carries them.
 
 After a release, `stores.py` writes the files for winget, Homebrew and the AUR into `dist/stores`:

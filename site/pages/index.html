@@ -161,14 +161,15 @@ Discord Profile Studio goes on to the widgets and the whole profile.</p>
 <div class="plate versus"><table>
 <thead><tr><td></td><th scope="col">Discord Profile Studio</th><th scope="col">CustomRP</th></tr></thead>
 <tbody>
-<tr><th scope="row">Addons</th><td>{{yes}}Any program, script or browser extension can put anything on the profile. <a href="/addons.html">Ready ones</a> are on this site</td><td>{{no}}</td></tr>
-<tr><th scope="row">Live preview</th><td>{{yes}}Shows the card as Discord draws it, with each key</td><td>{{no}}</td></tr>
-<tr><th scope="row">Profile widgets</th><td>{{yes}}Designs them, fills them in and sends them to Discord</td><td>{{no}}</td></tr>
-<tr><th scope="row">The whole profile</th><td>{{yes}}Saves sets of name, pronouns, description and pictures, and changes between them</td><td>{{no}}</td></tr>
-<tr><th scope="row">Automatic changes</th><td>{{yes}}By the hour, with the program that runs, or in turns</td><td>{{no}}</td></tr>
-<tr><th scope="row">Songs and videos</th><td>{{yes}}From Spotify, VLC, most other players and browser tabs</td><td>{{no}}</td></tr>
-<tr><th scope="row">Several presences at once</th><td>{{yes}}On one profile, from one window</td><td>A second copy, for a second account</td></tr>
-<tr><th scope="row">Systems</th><td>{{yes}}Windows, macOS and Linux</td><td>Windows</td></tr>
+<tr><th scope="row">Multiple profiles</th><td>{{yes}}One for friends, one for work, one for raid night. No limit</td><td>{{no}}</td></tr>
+<tr><th scope="row">Windows, macOS and Linux</th><td>{{yes}}The same program on all three</td><td>Windows</td></tr>
+<tr><th scope="row">Full profile customization</th><td>{{yes}}Name, bio, avatar, banner, colours, widgets and activity</td><td>Activity only</td></tr>
+<tr><th scope="row"><a href="/addons.html">Addons</a></th><td>{{yes}}Any script, game or browser extension can drive the profile</td><td>{{no}}</td></tr>
+<tr><th scope="row">Several activities at once</th><td>{{yes}}A game, a song and a film, side by side</td><td>A second copy, for a second account</td></tr>
+<tr><th scope="row">Widgets</th><td>{{yes}}Stats and progress bars, from first draft to live profile</td><td>{{no}}</td></tr>
+<tr><th scope="row">Music and videos</th><td>{{yes}}Spotify, VLC, YouTube and most other players</td><td>{{no}}</td></tr>
+<tr><th scope="row">Schedules</th><td>{{yes}}Work card at nine, game card when the game starts</td><td>{{no}}</td></tr>
+<tr><th scope="row">Live preview</th><td>{{yes}}Every change is on screen before it is on Discord</td><td>{{no}}</td></tr>
 </tbody>
 </table></div>
 </section>
@@ -292,44 +293,69 @@ window in that language.</p>
 </section>
 
 <section id="install">
+<div class="head">
+<div>
 <h2>Install</h2>
 <!-- released -->
-<p>A presence shows while the Discord desktop app runs.</p>
-<div class="systems">
-<div class="plate" data-system="Windows">
-<h3>Windows</h3>
-<p class="buttons"><a class="button" href="{{files}}-windows-x64-setup.exe">Installer</a> <a class="button" href="{{files}}-windows-x64.zip">Portable</a></p>
-<p class="note">Windows 10 or newer. Windows does not know the publisher yet: click More info, then Run anyway.</p>
+<p>One download, and nothing else to set up. Discord has to run on the same computer.</p>
+<!-- before -->
+<p>Three lines in a terminal. uv brings Python along, and Discord has to run on the same computer.</p>
+<!-- end -->
 </div>
-<div class="plate" data-system="Mac">
-<h3>macOS</h3>
-<p class="buttons"><a class="button" href="{{files}}-macos-arm64.dmg">Apple chip</a> <a class="button" href="{{files}}-macos-x64.dmg">Intel</a></p>
+<div class="choice" role="group" aria-label="System">
+<button type="button" data-on="Windows" aria-pressed="false">Windows</button>
+<button type="button" data-on="Mac" aria-pressed="false">macOS</button>
+<button type="button" data-on="Linux" aria-pressed="false">Linux</button>
+</div>
+</div>
+<div class="plate setup">
+<!-- released -->
+<div class="get" data-for="Windows">
+<p class="buttons"><a class="button strong" href="{{files}}-windows-x64-setup.exe">Installer</a> <a class="button" href="{{files}}-windows-x64.zip">Portable</a></p>
+<p class="note">For Windows 10 and 11. Windows does not know the publisher yet: click More info, then Run anyway.</p>
+</div>
+<div class="get" data-for="Mac">
+<p class="buttons"><a class="button strong" href="{{files}}-macos-arm64.dmg">Apple chip</a> <a class="button strong" href="{{files}}-macos-x64.dmg">Intel</a></p>
 <p class="note">Drag the app to Applications. The first start needs System Settings &gt; Privacy &amp; Security &gt; Open Anyway.</p>
 </div>
-<div class="plate" data-system="Linux">
-<h3>Linux</h3>
-<p class="buttons"><a class="button" href="{{files}}-linux-x86_64.AppImage">AppImage</a> <a class="button" href="{{files}}-linux-x86_64.deb">.deb</a> <a class="button" href="{{files}}-linux-x86_64.rpm">.rpm</a></p>
-<p class="note">The AppImage runs on any distribution from 2022 or newer, after <code>chmod +x</code>.</p>
+<div class="get" data-for="Linux">
+<p class="buttons"><a class="button strong" href="{{files}}-linux-x86_64.AppImage">AppImage</a> <a class="button" href="{{files}}-linux-x86_64.deb">.deb</a> <a class="button" href="{{files}}-linux-x86_64.rpm">.rpm</a> <a class="button" href="{{files}}-linux-x86_64.tar.gz">Portable</a></p>
+<p class="note">For any distribution from 2022 or newer. The AppImage needs <code>chmod +x</code> first.</p>
 </div>
-</div>
-<h3>With uv</h3>
+<p class="note get" data-for="Windows Linux">Portable keeps favourites and settings in its own folder, for a USB stick or a second computer.</p>
+<h3>Or in a terminal, with uv</h3>
 <!-- end -->
-<p>The studio needs Python 3.12 or newer. <a href="https://docs.astral.sh/uv/">uv</a> brings Python itself when it is
-missing.<!-- before --> A presence shows while the Discord desktop app runs.<!-- end --></p>
-<ol class="steps">
-<li>Install uv in a terminal, with the line for the system:
-<div class="wide"><table>
-<tr><th>Windows</th><td><code>winget install astral-sh.uv</code></td></tr>
-<tr><th>macOS</th><td><code>brew install uv</code></td></tr>
-<tr><th>Linux</th><td><code>curl -LsSf https://astral.sh/uv/install.sh | sh</code></td></tr>
-</table></div></li>
-<li>Open a new terminal. Install the studio and add it to the application menu:
-<pre><code>uv tool install https://github.com/MattFor/discord-profile-studio/archive/master.zip
-uvx --from discord-profile-studio dps menu install</code></pre></li>
-<li>Start Discord Profile Studio from the application menu. A quick guide shows the parts of the window.</li>
+<ol>
+<li>{{bullet terminal 0}}
+<h3>Get uv</h3>
+<div class="line" data-for="Windows"><pre><code>winget install astral-sh.uv</code></pre></div>
+<div class="line" data-for="Mac Linux"><pre><code>curl -LsSf https://astral.sh/uv/install.sh | sh</code></pre></div>
+</li>
+<li>{{bullet tray 0}}
+<h3>Get the studio</h3>
+<p>In a new terminal, because the old one does not know uv yet.</p>
+<div class="line"><pre><code>uv tool install https://github.com/MattFor/discord-profile-studio/archive/master.zip</code>
+<code>uvx --from discord-profile-studio dps menu install</code></pre></div>
+<p class="note" data-for="Linux">Letters with rough edges? <code>--python /usr/bin/python3</code> after <code>uv tool install</code> takes the
+Python of the system, which needs Tk: <code>python3-tk</code>, <code>python3-tkinter</code> or <code>tk</code>.</p>
+</li>
+<li>{{bullet screen 0}}
+<h3>Open it</h3>
+<p data-for="Windows">Discord Profile Studio is in the Start menu. The first start comes with a short tour.</p>
+<p data-for="Mac">Discord Profile Studio is in Spotlight. The first start comes with a short tour.</p>
+<p data-for="Linux">Discord Profile Studio is in the application menu. The first start comes with a short tour.</p>
+</li>
 </ol>
-<p>On Linux, letters look rough with the Python of uv. With <code>--python /usr/bin/python3</code> after
-<code>uv tool install</code> the studio uses the one of the system, which needs its Tk package.</p>
-<p><code>uv tool upgrade discord-profile-studio</code> brings a new version, and
-<code>uv tool uninstall discord-profile-studio</code> removes the studio.</p>
+<div class="later">
+<div>
+<h3>Update</h3>
+<div class="line"><pre><code>uv tool upgrade discord-profile-studio</code></pre></div>
+</div>
+<div>
+<h3>Remove</h3>
+<div class="line"><pre><code>uvx --from discord-profile-studio dps menu remove</code>
+<code>uv tool uninstall discord-profile-studio</code></pre></div>
+</div>
+</div>
+</div>
 </section>

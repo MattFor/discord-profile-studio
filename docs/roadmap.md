@@ -22,7 +22,9 @@
 - [x] Guard against a second instance and hand off to the running one.
 - [x] Cover the models, storage, token store, and RPC layers with tests in CI.
 - [x] Let a browser extension, MCP clients and other programs show presences of their own.
+- [x] Build installers and portable archives for Windows and Linux, and an application for macOS.
 - [ ] Publish the first release to PyPI.
+- [ ] Support Windows 7.
 
 ## Tasks
 
