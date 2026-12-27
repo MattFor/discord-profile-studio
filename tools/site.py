@@ -9,7 +9,6 @@ import subprocess
 import sys
 from html import escape
 from pathlib import Path
-from zipfile import ZipFile
 
 # Comes with rich, which Typer needs
 from markdown_it import MarkdownIt
@@ -30,6 +29,9 @@ REPO = "https://github.com/MattFor/discord-profile-studio"
 FONTS = ROOT / "src/discord_profile_studio/assets/fonts"
 LATIN = "U+20-24F,U+2010-2027,U+2190-2193,U+20AC,U+2212"
 OTHER = "U+250-52F,U+530-5FF,U+E00-EFF,U+10A0-10FF,U+1C90-1CBF,U+1E00-1EFF,U+3000-9FFF,U+AC00-D7AF"
+
+# What an extension runs in, with its icon
+KINDS = {"browser": ("In the browser", "browser"), "program": ("On the desktop", "terminal")}
 
 # The page of each document, with the words for search engines
 DOCS = {
@@ -52,13 +54,14 @@ DOCS = {
 MENU = {
     "guide.html": "Guide",
     "designs.html": "Designs",
-    "extension.html": "Browser extension",
+    "extensions.html": "Extensions",
     "customrp.html": "Why not CustomRP",
     "commands.html": "Commands",
 }
-PACKAGES = {
-    "discord-profile-studio.xpi": "Firefox, Waterfox, LibreWolf",
-    "discord-profile-studio-chrome.zip": "Chrome, Edge, Brave, Vivaldi, Opera",
+# The scripts of a page, which run each time it opens
+SCRIPTS = {
+    "index.html": ("card.js", "start.js"),
+    **{path: ("book.js",) for path, *_ in DOCS.values()},
 }
 # Half the height of a tooth. The middle of a gear is half as many units away as it has teeth
 DEPTH = 0.42
@@ -132,31 +135,67 @@ def document(name: str) -> tuple[str, str]:
     return parser.renderer.render(whole, parser.options, {}), links
 
 
-def packages() -> str:
+# The files of the studio's own extension. The one for Firefox is in site/download, with the
+# signature of Mozilla
+def packages() -> None:
     subprocess.run([sys.executable, ROOT / "tools/extension.py"], cwd=ROOT, check=True)  # noqa: S603
-    rows: list[str] = []
 
-    for name, browsers in PACKAGES.items():
-        file = OUT / "download" / name
+    for file in (ROOT / "dist").glob("discord-profile-studio*.zip"):
+        shutil.copy(file, OUT / "download")
 
-        # The one for Firefox is in site/download, with the signature of Mozilla
-        if not file.exists():
-            shutil.copy(ROOT / "dist" / name, file)
 
-        with ZipFile(file) as archive:
-            version = json.loads(archive.read("manifest.json"))["version"]
+# Text of other people: Markdown without HTML, and links to the web only
+def prose(text: str) -> str:
+    made = MarkdownIt("commonmark", {"html": False}).disable("image").renderInline(text)
+    return re.sub(r'<a href="(?!https://)[^"]*">', "<a>", made)
 
-        data = file.read_bytes()
+
+# An entry of the extensions, from its folder in site/extensions
+def extension(path: Path) -> str:
+    entry = json.loads(path.read_text(encoding="utf-8"))
+    word, sign = KINDS[entry["kind"]]
+    buttons: list[str] = []
+    sums: list[str] = []
+
+    for i, (name, systems) in enumerate(entry["files"].items()):
+        # A path is one of the site, a name one beside the entry
+        link = name if name.startswith("/") else f"/extensions/{path.parent.name}/{name}"
+        data = (OUT / link[1:]).read_bytes()
         # Firefox installs its file on a click
         save = "" if name.endswith(".xpi") else " download"
-        rows.append(
-            f'<tr><td><a class="button strong" href="/download/{name}"{save}>'
-            f"{name}</a></td>"
-            f"<td>{browsers}</td><td>{version}, {len(data) / 1024:.0f}&nbsp;KB</td>"
-            f"<td><code>{hashlib.sha256(data).hexdigest()}</code></td></tr>"
+        buttons.append(
+            f'<li><a class="button{" strong" * (i == 0)}" href="{escape(link)}"{save}>Download</a>'
+            f"<span>{escape(systems)}<small>{escape(Path(link).suffix[1:])}, "
+            f"{max(len(data) // 1024, 1)}&nbsp;KB</small></span></li>"
+        )
+        sums.append(
+            f"<li>{escape(Path(link).name)}<br><code>{hashlib.sha256(data).hexdigest()}</code></li>"
         )
 
-    return "\n".join(rows)
+    steps = "".join(f"<li>{prose(step)}</li>" for step in entry["install"])
+    return (
+        f'<article class="plate extension" id="{path.parent.name}" data-kinds="{entry["kind"]}">'
+        f"{bullet(sign, 0)}"
+        f'<div class="extension-text"><h2>{escape(entry["title"])}</h2>'
+        f'<p class="note">{word}, by {escape(entry["author"])}, version {escape(entry["version"])}'
+        f"</p><p>{prose(entry['about'])}</p>"
+        f'<ul class="files">{"".join(buttons)}</ul></div>'
+        f'<details class="fold"><summary>Install</summary><div class="fold-body"><div>'
+        f"<ol>{steps}</ol></div></div></details>"
+        f'<details class="fold"><summary>Source and checksums</summary>'
+        f'<div class="fold-body"><div><p>{escape(entry["licence"])} licence, '
+        f'<a href="{escape(entry["source"])}">source code</a>. SHA-256 of each file:</p>'
+        f"<ul>{''.join(sums)}</ul></div></div></details></article>"
+    )
+
+
+# The one for browsers first, it is a part of the studio, then the newest
+def extensions() -> str:
+    def rank(path: Path) -> tuple[bool, str]:
+        return path.parent.name == "browser", json.loads(path.read_text(encoding="utf-8"))["added"]
+
+    found = sorted((SITE / "extensions").glob("*/extension.json"), key=rank, reverse=True)
+    return "\n".join(map(extension, found))
 
 
 def languages() -> str:
@@ -214,6 +253,8 @@ SIGNS = {
     "M4.500 20.500c.600-4 3.700-6 7.500-6s6.900 2 7.500 6",
     "terminal": "M5 7l5 5-5 5M12.500 17H19",
     "tray": "M3 14v5h18v-5h-5l-1.500 2.500h-5L8 14zM12 4v7M9 8.500l3 3 3-3",
+    "cup": "M5 9h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 10.500h1.500a2.500 2.500 0 0 1 0 5H16"
+    "M8.500 3.500v2.500M12.500 3.500v2.500",
     "key": "M11.500 12.500a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM11.500 12.500H21"
     "M17.500 12.500v4M21 12.500v3",
 }
@@ -317,6 +358,14 @@ def bullet(name: str, place: int) -> str:
         f'<path data-teeth="{-8 if down else 8}" d="{gear(8)}" transform="rotate({22.5 * down})"/>'
         f'<path class="icon" transform="scale(.19) translate(-12 -12)" d="{icon(name)}"/></svg>'
     )
+
+
+# In the comparison: a gear with a tick, and a line for what is missing
+YES = (
+    '<svg class="yes" viewBox="-4.42 -4.42 8.84 8.84" role="img" aria-label="Yes">'
+    f'<path d="{gear(8)}"/><path class="icon" d="M-1.700 .1L-.5 1.400 1.800-1.300"/></svg>'
+)
+NO = '<span class="no" role="img" aria-label="No"></span>'
 
 
 # A part of the recording: its gear turns while the brush of the logo paints the line after it
@@ -511,10 +560,64 @@ def fonts() -> None:
     shutil.copy(FONTS / "OFL.txt", OUT / "fonts")
 
 
+# The commands of the reference: each one is folded under its group, with its first sentence
+def folded(text: str) -> str:
+    lead, *parts = re.split(r"(?=<h2 )", text)
+    groups: list[str] = []
+    others: list[str] = []
+
+    for part in parts:
+        head, *commands = re.split(r"(?=<h3 )", part)
+        rows: list[str] = []
+
+        for command in commands:
+            found = re.match(r'<h3 id="([^"]+)">(.*?)</h3>\s*(.*)', command, re.S)
+
+            if found is None:
+                msg = f"not a command: {command[:80]}"
+                raise ValueError(msg)
+
+            mark_, name, rest = found.groups()
+            group, _, last = name.rpartition(" ")
+            usage = re.match(r"<p>(<code[^>]*>dps [^<]*</code>)</p>\s*", rest)
+            rest = rest[usage.end() :] if usage else rest
+            about = re.match(r"<p>(.*?[.])(?:\s+(?=\S)|(?=</p>))", rest, re.S)
+
+            if about is None:
+                msg = f"{name} has no first sentence for its row"
+                raise ValueError(msg)
+
+            rest = re.sub(r"^<p>\s*</p>\s*", "", f"<p>{rest[about.end() :]}")
+            rows.append(
+                f'<details class="plate fold" id="{mark_}"><summary><h3><span>{group}</span> {last}'
+                f"</h3><p>{re.sub(r'</?a[^>]*>', '', about[1])}</p>"
+                '<p class="hit" hidden></p></summary><div class="fold-body"><div>'
+                f"{f'<p class=usage>{usage[1]}</p>' if usage else ''}{rest}</div></div></details>"
+            )
+
+        place = groups if ">dps " in head[: head.index("</h2>")] else others
+        place.append(f'<section class="group">{head}{"".join(rows)}</section>')
+
+    search = (
+        '<div class="search"><label class="field"><input type="search" id="find" '
+        'placeholder="Search commands, options and settings" autocomplete="off" '
+        'aria-label="Search commands, options and settings"></label>'
+        '<output id="found" for="find"></output></div>'
+        '<p id="none" hidden>No command, option or setting has these words.</p>'
+    )
+    return f"{lead}{search}{''.join(groups)}{''.join(others)}"
+
+
 # A new file has a new address, so a browser never mixes an old one with a new page
 def mark(name: str) -> str:
     digest = hashlib.sha256((SITE / name).read_bytes()).digest()
     return f"/{name}?{base64.urlsafe_b64encode(digest)[:8].decode()}"
+
+
+# Changes with each file that an open page would keep
+def build() -> str:
+    files = [SITE / "template.html", SITE / "style.css", *sorted(SITE.glob("*.js"))]
+    return hashlib.sha256(b"".join(file.read_bytes() for file in files)).hexdigest()[:8]
 
 
 def page(path: str, title: str, description: str, body: str, head: str = "") -> None:
@@ -532,11 +635,13 @@ def page(path: str, title: str, description: str, body: str, head: str = "") -> 
         "head": head,
         "menu": menu,
         "logo": logo(),
+        "cup": f'<svg viewBox="2 2 20 20" aria-hidden="true"><path d="{SIGNS["cup"]}"/></svg>',
         "body": body,
-        "style": mark("style.css"),
-        "scripts": mark("page.js"),
-        "card": mark("card.js"),
-        "start": mark("start.js"),
+        # In the page itself: a browser draws nothing until it has the style
+        "style": (SITE / "style.css").read_text(encoding="utf-8"),
+        "build": build(),
+        "page": mark("page.js"),
+        "scripts": " ".join(map(mark, SCRIPTS.get(path, ()))),
     }.items():
         text = text.replace(f"{{{{{name}}}}}", value)
 
@@ -553,7 +658,9 @@ def main() -> None:
     (OUT / "images/gear.svg").write_text(logo(alone=True), encoding="utf-8")
     fonts()
     paths: list[str] = []
-    fill = {"packages": packages(), "languages": languages(), "train": train(), "rail": rail()}
+    packages()
+    fill = {"extensions": extensions(), "languages": languages(), "train": train(), "rail": rail()}
+    fill |= {"yes": YES, "no": NO}
     made = {name: design(name, about) for name, about in DESIGNS}
     fill |= {"designs": "\n".join(made.values()), "some": "\n".join([*made.values()][:3])}
 
@@ -577,6 +684,14 @@ def main() -> None:
 
     for name, (path, title, description) in DOCS.items():
         text, links = document(name)
+
+        if name == "cli.md":
+            text = folded(text)
+            # The commands are first, and each one is under its group
+            rows = re.findall(r'<li class="level2">.*?</li>', links)
+            rows.sort(key=lambda row: ">dps " not in row)
+            links = "".join(rows)
+
         body = (
             f'<div class="book"><nav aria-label="Sections"><ul>{links}</ul></nav>'
             f"<article>{text}</article></div>"
@@ -584,6 +699,13 @@ def main() -> None:
         page(path, f"{title} - Discord Profile Studio", description, body)
         paths.append(path)
 
+    # The old address of the extensions
+    (OUT / "extension.html").write_text(
+        '<!doctype html><meta charset="utf-8"><title>Extensions</title>'
+        '<meta http-equiv="refresh" content="0;url=/extensions.html">'
+        '<a href="/extensions.html">Extensions</a>\n',
+        encoding="utf-8",
+    )
     places = ["" if path == "index.html" else path for path in paths]
     rows = "\n".join(f"  <url><loc>{ADDRESS}/{place}</loc></url>" for place in sorted(places))
     (OUT / "sitemap.xml").write_text(

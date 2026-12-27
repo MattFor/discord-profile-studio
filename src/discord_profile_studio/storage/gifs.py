@@ -20,7 +20,7 @@ from download_gifs import (
     strip_media_ext,
     video_to_gif,
 )
-from PIL import Image, ImageOps, ImageSequence
+from PIL import Image, ImageSequence
 
 from discord_profile_studio.core import config
 from discord_profile_studio.core.exceptions import StorageError
@@ -154,15 +154,17 @@ def playable(gif: Gif, file: Path | None, cache: AssetCache, width: int) -> Path
 
 
 # Each picture and how many milliseconds it stays
-def frames(path: Path, box: tuple[int, int]) -> Iterator[tuple[Image.Image, int]]:
+def frames(
+    path: Path, shape: Callable[[Image.Image], Image.Image], most: int = MAX_FRAMES
+) -> Iterator[tuple[Image.Image, int]]:
     with Image.open(path, formats=FORMATS) as image:
         if image.width * image.height > MAX_PIXELS:
             msg = f"{image.width}x{image.height} is more than {MAX_PIXELS} pixels"
             raise StorageError(msg)
 
-        for frame in islice(ImageSequence.Iterator(image), MAX_FRAMES):
+        for frame in islice(ImageSequence.Iterator(image), most):
             stays = int(frame.info.get("duration") or FRAME_MS)
-            yield ImageOps.contain(frame.convert("RGBA"), box), max(stays, MIN_FRAME_MS)
+            yield shape(frame.convert("RGBA")), max(stays, MIN_FRAME_MS)
 
 
 # on_event comes from a worker thread. No new one starts once stop is set

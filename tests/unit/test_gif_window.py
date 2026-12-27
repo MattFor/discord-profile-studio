@@ -12,7 +12,7 @@ from PIL import Image
 
 from discord_profile_studio.core import config
 from discord_profile_studio.core.config import Settings
-from discord_profile_studio.gui import gif_window
+from discord_profile_studio.gui import gif_window, motion
 from discord_profile_studio.gui.gif_window import GifWindow
 from discord_profile_studio.storage import gifs
 
@@ -127,6 +127,32 @@ def test_a_picked_gif_plays_and_opens_its_page(
     pump(window, lambda: window.play_job != first)
     window.page_button.invoke()
     assert opened == [f"https://a.b/owl-{COUNT - 1}"]
+
+
+def test_a_saved_gif_plays_in_its_tile(
+    window: GifWindow, monkeypatch: pytest.MonkeyPatch, listed: Path, tmp_path: Path
+):
+    motion.enable(on=True)
+    (tmp_path / "saved").mkdir()
+    choose(window, monkeypatch, listed)
+    first, second = window.shown[:2]
+    file = owl(tmp_path / f"saved/{first.stem}.gif")
+    Image.new("RGB", (40, 20), "red").save(tmp_path / f"saved/{second.stem}.gif")
+    window.deiconify()
+    window.refresh()
+    pump(window, lambda: len(window.reels) == 2)
+    reel = window.reels[file]
+
+    assert reel is not None
+    # One picture has nothing to play
+    assert [*window.reels.values()].count(None) == 1
+    assert str(on(window)[0].cget("image")[0]) == str(reel.photo)
+    seen = reel.at
+    pump(window, lambda: reel.at != seen)
+
+    window.next.invoke()
+    assert window.reels == {}
+    pump(window, lambda: window.turn_job is None)
 
 
 def test_saving_all_skips_the_dead_ones_and_can_stop(

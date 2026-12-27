@@ -22,7 +22,8 @@
 - File menu: open, revert, rename, duplicate, delete, import and export favourites, and set the tray and login options.
 - The favourites start folded. The strip at the left edge, or View > Favourites, unfolds them.
 - A quick guide goes through the parts of the window on the first launch. Help > Quick guide shows it again.
-- View > Favourite GIFs... shows the favourite GIFs of a Discord account, plays them and saves them as files.
+- View > Favourite GIFs... shows the favourite GIFs of a Discord account, plays them and saves them as files. The saved
+  ones play in the list.
 - The window speaks 62 more languages. The first start takes the one of the system, and View > Language... changes it.
 - The font of the window has Cyrillic, Greek, Georgian, Armenian, Hebrew, Thai and Lao letters. Other scripts, such as
   Japanese, come with their language.
@@ -79,7 +80,9 @@
 - `dps widget list`, `dps widget move`, `dps widget forget`, and `dps widget add --offline --sample`.
 - `--json` on `dps fav list`, `dps widget list`, `dps widget show`, `dps auth status` and `dps auth list`.
 - A Windows archive on each release page that needs no Python: extract it and start `Discord Profile Studio.exe`.
-- [dps.mattfor.com](https://dps.mattfor.com) has the guide, the downloads of the browser extension and a card to edit.
+- [dps.mattfor.com](https://dps.mattfor.com) has the guide, a card to edit and a search through the commands.
+- [Extensions](https://dps.mattfor.com/extensions.html) has downloads that show more on the profile, such as what a site
+  plays or a focus timer. A form takes extensions of other authors.
 - A browser extension for Firefox 140, Chrome 120 and their forks (Edge, Brave, Vivaldi, Opera, Waterfox) shows what a
   site plays, with the look of a favourite chosen for that site. It can read only the sites that were allowed.
   `dps browser install` sets it up.

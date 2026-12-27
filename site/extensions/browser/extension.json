@@ -1,0 +1,21 @@
+{
+  "title": "What a site plays",
+  "author": "MattFor",
+  "about": "Shows the title, artist, cover and time of what a site plays, with the look of a favourite. Each site can have its own one. It sees no site until one is allowed.",
+  "kind": "browser",
+  "version": "1.0.0",
+  "licence": "MIT",
+  "source": "https://github.com/MattFor/discord-profile-studio/tree/master/extension",
+  "added": "2026-12-26",
+  "files": {
+    "/download/discord-profile-studio.xpi": "Firefox, Waterfox and LibreWolf, from version 140",
+    "/download/discord-profile-studio-chrome.zip": "Chrome, Edge, Brave, Vivaldi and Opera, from version 120"
+  },
+  "install": [
+    "Save a favourite with a client ID in the studio.",
+    "Run `dps browser install` in a terminal. It allows the extension to start the studio's program.",
+    "In Firefox and its forks, click the download, then Continue to Installation and Add. Mozilla signed the file.",
+    "In Chrome and its forks, unpack the file into a folder that can stay. Open `chrome://extensions`, turn on Developer mode, click Load unpacked and choose the folder.",
+    "Open a site that plays something. Click the puzzle piece in the toolbar, then Discord Profile Studio. Choose a favourite, click Show this site and allow the access."
+  ]
+}

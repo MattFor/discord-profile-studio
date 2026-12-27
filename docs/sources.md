@@ -9,6 +9,8 @@ such as the title of a song. So first save a favourite with a client ID, in the 
 
 `dps presence status` and the window show only favourites, not these presences.
 
+[Extensions](https://dps.mattfor.com/extensions.html) has ready ones to download. Anyone can submit one there.
+
 ## The browser extension
 
 The extension shows what a site plays: title, artist, cover and time. It has no access to any site until one is
@@ -191,6 +193,11 @@ input("Enter stops the presence")
 | `buttons`                    | At most two of `{"label": …, "url": …}`.                                                                                                       |
 
 `dps fav show NAME` prints a favourite with these fields.
+
+To share the program, submit it with the [form](https://github.com/MattFor/discord-profile-studio/issues/new?template=extension.yml).
+After a review it is on the [Extensions](https://dps.mattfor.com/extensions.html) page. The
+[focus timer](https://github.com/MattFor/discord-profile-studio/blob/master/site/extensions/focus-timer/focus-timer.py)
+there is a short example.
 
 The browser extension uses the same requests through native messaging: the browser starts `dps-browser-host`, and the
 browser lets only the extension ID in the file that `dps browser install` writes do that.

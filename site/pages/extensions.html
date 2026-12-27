@@ -1,0 +1,46 @@
+Extensions for Discord Profile Studio
+Free extensions that show more on a Discord profile through Discord Profile Studio. Every file is reviewed, and anyone can submit one.
+<!-- body -->
+<section class="intro">
+<h1>Extensions</h1>
+<p>An extension shows something new on the Discord profile, with the look of a favourite from the studio. All of them are
+free, and need the <a href="/#install">studio</a> on the same computer.</p>
+<p class="buttons"><a class="button strong" href="https://github.com/MattFor/discord-profile-studio/issues/new?template=extension.yml">Submit an extension</a>
+<a class="button" href="#make">How to make one</a></p>
+</section>
+
+<section>
+<div class="choice" role="group" aria-label="Extensions to show">
+<button type="button" data-kind="" aria-pressed="true">All</button>
+<button type="button" data-kind="browser" aria-pressed="false">In the browser</button>
+<button type="button" data-kind="program" aria-pressed="false">On the desktop</button>
+</div>
+<div class="extensions">
+{{extensions}}
+</div>
+</section>
+
+<section class="columns">
+<div id="submit">
+<h2>Submit an extension</h2>
+<ol>
+<li>Publish the source code, with a licence.</li>
+<li>Open the <a href="https://github.com/MattFor/discord-profile-studio/issues/new?template=extension.yml">form</a> on GitHub
+and attach the file.</li>
+<li>MattFor reads the code and answers there. The extension is on this page after that, under the name of its author.</li>
+</ol>
+<p>A new version goes through the same form. This page has a copy of the file that was read, so it cannot change later.</p>
+</div>
+<div id="make">
+<h2>Make an extension</h2>
+<p>An extension can be a script, a program or a browser extension, in any language. It starts <code>dps presence pipe</code>
+and writes one line of JSON for each change:</p>
+<pre><code>{"cmd": "show", "favourite": "Focus", "presence": {"details": "Round 2"}}</code></pre>
+<p>The <a href="/programs.html#another-program">reference</a> has every field. The
+<a href="https://github.com/MattFor/discord-profile-studio/blob/master/site/extensions/focus-timer/focus-timer.py">focus timer</a>
+is a whole one, in about 50 lines.</p>
+</div>
+</section>
+
+<p class="note after">A review is no guarantee. Something wrong with an extension can be reported
+<a href="https://github.com/MattFor/discord-profile-studio/issues">here</a>, and it leaves this page until that is clear.</p>

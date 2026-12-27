@@ -399,7 +399,8 @@ list first. Discord in a browser gives one, in the way that
 [Download Favourite Discord GIFs](https://github.com/MattFor/download-favourite-discord-gifs#readme) describes. Open
 that file with Open list... It stays on the computer.
 
-- Click a GIF to play it. Find searches the names, and Page Up and Page Down turn the pages.
+- Saved GIFs play in the list, unless View > Animations is off. Click any GIF to play it larger. Find searches the
+  names, and Page Up and Page Down turn the pages.
 - Save stores the GIF that plays, and Save all stores every GIF with a working link. Stop ends that after the current
   files. The files go to `discord-gifs` in the pictures folder. Folder... changes that.
 - GIFs that were sent as a file have a link that ends after a day. They are last, as Link expired. A new list has fresh

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-build="{{build}}">
 <head>
 <meta charset="utf-8">
 <title>{{title}}</title>
@@ -19,8 +19,9 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/images/gear.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/text.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="{{style}}">
-<script type="module" src="{{scripts}}"></script>
+<style>
+{{style}}</style>
+<script type="module" src="{{page}}"></script>
 {{head}}
 </head>
 <body>
@@ -31,17 +32,17 @@
 {{menu}}
 <a href="https://github.com/MattFor/discord-profile-studio">GitHub</a>
 </nav>
+<a class="button kofi" href="https://ko-fi.com/mattfor">{{cup}}<b><span>Support on </span>Ko-fi</b></a>
 </header>
-<main id="main">
+<main id="main" tabindex="-1" data-scripts="{{scripts}}">
 {{body}}
 </main>
 <footer>
 <p>By <a href="https://mattfor.com">MattFor</a> and <a href="https://github.com/KamilKlimas">KamilKlimas</a>, under the
 <a href="https://github.com/MattFor/discord-profile-studio/blob/master/LICENSE">MIT licence</a>. Source on
 <a href="https://github.com/MattFor/discord-profile-studio">GitHub</a> and
-<a href="https://codeberg.org/MattFor/discord-profile-studio">Codeberg</a>. Problems go to the
-<a href="https://github.com/MattFor/discord-profile-studio/issues">issues</a>.
-<a href="https://ko-fi.com/mattfor">Ko-fi</a> supports the work.</p>
+<a href="https://codeberg.org/MattFor/discord-profile-studio">Codeberg</a>. Report problems
+<a href="https://github.com/MattFor/discord-profile-studio/issues">here</a>.</p>
 <p>Discord is a trademark of Discord Inc. This project is not affiliated with Discord. This site sets no cookies and
 counts no visits.</p>
 </footer>

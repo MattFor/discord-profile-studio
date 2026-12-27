@@ -1,0 +1,18 @@
+{
+  "title": "Focus timer",
+  "author": "MattFor",
+  "about": "Shows a round of work and its break on the profile, with the time that is left.",
+  "kind": "program",
+  "version": "1.0.0",
+  "licence": "MIT",
+  "source": "https://github.com/MattFor/discord-profile-studio/blob/master/site/extensions/focus-timer/focus-timer.py",
+  "added": "2026-12-27",
+  "files": {
+    "focus-timer.py": "Windows, macOS and Linux, with Python 3.12"
+  },
+  "install": [
+    "Save a favourite with a client ID in the studio, for example with the name Focus.",
+    "Run `python focus-timer.py Focus` in the folder of the download. The rounds have 25 minutes of work and a break of 5.",
+    "For other times, add them: `python focus-timer.py Focus 50 10`. Ctrl+C ends the timer."
+  ]
+}
