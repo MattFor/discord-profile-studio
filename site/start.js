@@ -20,7 +20,7 @@ function follow() {
     if (open !== chapter) {
         parts.forEach((part, i) => {
             part.setAttribute("aria-pressed", i === open);
-            part.style.setProperty("--done", 0);
+            part.style.setProperty("--done", i < open ? 1 : 0);
         });
         chapter = open;
     }
