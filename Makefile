@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test build extension languages fonts icons site clean
+.PHONY: install lint format typecheck test build extension languages fonts icons clean
 
 install:
 	pip install -e ".[dev]"
@@ -22,15 +22,11 @@ build:
 extension:
 	python tools/extension.py
 
-# https://dps.mattfor.com from site and docs, into dist/site. Needs uv
-site:
-	python tools/site.py
-
-# After a change of a text in the window, or of a file in site/languages
+# After a change of a text in the window, or of a file in languages
 languages:
 	python tools/languages.py
 
-# From the free fonts they are built of. The ones for site/languages/fonts are not in git
+# From the free fonts they are built of. The ones for languages/fonts are not in git
 fonts:
 	uv run tools/fonts.py
 

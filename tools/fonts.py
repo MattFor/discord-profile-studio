@@ -24,7 +24,7 @@ from fontTools.varLib.instancer import instantiateVariableFont
 
 ROOT = Path(__file__).parents[1]
 BUNDLED = ROOT / "src" / "discord_profile_studio" / "assets" / "fonts"
-SITE = ROOT / "site" / "languages"
+LANGUAGES = ROOT / "languages"
 COMMIT = "d50d12f162efc7bde4ce60f64b03949c56c9f317"
 ADDRESS = f"https://raw.githubusercontent.com/google/fonts/{COMMIT}/ofl"
 CACHE = Path(tempfile.gettempdir()) / "studio-fonts"
@@ -137,7 +137,7 @@ OWN = {
 
 
 def used(code: str) -> set[int]:
-    held = json.loads((SITE / f"{code}.json").read_text(encoding="utf-8"))
+    held = json.loads((LANGUAGES / f"{code}.json").read_text(encoding="utf-8"))
     return {ord(char) for text in (held["name"], *held["texts"].values()) for char in text}
 
 
@@ -265,7 +265,7 @@ def main(codes: list[str]) -> int:
 
         licence(BUNDLED / "OFL.txt", [BARLOW, CHAKRA, *SCRIPTS, *names])
 
-    (SITE / "fonts").mkdir(exist_ok=True)
+    (LANGUAGES / "fonts").mkdir(exist_ok=True)
 
     for code in codes or OWN:
         own = OWN[code]
@@ -276,7 +276,7 @@ def main(codes: list[str]) -> int:
             wanted |= common(own.codec)
 
         for weight, end, style in ((REGULAR, "", ""), (STRONG, "-strong", " SemiBold")):
-            target = SITE / "fonts" / f"{code}{end}.ttf"
+            target = LANGUAGES / "fonts" / f"{code}{end}.ttf"
             build(
                 target,
                 f"Studio Sans {code}{style}",
@@ -285,12 +285,16 @@ def main(codes: list[str]) -> int:
                 weight,
             )
 
-    licence(SITE / "fonts" / "OFL.txt", [BARLOW, *SCRIPTS, *(own.source for own in OWN.values())])
+    licence(
+        LANGUAGES / "fonts" / "OFL.txt", [BARLOW, *SCRIPTS, *(own.source for own in OWN.values())]
+    )
     return 0
 
 
 def used_name(code: str) -> set[int]:
-    return {ord(char) for char in json.loads((SITE / f"{code}.json").read_text("utf-8"))["name"]}
+    return {
+        ord(char) for char in json.loads((LANGUAGES / f"{code}.json").read_text("utf-8"))["name"]
+    }
 
 
 if __name__ == "__main__":

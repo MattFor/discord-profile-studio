@@ -67,11 +67,6 @@ def main() -> None:
     # The Chrome Web Store asks for a margin of 16 pixels
     ImageOps.expand(draw(96, FULL), 16).save(ROOT / "extension/icon_128.png", optimize=True)
 
-    # The small pictures of the extension, which Discord takes from the website and cuts to a circle
-    for name in ("loop", "loop-one", "shuffle"):
-        svg = (ROOT / f"tools/icons/{name}.svg").read_text("utf-8")
-        draw(512, svg).save(ROOT / f"site/images/{name}.png", optimize=True)
-
     sizes = [draw(size, SMALL if size < DETAIL else FULL) for size in ICO_SIZES]
     sizes[-1].save(
         OUT / "icon.ico", sizes=[(size, size) for size in ICO_SIZES], append_images=sizes[:-1]

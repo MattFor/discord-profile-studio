@@ -10,7 +10,7 @@ from discord_profile_studio.assets import FONTS
 from discord_profile_studio.gui import fonts
 from discord_profile_studio.storage import languages
 
-SITE = Path(__file__).parents[2] / "site" / "languages"
+LANGUAGES = Path(__file__).parents[2] / "languages"
 
 
 def test_every_font_is_there_with_its_licence():
@@ -32,7 +32,7 @@ def test_the_bundled_fonts_have_the_letters_of_every_language():
     missing = [_drawn(font, "\uffff") for font in own]
 
     for code in languages.LANGUAGES.keys() - languages.FONTS.keys() - {languages.ENGLISH}:
-        held = json.loads((SITE / f"{code}.json").read_text(encoding="utf-8"))
+        held = json.loads((LANGUAGES / f"{code}.json").read_text(encoding="utf-8"))
         letters = {char for text in held["texts"].values() for char in text if char.isalpha()}
 
         for font, none in zip(own, missing, strict=True):

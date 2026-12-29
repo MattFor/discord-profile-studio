@@ -199,7 +199,7 @@ input("Enter stops the presence")
 
 To share the program, submit it with the [form](https://github.com/MattFor/discord-profile-studio/issues/new?template=addon.yml).
 If it is verified and proven safe, it is added to the [Addons](https://dps.mattfor.com/addons.html). The
-[Focus Timer](https://github.com/MattFor/discord-profile-studio/blob/master/site/addons/focus-timer/focus-timer.py)
+[Focus Timer](https://github.com/MattFor/dps.mattfor.com/blob/master/site/addons/focus-timer/focus-timer.py)
 there is a short example.
 
 The browser extension uses the same requests through native messaging: the browser starts `dps-browser-host`, and the

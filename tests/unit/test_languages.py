@@ -15,7 +15,7 @@ from discord_profile_studio.gui.components import language_dialog
 from discord_profile_studio.gui.components.language_dialog import LanguageDialog
 from discord_profile_studio.storage import languages
 
-FILES = Path(__file__).parents[2] / "site" / "languages"
+FILES = Path(__file__).parents[2] / "languages"
 TEXTS = {"Save": "Zapisz", "Saved {name}": "Zapisano {name}"}
 
 

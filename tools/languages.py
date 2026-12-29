@@ -1,4 +1,4 @@
-"""Check the files in site/languages against the texts of the window, and write their index.
+"""Check the files in languages against the texts of the window, and write their index.
 
 --missing CODE prints the texts that a language lacks, as JSON to fill in.
 """
@@ -14,7 +14,7 @@ from discord_profile_studio.storage.languages import ENGLISH, LANGUAGES, checked
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "src" / "discord_profile_studio"
-FILES = ROOT / "site" / "languages"
+FILES = ROOT / "languages"
 
 
 def texts() -> list[str]:

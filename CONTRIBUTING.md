@@ -21,8 +21,7 @@ size and the quick guide, and saves no layout. The favourites and the settings a
 
 ## Website
 
-`make site` builds [dps.mattfor.com](https://dps.mattfor.com) into `dist/site`, from the pages in `site` and the texts in
-`docs`. It needs [uv](https://docs.astral.sh/uv/).
+The website lives in [MattFor/dps.mattfor.com](https://github.com/MattFor/dps.mattfor.com).
 
 ## Installers
 
@@ -46,7 +45,7 @@ python tools/bundle/stores.py 1.0.0
 
 ## Translations
 
-The texts of the window are in `site/languages/CODE.json`, one file for each language: the English text, then the
+The texts of the window are in `languages/CODE.json`, one file for each language: the English text, then the
 translation. To correct one, edit the file and run `make languages`. Keep the names in braces, such as `{count}`. A text
 with other names in braces is dropped.
 
