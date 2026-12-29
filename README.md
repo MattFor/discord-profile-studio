@@ -62,7 +62,7 @@ dps widget design Coding 123456789012345678 --stat Commits:number   # give it a 
 
 ### Help
 
-The [guide](https://dps.mattfor.com/guide.html) and the [commands](https://dps.mattfor.com/commands.html) explain every
+The [guide](https://dps.mattfor.com/guide) and the [commands](https://dps.mattfor.com/commands) explain every
 page. Report a problem in the [issues](https://github.com/MattFor/discord-profile-studio/issues).
 
 [![Support MattFor on Ko-fi](https://img.shields.io/badge/Ko--fi-Support_MattFor-465686?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/mattfor)

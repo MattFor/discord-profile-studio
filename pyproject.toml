@@ -64,7 +64,7 @@ discord-profile-studio-gui = "discord_profile_studio.gui.app:run"
 
 [project.urls]
 Homepage = "https://dps.mattfor.com"
-Documentation = "https://dps.mattfor.com/guide.html"
+Documentation = "https://dps.mattfor.com/guide"
 Repository = "https://github.com/MattFor/discord-profile-studio"
 Issues = "https://github.com/MattFor/discord-profile-studio/issues"
 Changelog = "https://github.com/MattFor/discord-profile-studio/blob/master/CHANGELOG.md"

@@ -20,7 +20,7 @@
   </description>
   <launchable type="desktop-id">discord-profile-studio.desktop</launchable>
   <url type="homepage">https://dps.mattfor.com</url>
-  <url type="help">https://dps.mattfor.com/guide.html</url>
+  <url type="help">https://dps.mattfor.com/guide</url>
   <url type="bugtracker">https://github.com/MattFor/discord-profile-studio/issues</url>
   <url type="donation">https://ko-fi.com/mattfor</url>
   <url type="vcs-browser">https://github.com/MattFor/discord-profile-studio</url>

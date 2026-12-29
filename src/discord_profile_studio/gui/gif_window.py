@@ -39,7 +39,7 @@ MOVES = 2
 TURN_MS = 10
 POLL_MS = 200
 SEARCH_MS = 200
-HELP = "https://dps.mattfor.com/guide.html#favourite-gifs"
+HELP = "https://dps.mattfor.com/guide#favourite-gifs"
 EMPTY = tr(
     "Discord keeps only links to favourite GIFs, and many links stop working. A list from Discord "
     "brings the GIFs here, to view them and to save them as files."

@@ -9,7 +9,7 @@ such as the title of a song. So first save a favourite with a client ID, in the 
 
 `dps presence status` and the window show only favourites, not these presences.
 
-[Addons](https://dps.mattfor.com/addons.html) has ready ones to download. Anyone can submit one there.
+[Addons](https://dps.mattfor.com/addons) has ready ones to download. Anyone can submit one there.
 
 ## The browser extension
 
@@ -198,7 +198,7 @@ input("Enter stops the presence")
 `dps fav show NAME` prints a favourite with these fields.
 
 To share the program, submit it with the [form](https://github.com/MattFor/discord-profile-studio-addons/issues/new?template=addon.yml).
-If it is verified and proven safe, it is added to the [Addons](https://dps.mattfor.com/addons.html). The
+If it is verified and proven safe, it is added to the [Addons](https://dps.mattfor.com/addons). The
 [Focus Timer](https://github.com/MattFor/discord-profile-studio-addons/blob/master/addons/focus-timer/focus-timer.py)
 there is a short example.
 
