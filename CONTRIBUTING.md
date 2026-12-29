@@ -19,9 +19,11 @@ make test
 To see the window as on a new computer, run `dps gui --first-launch`. It opens beside a running studio, with the default
 size and the quick guide, and saves no layout. The favourites and the settings are the real ones.
 
-## Website
+## Website and addons
 
-The website lives in [MattFor/dps.mattfor.com](https://github.com/MattFor/dps.mattfor.com).
+The website lives in [MattFor/dps.mattfor.com](https://github.com/MattFor/dps.mattfor.com). The addons live in
+[MattFor/discord-profile-studio-addons](https://github.com/MattFor/discord-profile-studio-addons), with
+the browser extension and the form for new ones. They have versions of their own.
 
 ## Installers
 

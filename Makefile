@@ -1,4 +1,4 @@
-.PHONY: install lint format typecheck test build extension languages fonts icons clean
+.PHONY: install lint format typecheck test build languages fonts icons clean
 
 install:
 	pip install -e ".[dev]"
@@ -18,9 +18,6 @@ test:
 
 build:
 	python -m build
-
-extension:
-	python tools/extension.py
 
 # After a change of a text in the window, or of a file in languages
 languages:

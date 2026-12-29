@@ -1,9 +1,9 @@
-# Draws every icon of the app and the extension from tools/icons/*.svg: make icons
+# Draws every icon of the app from tools/icons/*.svg: make icons
 import io
 from pathlib import Path
 
 import cairosvg
-from PIL import Image, ImageChops, ImageOps
+from PIL import Image, ImageChops
 
 ROOT = Path(__file__).parents[1]
 OUT = ROOT / "src/discord_profile_studio/assets/icons"
@@ -63,9 +63,6 @@ def main() -> None:
     draw(256, FULL).save(OUT / "icon.png", optimize=True)
     draw(32, SMALL).save(OUT / "icon_small.png", optimize=True)
     macos().save(OUT / "icon_macos.png", optimize=True)
-    draw(64, SMALL).save(ROOT / "extension/icon.png", optimize=True)
-    # The Chrome Web Store asks for a margin of 16 pixels
-    ImageOps.expand(draw(96, FULL), 16).save(ROOT / "extension/icon_128.png", optimize=True)
 
     sizes = [draw(size, SMALL if size < DETAIL else FULL) for size in ICO_SIZES]
     sizes[-1].save(

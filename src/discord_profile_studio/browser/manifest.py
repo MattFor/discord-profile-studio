@@ -6,10 +6,11 @@ from discord_profile_studio.core.paths import data_dir
 from discord_profile_studio.system.launcher import appimage, installed_script
 from discord_profile_studio.system.native_messaging import chromium, firefox
 
-# The same names stand in extension/manifest.json and extension/background.js
+# The browser extension has the same names. Its repository is discord-profile-studio-addons, and its
+# tests compare them
 HOST = "discord_profile_studio"
 EXTENSION_ID = "discord-profile-studio@mattfor.com"
-# Follows from the key in tools/extension.py
+# Follows from the key in chrome.json there
 CHROME_EXTENSION_ID = "jfnjfegbmicledmnefgakkmammmnmebd"
 SCRIPT = "dps-browser-host"
 

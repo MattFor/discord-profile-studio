@@ -145,7 +145,7 @@ class PlayerPresence:
             self._problem = str(e)
 
 
-# describe and same follow extension/describe.js
+# describe and same follow describe.js of the browser extension
 def describe(track: Track, now: float) -> Message:
     changes: Message = {"details": _clip(track.title) or _clip(track.player)}
 

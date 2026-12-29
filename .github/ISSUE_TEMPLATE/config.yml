@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Addons
+    url: https://github.com/MattFor/discord-profile-studio-addons/issues/new/choose
+    about: Submit an addon, or report a problem with one

@@ -30,8 +30,8 @@ The version is the oldest one of Firefox or Chromium that the extension supports
    dps browser install
    ```
 
-2. Download the file for the browser. `make extension` builds both from a clone of the repository, without the
-   signature of Mozilla.
+2. Download the file for the browser. Its [source code](https://github.com/MattFor/discord-profile-studio-addons/tree/master/addons/now-playing)
+   and its versions are in the repository of the addons.
 3. Install it, as the next two sections show.
 4. Open a site that plays something. Click the puzzle piece in the toolbar, then Discord Profile Studio.
 5. Choose a favourite, click "Show this site" and allow the access that the browser asks for.
@@ -197,9 +197,9 @@ input("Enter stops the presence")
 
 `dps fav show NAME` prints a favourite with these fields.
 
-To share the program, submit it with the [form](https://github.com/MattFor/discord-profile-studio/issues/new?template=addon.yml).
+To share the program, submit it with the [form](https://github.com/MattFor/discord-profile-studio-addons/issues/new?template=addon.yml).
 If it is verified and proven safe, it is added to the [Addons](https://dps.mattfor.com/addons.html). The
-[Focus Timer](https://github.com/MattFor/dps.mattfor.com/blob/master/site/addons/focus-timer/focus-timer.py)
+[Focus Timer](https://github.com/MattFor/discord-profile-studio-addons/blob/master/addons/focus-timer/focus-timer.py)
 there is a short example.
 
 The browser extension uses the same requests through native messaging: the browser starts `dps-browser-host`, and the

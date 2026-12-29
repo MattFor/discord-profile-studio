@@ -1,7 +1,4 @@
-import base64
-import hashlib
 import json
-import re
 import struct
 import subprocess
 import sys
@@ -9,7 +6,6 @@ import sysconfig
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
-from zipfile import ZipFile
 
 import pytest
 from typer.testing import CliRunner
@@ -26,9 +22,6 @@ from discord_profile_studio.system.native_messaging import (
     firefox,
 )
 from tests.conftest import DiscordIpc
-
-ROOT = Path(__file__).parents[2]
-EXTENSION = ROOT / "extension"
 
 
 def frame(message: object) -> bytes:
@@ -198,54 +191,6 @@ def test_windows_browsers_find_the_manifest_through_the_registry(tmp_path: Path)
         assert hosts.remove("host")
         assert not hosts.remove("host")
         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, "DPS-Test-DoNotUse")
-
-
-def test_the_extension_uses_the_same_names():
-    declared = json.loads((EXTENSION / "manifest.json").read_text(encoding="utf-8"))
-    assert declared["browser_specific_settings"]["gecko"]["id"] == manifest.EXTENSION_ID
-
-    for script in ("background.js", "popup.js"):
-        assert f"'{manifest.HOST}'" in (EXTENSION / script).read_text(encoding="utf-8")
-
-
-def test_the_extension_asks_for_no_site_on_install():
-    declared = json.loads((EXTENSION / "manifest.json").read_text(encoding="utf-8"))
-    assert not [name for name in declared["permissions"] if re.search(r"[:*<]", name)]
-    assert "host_permissions" not in declared
-
-
-def test_the_build_packs_the_extension_for_firefox_and_for_chrome(tmp_path: Path):
-    build = [sys.executable, str(ROOT / "tools" / "extension.py")]
-    subprocess.run(build, cwd=tmp_path, check=True)  # noqa: S603
-    packed = {path.name: path.read_bytes() for path in (tmp_path / "dist").iterdir()}
-    assert sorted(packed) == ["discord-profile-studio-chrome.zip", "discord-profile-studio.xpi"]
-
-    files: dict[str, dict[str, bytes]] = {}
-
-    for name, data in packed.items():
-        with ZipFile(BytesIO(data)) as archive:
-            assert archive.namelist() == sorted(path.name for path in EXTENSION.iterdir())
-            # No time or system of this machine, so that the checksum is the same everywhere
-            assert {(info.date_time[0], info.create_system) for info in archive.infolist()} == {
-                (1980, 3)
-            }
-            files[name] = {item: archive.read(item) for item in archive.namelist()}
-
-    chrome, mozilla = (
-        json.loads(files[name].pop("manifest.json").decode()) for name in sorted(files)
-    )
-    source = json.loads((EXTENSION / "manifest.json").read_text(encoding="utf-8"))
-    assert files["discord-profile-studio.xpi"] == files["discord-profile-studio-chrome.zip"]
-    assert mozilla == source
-    # Chrome before 121 refuses background.scripts
-    assert chrome["background"] == {"service_worker": "background.js"}
-    assert chrome.keys() - source.keys() == {"key", "minimum_chrome_version"}
-    assert source.keys() - chrome.keys() == {"browser_specific_settings"}
-
-    # Chrome makes the ID from the key: the start of its SHA-256, with the letters a to p
-    digest = hashlib.sha256(base64.b64decode(chrome["key"])).hexdigest()[:32]
-    letters = str.maketrans("0123456789abcdef", "abcdefghijklmnop")
-    assert digest.translate(letters) == manifest.CHROME_EXTENSION_ID
 
 
 @pytest.mark.parametrize(

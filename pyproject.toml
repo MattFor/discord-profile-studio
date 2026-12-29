@@ -92,8 +92,6 @@ packages = ["src/discord_profile_studio"]
 include = [
     "/src",
     "/tests",
-    "/extension",
-    "/tools/extension.py",
     "/docs/window.md",
     "/README.md",
     "/LICENSE",
