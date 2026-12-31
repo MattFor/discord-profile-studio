@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/MattFor/discord-profile-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/MattFor/discord-profile-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-discord--profile--studio-blue)](https://registry.modelcontextprotocol.io/?q=io.github.MattFor/discord-profile-studio)
 
 Discord profiles worth a second look. Design, save and switch whole profiles on Windows, macOS and Linux, with Rich
 Presence, widgets, addons and an MCP server.
