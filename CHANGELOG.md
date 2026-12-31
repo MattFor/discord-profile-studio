@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.0.1] - 13:22 CET 31-12-2026
+
+### Added
+
+- The MCP server is in the [Official MCP Registry](https://registry.modelcontextprotocol.io/?q=io.github.MattFor/discord-profile-studio)
+  as `io.github.MattFor/discord-profile-studio`. MCP clients that read the registry can install it from there.
+
+### Changed
+
+- The links in the window, the documents and the packages open the new addresses of
+  [dps.mattfor.com](https://dps.mattfor.com), without `.html`.
+- The browser extension, the other addons and the form for new ones have a
+  [repository of their own](https://github.com/MattFor/discord-profile-studio-addons).
+
 ## [1.0.0] - 07:55 CET 27-12-2026
 
 ### Added
@@ -27,4 +41,5 @@
 - Installers for Windows, macOS and Linux. The portable archives for Windows and Linux keep everything in their own
   folder.
 
+[1.0.1]: https://github.com/MattFor/discord-profile-studio/releases/tag/v1.0.1
 [1.0.0]: https://github.com/MattFor/discord-profile-studio/releases/tag/v1.0.0

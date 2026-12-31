@@ -8,13 +8,13 @@
     "url": "https://github.com/MattFor/discord-profile-studio",
     "source": "github"
   },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "packages": [
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "discord-profile-studio",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "runtimeHint": "uvx",
       "runtimeArguments": [
         {
