@@ -88,5 +88,5 @@ what comes next.
 ## License
 
 MIT, see [LICENSE](LICENSE). By [MattFor](https://github.com/MattFor) and [KamilKlimas](https://github.com/KamilKlimas).
-The fonts come from Barlow, Chakra Petch, IBM Plex, M PLUS and Noto, under the [OFL](https://openfontlicense.org).
-Discord and its logo are trademarks of Discord Inc. This project is not affiliated with Discord.
+The fonts come from [Barlow](https://github.com/jpt/barlow), [Chakra Petch](https://github.com/cadsondemak/Chakra-Petch), [IBM Plex](https://github.com/IBM/plex), [M PLUS](https://github.com/coz-m/MPLUS_FONTS) and [Noto](https://fonts.google.com/noto), under the [OFL](https://openfontlicense.org).
+Discord and its logo are trademarks of [Discord Inc.](https://discord.com) This project is not affiliated with Discord.
